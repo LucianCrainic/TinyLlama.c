@@ -179,6 +179,8 @@ class TensorParallelTests(unittest.TestCase):
             tier = {'LLAMA_HYBRID_KV_HBM_LAYERS': '1'} if mode == 'hybrid' else {}
             if prime is not None:
                 tier['LLAMA_SYNTHETIC_KV_PRIME'] = prime
+            if synthetic:  # the fill is what is checked, not the primer's default minimum time
+                tier['LLAMA_SYNTHETIC_KV_MIN_SECONDS'] = '0'
             return subprocess.run(cmd, capture_output=True, text=True, timeout=30,
                                   env=environment(sockets, LLAMA_KERNELS='scalar', LLAMA_PLACEMENT=mode,
                                                   LLAMA_TOPOLOGY=f'virtual:{sockets}x3', LLAMA_KV_LAYOUT=layout,
