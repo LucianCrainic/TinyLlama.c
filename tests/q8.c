@@ -438,7 +438,10 @@ static void run_matrix(const char *label) {
 /* Real layers are far larger than the matrix above (K up to 14336, N up to 14336, M = 64 microbatches): sizes that cross
  * several M blocks, N chunks and many K groups, with edges that are not multiples of the tile or chunk sizes. */
 static void run_large(const char *label) {
-  const int shapes[][4] = {{64, 130, 2048, 64},
+  /* m, n, k, gs, and the n that LLAMA_TEST_LARGE=1 runs instead (0: the same n). The 8B W1 shape 64 x 14336 x 4096
+   * runs at n = 2080 by default: 130 chunks of 16 channels by 2 row blocks, more blocks than one K-blocked piece holds,
+   * two K-blocks, and a half 64-column tile at the end. */
+  const int shapes[][5] = {{64, 130, 2048, 64},
                            {64, 33, 8192, 64},
                            {37, 520, 1024, 64},
                            {128, 70, 2048, 128},
@@ -453,7 +456,7 @@ static void run_large(const char *label) {
                            {16, 48, 8192, 64},
                            {16, 48, 14336, 64},
                            {64, 4096, 2048, 64},
-                           {64, 14336, 4096, 64},
+                           {64, 2080, 4096, 64, 14336},
                            {53, 1024, 2048, 64},
                            /* gs = 32, the Q8_0 GGUF block (half-shape tiles): K-blocks of 64 groups, M and N edges */
                            {64, 130, 2048, 32},
@@ -467,10 +470,12 @@ static void run_large(const char *label) {
                            {17, 33, 128, 128},
                            {16, 48, 4096, 4096},
                            {40, 17, 3072, 3072}};
+  const char *large = getenv("LLAMA_TEST_LARGE");
+  const int use_large = large && !strcmp(large, "1");
   int before = failures;
   for (size_t i = 0; i < sizeof(shapes) / sizeof(*shapes); i++) {
     Case c;
-    make_case(&c, shapes[i][0], shapes[i][1], shapes[i][2], shapes[i][3]);
+    make_case(&c, shapes[i][0], use_large && shapes[i][4] ? shapes[i][4] : shapes[i][1], shapes[i][2], shapes[i][3]);
     check_quantize(&c);
     check_interleaved(&c, c.xq, c.xs, NULL, 0);
     free(check_backend(&c, Q8_GEMM_PORTABLE, 0));
