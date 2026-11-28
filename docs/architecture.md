@@ -297,7 +297,7 @@ the two-socket and placement logic is exercised on any machine. `MODE=sanitize` 
 `scripts/cresco8.sbatch` (with `scripts/lib/cresco8-common.sh`) is the one Slurm job for a Flat node, at the engine
 defaults unless engine knobs are exported job-wide:
 
-- `STAGE=check`: build, `make test`, and per model the logit gates of `tools/compare_engines.py` (one socket against two
+- `STAGE=check`: build, `make test-hw`, and per model the logit gates of `tools/compare_engines.py` (one socket against two
   per token; the defaults and the BF16 prefill against the one-socket per-token reference; W8A8 under its statistical
   gate, W8A32 strict), the Hugging Face gate (`tools/validate.py`) and profiled smoke runs whose placement is checked.
 - `STAGE=bench`: model x checkpoint x sockets x prompt (time to first token) x retained context (decode), `REPEATS`
