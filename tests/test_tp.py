@@ -1,7 +1,9 @@
 """Two-socket tensor parallelism (B5, B6) on the virtual topology: LLAMA_SOCKETS=2 against the one-socket teams
 backend, on fixtures that can be split (two KV heads)."""
 import array
+import itertools
 import json
+import operator
 import os
 import re
 import struct
@@ -67,8 +69,13 @@ class TensorParallelTests(unittest.TestCase):
 
     def assert_agree(self, one, two, vocab, abs_tol=ABS, rel_tol=REL):
         self.assertEqual(len(one), len(two))
-        for i, (a, b) in enumerate(zip(one, two)):
-            self.assertLessEqual(abs(a - b), abs_tol + rel_tol * abs(a), f'logit {i}: {a} vs {b}')
+        # abs(a - b) <= abs_tol + rel_tol * abs(a) for every logit, the same float operations evaluated by map() without
+        # a Python frame per element; on a miss the loop reports the first logit outside the budget
+        if not all(map(operator.le, map(abs, map(operator.sub, one, two)),
+                       map(operator.add, itertools.repeat(abs_tol),
+                           map(operator.mul, itertools.repeat(rel_tol), map(abs, one))))):
+            for i, (a, b) in enumerate(zip(one, two)):
+                self.assertLessEqual(abs(a - b), abs_tol + rel_tol * abs(a), f'logit {i}: {a} vs {b}')
         for row in range(len(one) // vocab):
             r1, r2 = one[row*vocab:(row+1)*vocab], two[row*vocab:(row+1)*vocab]
             top = max(r1)
@@ -84,7 +91,10 @@ class TensorParallelTests(unittest.TestCase):
         off = 0
         for row in range(len(one) // vocab):
             r1, r2 = one[row*vocab:(row+1)*vocab], two[row*vocab:(row+1)*vocab]
-            worst = max(abs(a - b) - (ABS + REL * abs(a)) for a, b in zip(r1, r2))
+            # max of abs(a - b) - (ABS + REL * abs(a)) over the row, the same float operations evaluated by map()
+            worst = max(map(operator.sub, map(abs, map(operator.sub, r1, r2)),
+                            map(operator.add, itertools.repeat(ABS),
+                                map(operator.mul, itertools.repeat(REL), map(abs, r1)))))
             tol = ABS + REL * abs(max(r1))
             if worst > 0:
                 off += 1
