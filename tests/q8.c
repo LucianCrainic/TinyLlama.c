@@ -439,8 +439,8 @@ static void run_matrix(const char *label) {
  * several M blocks, N chunks and many K groups, with edges that are not multiples of the tile or chunk sizes. */
 static void run_large(const char *label) {
   /* m, n, k, gs, and the n that LLAMA_TEST_LARGE=1 runs instead (0: the same n). The 8B W1 shape 64 x 14336 x 4096
-   * runs at n = 2080 by default: 130 chunks of 16 channels by 2 row blocks, more blocks than one K-blocked piece holds,
-   * two K-blocks, and a half 64-column tile at the end. */
+   * runs at n = 2080 by default: 2 row blocks by 130 channel chunks of 16 (65 of 32 on AMX), more blocks than one
+   * K-blocked piece holds, two K-blocks, and a half 64-column tile at the end. */
   const int shapes[][5] = {{64, 130, 2048, 64},
                            {64, 33, 8192, 64},
                            {37, 520, 1024, 64},
