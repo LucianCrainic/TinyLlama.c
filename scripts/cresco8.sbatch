@@ -76,7 +76,7 @@ stage_check() {
   local dir="$OUT/check" entry name artifacts hf precision staged tokenizer
   mkdir -p "$dir"
   if [[ -z $MODELS ]]; then
-    echo 'MODELS is empty: only the build and make test ran' | tee "$dir/no-models.txt"
+    echo 'MODELS is empty: only the build and make test-hw ran' | tee "$dir/no-models.txt"
     return 0
   fi
   need_shm

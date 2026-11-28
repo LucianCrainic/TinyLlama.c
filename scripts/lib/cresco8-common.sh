@@ -268,7 +268,8 @@ check_stage() {
     echo 'SKIP_TEST=1: make test-hw was not run in this job' | tee "$OUT/test-skipped.txt"
   else
     (cd "$ROOT" && env -u LLAMA_ATTN -u LLAMA_ATTN_DECODE -u LLAMA_KV_LAYOUT -u LLAMA_SOCKETS -u LLAMA_PREFILL_BATCH \
-      -u LLAMA_KERNELS -u LLAMA_BACKEND -u LLAMA_PRECISION -u LLAMA_PLACEMENT numactl --cpunodebind=0 --membind=0 \
+      -u LLAMA_KERNELS -u LLAMA_BACKEND -u LLAMA_PRECISION -u LLAMA_PLACEMENT \
+      -u LLAMA_TEST_QUICK -u LLAMA_TEST_TEAMS -u LLAMA_TEST_LARGE numactl --cpunodebind=0 --membind=0 \
       make CC=gcc test-hw) > "$OUT/test.log" 2>&1 || status=$?
     if [[ $status -eq 0 ]]; then record_result make-test PASS; else record_result make-test FAIL "exit=$status"; fi
   fi
