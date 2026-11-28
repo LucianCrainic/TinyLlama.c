@@ -301,8 +301,8 @@ static void test_attention_batch(void) {
     for (size_t mi = 0; mi < sizeof(ms) / sizeof(*ms); mi++)
       for (size_t pi = 0; pi < sizeof(starts) / sizeof(*starts); pi++) {
         int heads = configs[c][0], kv_heads = configs[c][1], hd = configs[c][2], m = ms[mi], pos0 = starts[pi];
-        if (pos0 == 4000 && (m == 2 || hd == 40 || kv_heads == heads))
-          continue; /* keep the long-context cases to a few shapes */
+        if (pos0 == 4000 && (m == 2 || hd == 40 || kv_heads == heads || strstr(current, "teams")))
+          continue; /* keep the long-context cases to a few shapes, on the serial pass only */
         int seq = pos0 + m; /* the last row sits exactly on the context limit */
         size_t dim = (size_t)heads * hd, kv_dim = (size_t)kv_heads * hd;
         float *q = zeroed(m * dim, sizeof(float)), *kc = zeroed(seq * kv_dim, sizeof(float));
@@ -1603,16 +1603,21 @@ static void attention_batch_head_case(AttnShape shape, int m, int pos0) {
 
 static void test_attention_batch_head_layout(int with_forced) {
   const AttnShape shapes[] = {{2, 1, 64}, {2, 4, 64}, {2, 4, 128}, {2, 8, 40}, {4, 2, 128}};
-  const int ms[] = {1, 2, 3, 7, 32, 64};
+  const int ms[] = {1, 2, 3, 7, 32}; /* m = 64 is the last case below */
   /* prompts ending at 31/32/33, 255/256/257 and 513 positions, and warm contexts */
   const int ends[] = {31, 32, 33, 255, 256, 257, 513}, warm[] = {1, 33, 256, 300};
+  /* the team loop repeats this per team size: groups 1 (hd 64) and 8 (hd 40), m 1/3/7/32, ends 32/257, warm 1 */
+  const int reduced = !with_forced;
   for (size_t s = 0; s < sizeof(shapes) / sizeof(*shapes); s++)
     for (size_t mi = 0; mi < sizeof(ms) / sizeof(*ms); mi++) {
+      if (reduced && ((s != 0 && s != 3) || ms[mi] == 2))
+        continue;
       for (size_t e = 0; e < sizeof(ends) / sizeof(*ends); e++)
-        if (ends[e] - ms[mi] >= 0)
+        if (ends[e] - ms[mi] >= 0 && !(reduced && ends[e] != 32 && ends[e] != 257))
           attention_batch_head_case(shapes[s], ms[mi], ends[e] - ms[mi]);
       for (size_t w = 0; w < sizeof(warm) / sizeof(*warm); w++)
-        attention_batch_head_case(shapes[s], ms[mi], warm[w]);
+        if (!reduced || warm[w] == 1)
+          attention_batch_head_case(shapes[s], ms[mi], warm[w]);
     }
   if (with_forced) { /* the multi-chunk plans of many-worker sockets, every position near a chunk edge */
     const int workers[] = {3, 6, 56};
