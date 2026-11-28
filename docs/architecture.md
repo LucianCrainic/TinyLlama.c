@@ -286,6 +286,11 @@ The tests come in tiers, each a Make target that builds what it runs:
 | `make test-reference` | comparison with Hugging Face | needs `torch` and a real model |
 | `make bench` | the benchmark programs of `bench/` | measurements, not tests |
 
+The same tiers exist as CTest labels in the CMake build (`cmake/TinyLlamaTests.cmake`): `ctest --preset quick`, `full` and
+`hw` correspond to `make -j4 test-quick`, `make test` and `make test-hw`, and `reference` to `make test-reference`. ctest
+does not build, so run `cmake --build --preset <mode>` first. For a mode other than release, use
+`ctest --test-dir build/<mode> -L '^quick$' -j4`.
+
 `make test` builds every engine and test binary and runs: kernel tests against references (native and on emulated AVX-512),
 GEMM/AMX/BF16/Q8 tests (native and on the emulated tile model), manifest, shard, region, worker and sizing tests, and the
 Python suites `tests/test_runtime.py`, `test_numa.py`, `test_tp.py` and `test_tools.py`, which run the real executables on

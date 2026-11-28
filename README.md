@@ -25,6 +25,17 @@ The build produces `build/release/run` for FP32 and `build/release/runq` for INT
 Run the tests with `make -j4 test-quick` (about a minute), `make test` (every suite) or `make test-hw` (adds the
 real 8B Q8 shape, for hosts with AVX-512 and AMX). `make bench` builds the benchmark programs of `bench/`.
 
+CMake (3.25 or later) builds the same binaries with the same flags and writes them to the same `build/<mode>/` paths:
+
+```sh
+cmake --preset release && cmake --build --preset release -j
+ctest --preset quick      # or full, hw
+```
+
+The presets are `release`, `debug`, `profile`, `sanitize` and `tsan`. `ctest` does not build, so build first. `make`
+keeps working unchanged. Use a different directory for each system (for example `make BUILD_DIR=build/make-release`),
+because `make clean` removes all of `build/`.
+
 ## Supported models
 
 | Model | Checkpoints |
