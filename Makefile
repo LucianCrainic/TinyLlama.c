@@ -145,52 +145,54 @@ bench: $(BENCH_BINS)
 # Tiers. test-quick: the lanes below run in parallel under `make -jN test-quick` (about a minute at -j4 on a laptop), with
 # smaller worker-team sets and the lighter Python methods. test: every unit and suite. test-hw: test plus the Q8 shape of
 # the 8B model on the native kernels, for hosts with AVX-512 and AMX. test-reference: comparison with Hugging Face.
+# QUICK_LIMIT bounds the wall time in seconds of every command of a quick lane.
+QUICK_LIMIT ?= 300
 QUICK_LANES := quick-q8-emul quick-tp quick-runtime quick-tools quick-kernels quick-numa quick-workers quick-units quick-suites
 .PHONY: test-quick test-hw bench test-bins $(QUICK_LANES)
 test-quick: $(QUICK_LANES)
 quick-q8-emul: $(BUILD_DIR)/test-q8-emul
 	@echo '== $@'
-	LLAMA_TEST_TEAMS=3 $(BUILD_DIR)/test-q8-emul
+	LLAMA_TEST_TEAMS=3 python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-q8-emul
 quick-tp: all $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/probe-fp32-amx-emul $(BUILD_DIR)/probe-int8-amx-emul $(BUILD_DIR)/probe-fp32-avx512-emul $(BUILD_DIR)/probe-int8-avx512-emul $(BUILD_DIR)/run-amx-emul $(BUILD_DIR)/runq-amx-emul
 	@echo '== $@'
-	LLAMA_TEST_QUICK=1 python3 tests/test_tp.py $(BUILD_DIR)
+	LLAMA_TEST_QUICK=1 python3 tests/time_limit.py $(QUICK_LIMIT) python3 tests/test_tp.py $(BUILD_DIR)
 quick-runtime: all $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/test-fp32 $(BUILD_DIR)/test-int8 $(BUILD_DIR)/test-manifest $(BUILD_DIR)/run-amx-emul $(BUILD_DIR)/runq-amx-emul $(BUILD_DIR)/test-prefill-fp32 $(BUILD_DIR)/test-prefill-int8 $(BUILD_DIR)/test-bf16-engine $(BUILD_DIR)/test-bf16-engine-emul $(BUILD_DIR)/test-q8-engine $(BUILD_DIR)/test-q8-engine-emul
 	@echo '== $@'
-	python3 tests/test_runtime.py $(BUILD_DIR)
+	python3 tests/time_limit.py $(QUICK_LIMIT) python3 tests/test_runtime.py $(BUILD_DIR)
 quick-tools: all $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/probe-fp32-amx-emul $(BUILD_DIR)/probe-int8-amx-emul $(BUILD_DIR)/probe-fp32-avx512-emul $(BUILD_DIR)/probe-int8-avx512-emul $(BUILD_DIR)/gemm-bench $(BUILD_DIR)/gemm-bench-emul $(BUILD_DIR)/amx-bench-emul
 	@echo '== $@'
-	BUILD_DIR=$(BUILD_DIR) python3 tests/test_tools.py
+	BUILD_DIR=$(BUILD_DIR) python3 tests/time_limit.py $(QUICK_LIMIT) python3 tests/test_tools.py
 quick-kernels: $(BUILD_DIR)/test-kernels $(BUILD_DIR)/test-kernels-emul $(BUILD_DIR)/test-q8
 	@echo '== $@'
-	LLAMA_TEST_TEAMS=3 $(BUILD_DIR)/test-kernels-emul
-	LLAMA_TEST_TEAMS=3 $(BUILD_DIR)/test-kernels
-	LLAMA_TEST_TEAMS=3 $(BUILD_DIR)/test-q8
+	LLAMA_TEST_TEAMS=3 python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-kernels-emul
+	LLAMA_TEST_TEAMS=3 python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-kernels
+	LLAMA_TEST_TEAMS=3 python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-q8
 quick-numa: $(BUILD_DIR)/test-regions $(BUILD_DIR)/test-workers $(BUILD_DIR)/numa_probe
 	@echo '== $@'
-	python3 tests/test_numa.py $(BUILD_DIR)
+	python3 tests/time_limit.py $(QUICK_LIMIT) python3 tests/test_numa.py $(BUILD_DIR)
 quick-workers: $(BUILD_DIR)/test-workers
 	@echo '== $@'
-	$(BUILD_DIR)/test-workers
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-workers
 quick-units: $(BUILD_DIR)/test-gemm $(BUILD_DIR)/test-gemm-emul $(BUILD_DIR)/test-amx $(BUILD_DIR)/test-amx-emul $(BUILD_DIR)/test-bf16 $(BUILD_DIR)/test-bf16-emul $(BUILD_DIR)/test-manifest $(BUILD_DIR)/test-shards $(BUILD_DIR)/test-regions $(BUILD_DIR)/test-sizing $(BUILD_DIR)/attention-bench
 	@echo '== $@'
-	$(BUILD_DIR)/test-gemm
-	$(BUILD_DIR)/test-gemm-emul
-	$(BUILD_DIR)/test-amx
-	$(BUILD_DIR)/test-amx-emul
-	$(BUILD_DIR)/test-bf16
-	$(BUILD_DIR)/test-bf16-emul
-	$(BUILD_DIR)/test-manifest
-	$(BUILD_DIR)/test-shards
-	$(BUILD_DIR)/test-regions
-	$(BUILD_DIR)/test-sizing
-	$(BUILD_DIR)/attention-bench --mode prefill --shape 8/2/64 --prompt 200 --m 32 --reps 2 --portable > /dev/null
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-gemm
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-gemm-emul
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-amx
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-amx-emul
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-bf16
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-bf16-emul
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-manifest
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-shards
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-regions
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/test-sizing
+	python3 tests/time_limit.py $(QUICK_LIMIT) $(BUILD_DIR)/attention-bench --mode prefill --shape 8/2/64 --prompt 200 --m 32 --reps 2 --portable > /dev/null
 quick-suites: $(BUILD_DIR)/xengine70-fp32 $(BUILD_DIR)/xengine70-q8
 	@echo '== $@'
-	python3 tests/test_xengine.py
-	python3 tests/test_hbm_ddr.py
-	python3 tests/test_hybrid_limits.py
-	python3 tests/test_hybrid_campaign.py
-	python3 tests/test_xengine70.py $(BUILD_DIR)
+	python3 tests/time_limit.py $(QUICK_LIMIT) python3 tests/test_xengine.py
+	python3 tests/time_limit.py $(QUICK_LIMIT) python3 tests/test_hbm_ddr.py
+	python3 tests/time_limit.py $(QUICK_LIMIT) python3 tests/test_hybrid_limits.py
+	python3 tests/time_limit.py $(QUICK_LIMIT) python3 tests/test_hybrid_campaign.py
+	python3 tests/time_limit.py $(QUICK_LIMIT) python3 tests/test_xengine70.py $(BUILD_DIR)
 
 test: test-bins $(SYNTHETIC_KV_BINS)
 	$(BUILD_DIR)/test-kernels

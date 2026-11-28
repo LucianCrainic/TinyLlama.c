@@ -280,7 +280,7 @@ The tests come in tiers, each a Make target that builds what it runs:
 
 | Target | Runs | Use |
 | --- | --- | --- |
-| `make -j4 test-quick` | one phony lane per group of suites, in parallel, with `LLAMA_TEST_TEAMS=3` and `LLAMA_TEST_QUICK=1` (smaller team sets, lighter `test_tp.py` methods) | about a minute on a laptop, while editing |
+| `make -j4 test-quick` | one phony lane per group of suites, in parallel, with `LLAMA_TEST_TEAMS=3` and `LLAMA_TEST_QUICK=1` (smaller team sets, lighter `test_tp.py` methods), each command capped at `QUICK_LIMIT` seconds (default 300) by `tests/time_limit.py` | about a minute on a laptop, while editing |
 | `make test` | everything below, serially, plus the `SYNTHETIC_KV=1` tests of `tests/test_tp.py` on `build/<mode>/synthetic-kv` | before a merge |
 | `make test-hw` | `make test`, then `test-q8` on the real 8B W1 shape (`LLAMA_TEST_LARGE=1`) | hosts with AVX-512 and AMX (the cluster check stage) |
 | `make test-reference` | comparison with Hugging Face | needs `torch` and a real model |
