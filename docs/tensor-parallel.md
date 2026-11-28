@@ -127,7 +127,7 @@ in `wo` than socket 0 (it waits there for the slower attention of socket 0, whic
 ## Modeled against measured
 
 Modeled = the sum over the compute phases of the slower socket plus the exposed exchange; ceiling = checkpoint bytes over the two
-sockets' stream bandwidth (2 x 600 GB/s, `tests/stream_bench.c`; 26.77 ms for 8B FP32, the 27.19 ms of study 8.3 is the same bound with
+sockets' stream bandwidth (2 x 600 GB/s, `bench/stream_bench.c`; 26.77 ms for 8B FP32, the 27.19 ms of study 8.3 is the same bound with
 the older byte count).
 
 | Run | Measured | Modeled | Modeled/measured | Bandwidth ceiling | Ceiling/measured | Revisit triggers |

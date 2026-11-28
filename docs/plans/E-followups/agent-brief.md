@@ -99,7 +99,7 @@ bandwidth-bound.
 
 ### 2.4 First task: a standalone microbenchmark
 
-Before changing anything, add `tests/attention_bench.c` in the style of `tests/gemm_bench.c` and `tests/amx_bench.c`:
+Before changing anything, add `bench/attention_bench.c` in the style of `bench/gemm_bench.c` and `bench/amx_bench.c`:
 `k_attention_batch` for 8B and 1B shapes (heads 32 / KV heads 8, head_dim 128 and 64), prompt sizes 512, 2048, 8192, M in
 {16, 64, 256}, 14 / 28 / 56 threads, reporting ms per layer, achieved GFLOP/s and K/V GB/s. On the hardware this separates
 "limited by the instruction mix" from "limited by L2/HBM traffic", which decides between options 1 and 2. Expected shape

@@ -75,7 +75,7 @@ HBM budget check) and applies to FP32 two-socket runs only. Every row's arithmet
 (`dots_p4_avx512`: two accumulators, 32 columns a step, the masked tail), so the result is **bitwise equal** to the row layout
 whenever the row layout also forms whole four-row groups (claiming schedules); the scalar fallbacks agree to the kernel
 budget. Matrices whose shard has a row count that is not a multiple of 4 keep the row layout. Software prefetch runs 4 KiB
-ahead along the stream (the `pf4096` point of `tests/stream_bench.c`). **Measured: nothing yet** — the benchmark figures of §6
+ahead along the stream (the `pf4096` point of `bench/stream_bench.c`). **Measured: nothing yet** — the benchmark figures of §6
 (612 against 529 GB/s) are the expectation. B7 runs the two-socket FP32 decode from both layouts (tag `p4`, with its own
 profiled run) and gates the bitwise equality on the AVX-512 kernels first (`b7-packed4-vs-rows-2s`).
 
@@ -125,7 +125,7 @@ As in §4.1. Outputs:
 Measured on cresco8-hbm14 (Flat mode), 86-token prompt then 128 generated tokens, `LLAMA_BACKEND=teams`, 56 workers per
 socket, weights on HBM nodes 2 (and 3), `LLAMA_PROFILE=1`, no job-wide binding for two sockets. Jobs 5703348, 5703355,
 5703366, 5703470, 5703473, 5703475, 5703488 and 5703489 (script `scripts/cresco8-decode-diag.sbatch`, summarizer
-`tools/summarize_decode_diag.py`, streaming benchmark `tests/stream_bench.c`).
+`tools/summarize_decode_diag.py`, streaming benchmark `bench/stream_bench.c`).
 
 **1. Cause of the slowdown (a bug, not the design).** `team_create` pinned its caller to the first CPU of each team in
 turn, so after `pool_start` the main thread (the leader of team 0) sat on socket 1's first CPU, and the socket-1
@@ -146,7 +146,7 @@ not on its leader CPU. The exchange microbenchmark of B4 had pinned its leaders 
 8B FP32 on two sockets streams 30.2 tok/s × 32.1 GB = 969 GB/s of weights (one socket: 521). The 1B Q8 case, where
 synchronization is a larger share, scales least.
 
-**3. The memory ceiling.** `tests/stream_bench.c` reads memory bound to each socket's HBM with one pinned team per socket:
+**3. The memory ceiling.** `bench/stream_bench.c` reads memory bound to each socket's HBM with one pinned team per socket:
 about 600 GB/s per socket (605 on one socket, 590 / 614 with both reading at once, aggregate 1.2 TB/s) for a contiguous
 stream with 4 KiB software prefetch; 574 with 1 KiB prefetch; 434-474 without prefetch. So ~600 GB/s per socket is
 reachable by a pure stream; the engine's FP32 GEMV kernels reach 470-490 GB/s per socket on the 8B shard shapes
@@ -192,7 +192,7 @@ bandwidth than W1/W3 (8B Q8 before: Wo 403, W2 714, W1/W3 972 GB/s), and how muc
 cresco8-hbm14 (86-token prompt, 128 tokens, 56 workers per socket, `SAMPLE=0`): 5703717 (measurement, baseline tree),
 5703719 (reduction protocol and join A/B), 5703967 (dispatch fan-out, row scheduling, socket swap), 5703968 (checks),
 5703969 (final interleaved A/B). Tools added: `LLAMA_TP_TRACE=FILE` (one CSV record per Wo/W2 reduction and socket with
-the time at which every step of every member happened; `tools/summarize_reduce_diag.py`), `tests/reduce_bench.c`
+the time at which every step of every member happened; `tools/summarize_reduce_diag.py`), `bench/reduce_bench.c`
 (`reduce-bench`: synthetic Wo, W1/W3, W2 layers with the engine's kernels, scheduling and exchange, the reduction replaced
 by the real thing, by local barriers only, by nothing, or the reduction alone, on one or two sockets), the `REDUCE=1` stage
 and the `*-base`, `2s-RJ`, `2s-fanN`, `*-trace` configurations of `scripts/cresco8-decode-diag.sbatch`.

@@ -7,7 +7,7 @@
     concurrent_tier.py replicate-check RESULTS_DIR OTHER_DIR                                      compare the key points of two jobs
 
 STAGE is one of smoke, base, e1, e2, e3, e4, e5, e5hbm, e6, lat, rep. A results directory holds raw/<label>.jsonl (the
-JSON lines of tests/stream_bench.c --exp ...), raw/<label>.perf.csv (perf stat -a --per-socket -I 100 -x,) and
+JSON lines of bench/stream_bench.c --exp ...), raw/<label>.perf.csv (perf stat -a --per-socket -I 100 -x,) and
 raw/<label>.stderr. Labels are STAGE-PAGE-rN (N = repetition); one process runs every configuration of the stage once.
 
 Counters: every window is a burst of memory traffic separated from the next by an idle gap, so the perf interval series

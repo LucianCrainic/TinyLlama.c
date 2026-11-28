@@ -101,7 +101,7 @@ the user's go-ahead to submit. **Open, not submitted**: `phase_C4` is written an
 instruction has run yet.
 
 `phase_C4` runs `test-amx`, `test-amx-emul`, `test-kernels` and `test-gemm` at 1 and 56 workers (both now repeat their suite
-at the `amx` level) and `amx-bench` (`tests/amx_bench.c`); it records PASS only when the output shows the hardware tiles
+at the `amx` level) and `amx-bench` (`bench/amx_bench.c`); it records PASS only when the output shows the hardware tiles
 (`amx: hardware tiles, permission granted`) and `kernels: amx teams:56 ok`, so an `amx unavailable` skip cannot pass.
 
 | Run | Gate or record |

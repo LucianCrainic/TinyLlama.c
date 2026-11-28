@@ -31,8 +31,8 @@ contexts, optimistically on attention (section 3.2).
 
 | Input | Value / use | Label | Source |
 | --- | --- | --- | --- |
-| Time of one decode GEMM (qkv, wo, w1/w3, w2, classifier) at M = 1, 2, 4, 8, 16, 32 | median of 100 cold-weight calls, weights on HBM, 56 workers; AVX-512 FP32, AVX-512 VNNI Q8, AMX-INT8, AMX-BF16 (reference); one socket full shapes, two sockets shard shapes run at once | measured | job 5875687, `E6/gemm-*.out` (commit 6a8586e, `tests/gemm_bench.c`) |
-| Per-layer decode attention at contexts 512 / 2048 / 8192 / 32768, 1B and 8B, all and half the KV heads, `split` and `group` | median of 1000 calls, one request | measured | job 5875687, `E6/attention-*.out` (`tests/attention_bench.c`; 2048 is new, E5 measured the other three) |
+| Time of one decode GEMM (qkv, wo, w1/w3, w2, classifier) at M = 1, 2, 4, 8, 16, 32 | median of 100 cold-weight calls, weights on HBM, 56 workers; AVX-512 FP32, AVX-512 VNNI Q8, AMX-INT8, AMX-BF16 (reference); one socket full shapes, two sockets shard shapes run at once | measured | job 5875687, `E6/gemm-*.out` (commit 6a8586e, `bench/gemm_bench.c`) |
+| Per-layer decode attention at contexts 512 / 2048 / 8192 / 32768, 1B and 8B, all and half the KV heads, `split` and `group` | median of 1000 calls, one request | measured | job 5875687, `E6/attention-*.out` (`bench/attention_bench.c`; 2048 is new, E5 measured the other three) |
 | Per-token remainder (embedding, norms, RoPE, KV store, quantize, sampling-side work) | engine total minus qkv, wo, ffn, classifier, attention of the profiled run at 2048 tokens; 8B W8A8 one socket: 1.26 ms | measured, charged per request (assumed linear in N) | job 5875687, `*-xe6prof-1.json` / `.stderr` |
 | Measured N = 1 token at 512 and 2048 tokens | 3 repeats per cell | measured | job 5875687 engine runs `*-xe6-N.json` |
 | B7 / E5 N = 1 tokens at 512 / 8192 / 32768 | used for the long-context reproduction check | measured (other node of the partition) | [tensor-parallel.md](../../tensor-parallel.md), [decode-attention-results.md](../../decode-attention-results.md) |

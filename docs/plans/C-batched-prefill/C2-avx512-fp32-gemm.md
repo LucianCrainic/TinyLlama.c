@@ -32,7 +32,7 @@ Implementation notes:
   scalar emulation (`tests/avx512_emul.h`, 21.6 M checks). Mutation checks (dropped masked tail, swapped tile index,
   wrong edge index, lost K-block accumulation) are all caught. The microkernel also cross-compiles for x86-64.
   **Not yet run:** the real AVX-512 instructions and any timing; both are the cluster `check`.
-- `build/release/gemm-bench` (`tests/gemm_bench.c`) prints GFLOP/s and weight GB/s per shape and M, GEMM and per-row GEMV,
+- `build/release/gemm-bench` (`bench/gemm_bench.c`) prints GFLOP/s and weight GB/s per shape and M, GEMM and per-row GEMV,
   with the weights bound to a node; `tools/summarize_gemm.py` turns it into the table.
 
 ## 2. Depends on / unblocks
