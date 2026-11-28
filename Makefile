@@ -154,10 +154,10 @@ quick-q8-emul: $(BUILD_DIR)/test-q8-emul
 quick-tp: all $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/probe-fp32-amx-emul $(BUILD_DIR)/probe-int8-amx-emul $(BUILD_DIR)/probe-fp32-avx512-emul $(BUILD_DIR)/probe-int8-avx512-emul $(BUILD_DIR)/run-amx-emul $(BUILD_DIR)/runq-amx-emul
 	@echo '== $@'
 	LLAMA_TEST_QUICK=1 python3 tests/test_tp.py $(BUILD_DIR)
-quick-runtime: all $(BUILD_DIR)/test-fp32 $(BUILD_DIR)/test-int8 $(BUILD_DIR)/test-manifest $(BUILD_DIR)/run-amx-emul $(BUILD_DIR)/runq-amx-emul $(BUILD_DIR)/test-prefill-fp32 $(BUILD_DIR)/test-prefill-int8 $(BUILD_DIR)/test-bf16-engine $(BUILD_DIR)/test-bf16-engine-emul $(BUILD_DIR)/test-q8-engine $(BUILD_DIR)/test-q8-engine-emul
+quick-runtime: all $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/test-fp32 $(BUILD_DIR)/test-int8 $(BUILD_DIR)/test-manifest $(BUILD_DIR)/run-amx-emul $(BUILD_DIR)/runq-amx-emul $(BUILD_DIR)/test-prefill-fp32 $(BUILD_DIR)/test-prefill-int8 $(BUILD_DIR)/test-bf16-engine $(BUILD_DIR)/test-bf16-engine-emul $(BUILD_DIR)/test-q8-engine $(BUILD_DIR)/test-q8-engine-emul
 	@echo '== $@'
 	python3 tests/test_runtime.py $(BUILD_DIR)
-quick-tools: all $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/probe-fp32-amx-emul $(BUILD_DIR)/probe-int8-amx-emul $(BUILD_DIR)/probe-fp32-avx512-emul $(BUILD_DIR)/probe-int8-avx512-emul $(BUILD_DIR)/gemm-bench $(BUILD_DIR)/amx-bench-emul
+quick-tools: all $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/probe-fp32-amx-emul $(BUILD_DIR)/probe-int8-amx-emul $(BUILD_DIR)/probe-fp32-avx512-emul $(BUILD_DIR)/probe-int8-avx512-emul $(BUILD_DIR)/gemm-bench $(BUILD_DIR)/gemm-bench-emul $(BUILD_DIR)/amx-bench-emul
 	@echo '== $@'
 	BUILD_DIR=$(BUILD_DIR) python3 tests/test_tools.py
 quick-kernels: $(BUILD_DIR)/test-kernels $(BUILD_DIR)/test-kernels-emul $(BUILD_DIR)/test-q8
@@ -211,8 +211,8 @@ test: test-bins $(SYNTHETIC_KV_BINS)
 	$(BUILD_DIR)/attention-bench --mode prefill --shape 8/2/64 --prompt 200 --m 32 --reps 2 --portable > /dev/null
 	python3 tests/test_runtime.py $(BUILD_DIR)
 	python3 tests/test_numa.py $(BUILD_DIR)
-	python3 tests/test_tp.py $(BUILD_DIR)
-	python3 tests/test_tp.py $(SYNTHETIC_KV_DIR) $(SYNTHETIC_KV_TESTS)
+	LLAMA_TEST_QUICK= python3 tests/test_tp.py $(BUILD_DIR)
+	LLAMA_TEST_QUICK= python3 tests/test_tp.py $(SYNTHETIC_KV_DIR) $(SYNTHETIC_KV_TESTS)
 	BUILD_DIR=$(BUILD_DIR) python3 tests/test_tools.py
 	python3 tests/test_xengine.py
 	python3 tests/test_hbm_ddr.py
