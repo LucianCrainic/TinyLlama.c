@@ -1,0 +1,42 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {"major": 3, "minor": 25, "patch": 0},
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "TINYLLAMA_BUILD_TESTS": "ON",
+        "TINYLLAMA_BUILD_BENCH": "ON"
+      }
+    },
+    {"name": "release", "inherits": "base", "displayName": "MODE=release (-O3, asserts on)",
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}},
+    {"name": "debug", "inherits": "base", "displayName": "MODE=debug (-O0 -g3)",
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug"}},
+    {"name": "profile", "inherits": "base", "displayName": "MODE=profile (-O2 -g -fno-omit-frame-pointer)",
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "Profile"}},
+    {"name": "sanitize", "inherits": "base", "displayName": "MODE=sanitize (ASan + UBSan)",
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "Sanitize"}},
+    {"name": "tsan", "inherits": "base", "displayName": "MODE=tsan (ThreadSanitizer)",
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "Tsan"}}
+  ],
+  "buildPresets": [
+    {"name": "release", "configurePreset": "release"},
+    {"name": "debug", "configurePreset": "debug"},
+    {"name": "profile", "configurePreset": "profile"},
+    {"name": "sanitize", "configurePreset": "sanitize"},
+    {"name": "tsan", "configurePreset": "tsan"}
+  ],
+  "testPresets": [
+    {"name": "base", "hidden": true, "configurePreset": "release",
+     "output": {"outputOnFailure": true}},
+    {"name": "quick", "inherits": "base", "filter": {"include": {"label": "^quick$"}}, "execution": {"jobs": 4}},
+    {"name": "full", "inherits": "base", "filter": {"include": {"label": "^full$"}}},
+    {"name": "hw", "inherits": "base", "filter": {"include": {"label": "^(full|hw)$"}}},
+    {"name": "reference", "inherits": "base", "filter": {"include": {"label": "^reference$"}}}
+  ]
+}
