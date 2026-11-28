@@ -22,6 +22,9 @@ make
 
 The build produces `build/release/run` for FP32 and `build/release/runq` for INT8.
 
+Run the tests with `make -j4 test-quick` (about a minute), `make test` (every suite) or `make test-hw` (adds the
+real 8B Q8 shape, for hosts with AVX-512 and AMX). `make bench` builds the benchmark programs of `bench/`.
+
 ## Supported models
 
 | Model | Checkpoints |

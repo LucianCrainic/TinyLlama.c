@@ -302,7 +302,6 @@ class RuntimeTests(unittest.TestCase):
         def check(*args):
             result = subprocess.run([str(BUILD/'test-manifest'), *map(str, args)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-        check()
         v3 = upgrade_v3(create(self.root/'v3-manifest', shared=False))
         v3_shared = upgrade_v3(create(self.root/'v3-manifest-shared'))
         for fixture in (self.shared, self.unshared, v3, v3_shared):

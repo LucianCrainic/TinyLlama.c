@@ -219,7 +219,7 @@ Know where prefill and decode attention time goes, with numbers, so E2/E3/E5 pic
 
 ### E0.3 Changes
 
-1. **`tests/attention_bench.c`** in the style of `tests/gemm_bench.c` (one JSON object per line, threads and ISA from the
+1. **`bench/attention_bench.c`** in the style of `bench/gemm_bench.c` (one JSON object per line, threads and ISA from the
    engine's environment, K/V in a region bound to `--node N`):
    - `--shape 8b|1b|H/KV/HD` (8b = 32/8/128, 1b = 32/8/64), `--prompt 512,2048,8192`, `--m 16,64,256`, `--reps R`.
    - `--mode prefill`: runs **the whole prompt for one layer** exactly as `run.c:341` does (microbatches at

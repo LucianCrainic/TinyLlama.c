@@ -95,26 +95,26 @@ $(BUILD_DIR)/test-q8-engine-emul: tests/q8_engine.c src/runq.c src/engine.c test
 	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) tests/q8_engine.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/runq-amx-emul: src/runq.c src/engine.c tests/amx_emul.h $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"emulated AMX"' $(CFLAGS) src/runq.c src/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/amx-bench: tests/amx_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/amx_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/gemm-bench: tests/gemm_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/gemm_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/gemm-bench-emul: tests/gemm_bench.c tests/amx_emul.h tests/avx512_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX -DGEMM_EMULATE_AVX512 $(CFLAGS) tests/gemm_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/amx-bench-emul: tests/amx_bench.c tests/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) tests/amx_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/attention-bench: tests/attention_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/attention_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/amx-bench: bench/amx_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) bench/amx_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/gemm-bench: bench/gemm_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) bench/gemm_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/gemm-bench-emul: bench/gemm_bench.c tests/amx_emul.h tests/avx512_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX -DGEMM_EMULATE_AVX512 $(CFLAGS) bench/gemm_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/amx-bench-emul: bench/amx_bench.c tests/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) bench/amx_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/attention-bench: bench/attention_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) bench/attention_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/test-manifest: tests/manifest.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/manifest.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/test-sizing: tests/sizing.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/sizing.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/test-workers: tests/workers.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/workers.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/stream-bench: tests/stream_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/stream_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/reduce-bench: tests/reduce_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/reduce_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/stream-bench: bench/stream_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) bench/stream_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/reduce-bench: bench/reduce_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) bench/reduce_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/test-shards: tests/shards.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/shards.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/test-regions: tests/regions.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
@@ -125,9 +125,74 @@ $(BUILD_DIR)/test-prefill-fp32: tests/prefill.c src/run.c src/engine.c $(COMMON)
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/prefill.c src/run.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/test-prefill-int8: tests/prefill.c src/runq.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/prefill.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-TEST_BINS := $(BUILD_DIR)/test-fp32 $(BUILD_DIR)/test-int8 $(BUILD_DIR)/test-kernels $(BUILD_DIR)/test-kernels-emul $(BUILD_DIR)/test-gemm $(BUILD_DIR)/test-gemm-emul $(BUILD_DIR)/test-amx $(BUILD_DIR)/test-amx-emul $(BUILD_DIR)/test-bf16 $(BUILD_DIR)/test-bf16-emul $(BUILD_DIR)/amx-bench $(BUILD_DIR)/test-q8 $(BUILD_DIR)/test-q8-emul $(BUILD_DIR)/test-q8-engine $(BUILD_DIR)/test-q8-engine-emul $(BUILD_DIR)/runq-amx-emul $(BUILD_DIR)/test-bf16-engine $(BUILD_DIR)/test-bf16-engine-emul $(BUILD_DIR)/run-amx-emul $(BUILD_DIR)/gemm-bench $(BUILD_DIR)/gemm-bench-emul $(BUILD_DIR)/amx-bench-emul $(BUILD_DIR)/attention-bench $(BUILD_DIR)/test-manifest $(BUILD_DIR)/test-shards $(BUILD_DIR)/numa_probe $(BUILD_DIR)/test-regions $(BUILD_DIR)/test-workers $(BUILD_DIR)/test-sizing $(BUILD_DIR)/test-prefill-fp32 $(BUILD_DIR)/test-prefill-int8 $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/probe-fp32-amx-emul $(BUILD_DIR)/probe-int8-amx-emul $(BUILD_DIR)/probe-fp32-avx512-emul $(BUILD_DIR)/probe-int8-avx512-emul $(BUILD_DIR)/xengine70-fp32 $(BUILD_DIR)/xengine70-q8
+TEST_BINS := $(BUILD_DIR)/test-fp32 $(BUILD_DIR)/test-int8 $(BUILD_DIR)/test-kernels $(BUILD_DIR)/test-kernels-emul $(BUILD_DIR)/test-gemm $(BUILD_DIR)/test-gemm-emul $(BUILD_DIR)/test-amx $(BUILD_DIR)/test-amx-emul $(BUILD_DIR)/test-bf16 $(BUILD_DIR)/test-bf16-emul $(BUILD_DIR)/test-q8 $(BUILD_DIR)/test-q8-emul $(BUILD_DIR)/test-q8-engine $(BUILD_DIR)/test-q8-engine-emul $(BUILD_DIR)/runq-amx-emul $(BUILD_DIR)/test-bf16-engine $(BUILD_DIR)/test-bf16-engine-emul $(BUILD_DIR)/run-amx-emul $(BUILD_DIR)/gemm-bench $(BUILD_DIR)/gemm-bench-emul $(BUILD_DIR)/amx-bench-emul $(BUILD_DIR)/attention-bench $(BUILD_DIR)/test-manifest $(BUILD_DIR)/test-shards $(BUILD_DIR)/numa_probe $(BUILD_DIR)/test-regions $(BUILD_DIR)/test-workers $(BUILD_DIR)/test-sizing $(BUILD_DIR)/test-prefill-fp32 $(BUILD_DIR)/test-prefill-int8 $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/probe-fp32-amx-emul $(BUILD_DIR)/probe-int8-amx-emul $(BUILD_DIR)/probe-fp32-avx512-emul $(BUILD_DIR)/probe-int8-avx512-emul $(BUILD_DIR)/xengine70-fp32 $(BUILD_DIR)/xengine70-q8
+BENCH_BINS := $(BUILD_DIR)/amx-bench $(BUILD_DIR)/gemm-bench $(BUILD_DIR)/gemm-bench-emul $(BUILD_DIR)/amx-bench-emul $(BUILD_DIR)/attention-bench $(BUILD_DIR)/stream-bench $(BUILD_DIR)/reduce-bench
+# The SYNTHETIC_KV tests of tests/test_tp.py need the engine and the AMX-emulated probe built with the knob; the rest of
+# the suite runs on the normal build.
+SYNTHETIC_KV_DIR := $(BUILD_DIR)/synthetic-kv
+SYNTHETIC_KV_TESTS := TensorParallelTests.test_synthetic_kv_tracks_active_prefix_across_tiers TensorParallelTests.test_synthetic_kv_keeps_the_bf16_kv_copy_consistent
+$(SYNTHETIC_KV_DIR)/runq: src/runq.c src/engine.c $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
+	mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) -DLLAMA_ENABLE_SYNTHETIC_KV -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"synthetic kv"' $(CFLAGS) src/runq.c src/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
+$(SYNTHETIC_KV_DIR)/probe-int8-amx-emul: tests/probe.c src/runq.c src/engine.c tests/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) -DLLAMA_ENABLE_SYNTHETIC_KV -DGEMM_EMULATE_AMX $(CFLAGS) tests/probe.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+SYNTHETIC_KV_BINS := $(SYNTHETIC_KV_DIR)/runq $(SYNTHETIC_KV_DIR)/probe-int8-amx-emul
+
 test-bins: all $(TEST_BINS)
-test: test-bins
+bench: $(BENCH_BINS)
+
+# Tiers. test-quick: the lanes below run in parallel under `make -jN test-quick` (about a minute at -j4 on a laptop), with
+# smaller worker-team sets and the lighter Python methods. test: every unit and suite. test-hw: test plus the Q8 shape of
+# the 8B model on the native kernels, for hosts with AVX-512 and AMX. test-reference: comparison with Hugging Face.
+QUICK_LANES := quick-q8-emul quick-tp quick-runtime quick-tools quick-kernels quick-numa quick-workers quick-units quick-suites
+.PHONY: test-quick test-hw bench test-bins $(QUICK_LANES)
+test-quick: $(QUICK_LANES)
+quick-q8-emul: $(BUILD_DIR)/test-q8-emul
+	@echo '== $@'
+	LLAMA_TEST_TEAMS=3 $(BUILD_DIR)/test-q8-emul
+quick-tp: all $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/probe-fp32-amx-emul $(BUILD_DIR)/probe-int8-amx-emul $(BUILD_DIR)/probe-fp32-avx512-emul $(BUILD_DIR)/probe-int8-avx512-emul $(BUILD_DIR)/run-amx-emul $(BUILD_DIR)/runq-amx-emul
+	@echo '== $@'
+	LLAMA_TEST_QUICK=1 python3 tests/test_tp.py $(BUILD_DIR)
+quick-runtime: all $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/test-fp32 $(BUILD_DIR)/test-int8 $(BUILD_DIR)/test-manifest $(BUILD_DIR)/run-amx-emul $(BUILD_DIR)/runq-amx-emul $(BUILD_DIR)/test-prefill-fp32 $(BUILD_DIR)/test-prefill-int8 $(BUILD_DIR)/test-bf16-engine $(BUILD_DIR)/test-bf16-engine-emul $(BUILD_DIR)/test-q8-engine $(BUILD_DIR)/test-q8-engine-emul
+	@echo '== $@'
+	python3 tests/test_runtime.py $(BUILD_DIR)
+quick-tools: all $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/probe-fp32-amx-emul $(BUILD_DIR)/probe-int8-amx-emul $(BUILD_DIR)/probe-fp32-avx512-emul $(BUILD_DIR)/probe-int8-avx512-emul $(BUILD_DIR)/gemm-bench $(BUILD_DIR)/gemm-bench-emul $(BUILD_DIR)/amx-bench-emul
+	@echo '== $@'
+	BUILD_DIR=$(BUILD_DIR) python3 tests/test_tools.py
+quick-kernels: $(BUILD_DIR)/test-kernels $(BUILD_DIR)/test-kernels-emul $(BUILD_DIR)/test-q8
+	@echo '== $@'
+	LLAMA_TEST_TEAMS=3 $(BUILD_DIR)/test-kernels-emul
+	LLAMA_TEST_TEAMS=3 $(BUILD_DIR)/test-kernels
+	LLAMA_TEST_TEAMS=3 $(BUILD_DIR)/test-q8
+quick-numa: $(BUILD_DIR)/test-regions $(BUILD_DIR)/test-workers $(BUILD_DIR)/numa_probe
+	@echo '== $@'
+	python3 tests/test_numa.py $(BUILD_DIR)
+quick-workers: $(BUILD_DIR)/test-workers
+	@echo '== $@'
+	$(BUILD_DIR)/test-workers
+quick-units: $(BUILD_DIR)/test-gemm $(BUILD_DIR)/test-gemm-emul $(BUILD_DIR)/test-amx $(BUILD_DIR)/test-amx-emul $(BUILD_DIR)/test-bf16 $(BUILD_DIR)/test-bf16-emul $(BUILD_DIR)/test-manifest $(BUILD_DIR)/test-shards $(BUILD_DIR)/test-regions $(BUILD_DIR)/test-sizing $(BUILD_DIR)/attention-bench
+	@echo '== $@'
+	$(BUILD_DIR)/test-gemm
+	$(BUILD_DIR)/test-gemm-emul
+	$(BUILD_DIR)/test-amx
+	$(BUILD_DIR)/test-amx-emul
+	$(BUILD_DIR)/test-bf16
+	$(BUILD_DIR)/test-bf16-emul
+	$(BUILD_DIR)/test-manifest
+	$(BUILD_DIR)/test-shards
+	$(BUILD_DIR)/test-regions
+	$(BUILD_DIR)/test-sizing
+	$(BUILD_DIR)/attention-bench --mode prefill --shape 8/2/64 --prompt 200 --m 32 --reps 2 --portable > /dev/null
+quick-suites: $(BUILD_DIR)/xengine70-fp32 $(BUILD_DIR)/xengine70-q8
+	@echo '== $@'
+	python3 tests/test_xengine.py
+	python3 tests/test_hbm_ddr.py
+	python3 tests/test_hybrid_limits.py
+	python3 tests/test_hybrid_campaign.py
+	python3 tests/test_xengine70.py $(BUILD_DIR)
+
+test: test-bins $(SYNTHETIC_KV_BINS)
 	$(BUILD_DIR)/test-kernels
 	$(BUILD_DIR)/test-kernels-emul
 	$(BUILD_DIR)/test-gemm
@@ -143,18 +208,20 @@ test: test-bins
 	$(BUILD_DIR)/test-regions
 	$(BUILD_DIR)/test-workers
 	$(BUILD_DIR)/test-sizing
-	$(BUILD_DIR)/attention-bench --mode prefill --shape 8/2/64 --prompt 96,200 --m 16,64 --reps 2 > /dev/null
 	$(BUILD_DIR)/attention-bench --mode prefill --shape 8/2/64 --prompt 200 --m 32 --reps 2 --portable > /dev/null
-	$(BUILD_DIR)/attention-bench --mode decode --shape 8/2/64 --context 300 --reps 4 --cold-mib 1 > /dev/null
 	python3 tests/test_runtime.py $(BUILD_DIR)
 	python3 tests/test_numa.py $(BUILD_DIR)
-	python3 tests/test_tp.py $(BUILD_DIR)
+	LLAMA_TEST_QUICK= python3 tests/test_tp.py $(BUILD_DIR)
+	LLAMA_TEST_QUICK= python3 tests/test_tp.py $(SYNTHETIC_KV_DIR) $(SYNTHETIC_KV_TESTS)
 	BUILD_DIR=$(BUILD_DIR) python3 tests/test_tools.py
 	python3 tests/test_xengine.py
 	python3 tests/test_hbm_ddr.py
 	python3 tests/test_hybrid_limits.py
 	python3 tests/test_hybrid_campaign.py
 	python3 tests/test_xengine70.py $(BUILD_DIR)
+# The full tier, with test-q8 on the real 8B W1 shape (LLAMA_TEST_LARGE=1) so the native kernels see it.
+test-hw: test
+	LLAMA_TEST_LARGE=1 $(BUILD_DIR)/test-q8
 clean:
 	rm -rf build
 

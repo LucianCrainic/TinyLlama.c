@@ -54,6 +54,7 @@ typedef struct {
   int8_t *wq, *wq3; /* n x k */
   float *ws, *ws3;  /* n x (k / gs) */
   int8_t *packed, *packed3;
+  double *ref; /* per output (i, j): r, |r| sum, g, |g| sum from reference(); filled on first use */
 } Case;
 
 static void make_case(Case *c, int m, int n, int k, int gs) {
@@ -81,7 +82,7 @@ static void make_case(Case *c, int m, int n, int k, int gs) {
 
 static void free_case(Case *c) {
   free(c->x), free(c->xq), free(c->xs), free(c->wq), free(c->wq3), free(c->ws), free(c->ws3), free(c->packed),
-      free(c->packed3);
+      free(c->packed3), free(c->ref);
 }
 
 /* sum and magnitude of one output from the dequantized operands, in double. */
@@ -97,14 +98,30 @@ static void reference(const Case *c, int i, int j, int use3, double *sum, double
   }
 }
 
+/* The double reference of every output, computed once per case: it depends only on the case's operands, so every
+ * backend and kind reads the values reference() returns for them. */
+static const double *case_reference(Case *c) {
+  if (!c->ref) {
+    c->ref = zeroed((size_t)c->m * c->n * 4, sizeof(double));
+    for (int i = 0; i < c->m; i++)
+      for (int j = 0; j < c->n; j++) {
+        double *e = c->ref + ((size_t)i * c->n + j) * 4;
+        reference(c, i, j, 0, &e[0], &e[1]);
+        reference(c, i, j, 1, &e[2], &e[3]);
+      }
+  }
+  return c->ref;
+}
+
 static const char *backend_name(Q8GemmBackend b) {
   return b == Q8_GEMM_AMX ? "amx" : b == Q8_GEMM_AVX512 ? "avx512" : "portable";
 }
 
 /* Runs one backend on all four kinds and checks against the double reference. Returns the outputs (STORE) for
  * comparisons between backends, or NULL when the backend is not compiled in. */
-static float *check_backend(const Case *c, Q8GemmBackend backend, int via_pick) {
+static float *check_backend(Case *c, Q8GemmBackend backend, int via_pick) {
   const int m = c->m, n = c->n, ldc = n + 5;
+  const double *ref = case_reference(c);
   float *base = zeroed((size_t)m * ldc, 4), *out = zeroed((size_t)m * ldc, 4), *store = NULL;
   for (size_t i = 0; i < (size_t)m * ldc; i++)
     base[i] = uniform() * 3;
@@ -122,10 +139,8 @@ static float *check_backend(const Case *c, Q8GemmBackend backend, int via_pick) 
     }
     for (int i = 0; i < m; i++) {
       for (int j = 0; j < n; j++) {
-        double r, rm, g, gm;
-        reference(c, i, j, 0, &r, &rm);
-        if (kinds[t] == GEMM_SWIGLU)
-          reference(c, i, j, 1, &g, &gm);
+        const double *e = ref + ((size_t)i * n + j) * 4;
+        const double r = e[0], rm = e[1], g = e[2], gm = e[3];
         double got = out[(size_t)i * ldc + j], old = base[(size_t)i * ldc + j], want, tol;
         if (kinds[t] == GEMM_ADD)
           want = old + r, tol = 2e-5 * (rm + fabs(old)) + 1e-6;
@@ -423,7 +438,10 @@ static void run_matrix(const char *label) {
 /* Real layers are far larger than the matrix above (K up to 14336, N up to 14336, M = 64 microbatches): sizes that cross
  * several M blocks, N chunks and many K groups, with edges that are not multiples of the tile or chunk sizes. */
 static void run_large(const char *label) {
-  const int shapes[][4] = {{64, 130, 2048, 64},
+  /* m, n, k, gs, and the n that LLAMA_TEST_LARGE=1 runs instead (0: the same n). The 8B W1 shape 64 x 14336 x 4096
+   * runs at n = 2080 by default: 2 row blocks by 130 channel chunks of 16 (65 of 32 on AMX), more blocks than one
+   * K-blocked piece holds, two K-blocks, and a half 64-column tile at the end. */
+  const int shapes[][5] = {{64, 130, 2048, 64},
                            {64, 33, 8192, 64},
                            {37, 520, 1024, 64},
                            {128, 70, 2048, 128},
@@ -438,7 +456,7 @@ static void run_large(const char *label) {
                            {16, 48, 8192, 64},
                            {16, 48, 14336, 64},
                            {64, 4096, 2048, 64},
-                           {64, 14336, 4096, 64},
+                           {64, 2080, 4096, 64, 14336},
                            {53, 1024, 2048, 64},
                            /* gs = 32, the Q8_0 GGUF block (half-shape tiles): K-blocks of 64 groups, M and N edges */
                            {64, 130, 2048, 32},
@@ -452,10 +470,12 @@ static void run_large(const char *label) {
                            {17, 33, 128, 128},
                            {16, 48, 4096, 4096},
                            {40, 17, 3072, 3072}};
+  const char *large = getenv("LLAMA_TEST_LARGE");
+  const int use_large = large && !strcmp(large, "1");
   int before = failures;
   for (size_t i = 0; i < sizeof(shapes) / sizeof(*shapes); i++) {
     Case c;
-    make_case(&c, shapes[i][0], shapes[i][1], shapes[i][2], shapes[i][3]);
+    make_case(&c, shapes[i][0], use_large && shapes[i][4] ? shapes[i][4] : shapes[i][1], shapes[i][2], shapes[i][3]);
     check_quantize(&c);
     check_interleaved(&c, c.xq, c.xs, NULL, 0);
     free(check_backend(&c, Q8_GEMM_PORTABLE, 0));

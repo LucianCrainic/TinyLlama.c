@@ -15,7 +15,7 @@ Evidence file names are relative to the job's results directory (`E0/` holds the
 | Slurm job ID | 5860637 (one job with both phases, `STAGE=check PHASE="E0 E1"`; E1 is recorded in its own results document) |
 | Commit | 397aa10 (`develop`, E0 and E1 code merged) |
 | Compiler, flags | gcc 11.4.1 20231218 (Red Hat 11.4.1-3), `-O3 -fopenmp -std=c11 -pthread` (`build` of `engine-profile.json`) |
-| Script and stage | `scripts/cresco8-prefill.sbatch`, `phase_E0`; bench `tests/attention_bench.c`; tables by `tools/summarize_attention_bench.py` (`E0/summary.md`, `E0/counters.csv`) |
+| Script and stage | `scripts/cresco8-prefill.sbatch`, `phase_E0`; bench `bench/attention_bench.c`; tables by `tools/summarize_attention_bench.py` (`E0/summary.md`, `E0/counters.csv`) |
 | Bench environment | `LLAMA_BACKEND=teams`, `LLAMA_THREADS` 14 / 28 / 56, `LLAMA_KERNELS=avx512`, `OMP_PROC_BIND=false`, run under `numactl --cpunodebind=0`, K/V on HBM node 2 (`--node 2`); `LLAMA_ATTN_ROW_BLOCK` 1 / 2 / 4 / 8 / 16 in the sweep, 4 otherwise |
 | Matrix | prefill: 8b and 1b, prompts 512 / 2048 / 8192, M 16 / 64 / 256, 14 / 28 / 56 threads, 3 repetitions; row-block sweep; half-KV-head (`--kv-heads-local 4`) runs at 56 threads for 2048 and 8192 with M 64 and 256; decode: 8b and 1b, context 8192 / 32768, 8 and 4 KV heads, 200 calls, `--cold-mib` 1024 |
 | Counters | `perf stat -a --per-socket` with per-core events (cycles, instructions, `l1d.replacement`, `l2_rqsts.miss`, `mem_load_retired.l3_miss`) and the uncore events of the campaign (`ddr_cas_rd`, `hbm_cas_rd`, UPI data flits) |

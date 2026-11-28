@@ -168,10 +168,6 @@ class RegionTests(unittest.TestCase):
         return subprocess.run([str(BUILD/'test-regions'), *map(str, args)], capture_output=True, text=True, timeout=60,
                               env={**os.environ, **(env or {})})
 
-    def test_unit_tests(self):
-        result = self.run_regions()
-        self.assertEqual(result.returncode, 0, result.stderr)
-
     def test_failure_during_startup_leaves_nothing_behind(self):
         result = self.run_regions('fail3')
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -227,10 +223,6 @@ class WorkerTests(unittest.TestCase):
     def run_workers(self, *args, timeout=120):
         return subprocess.run([str(BUILD/'test-workers'), *map(str, args)], capture_output=True, text=True,
                               timeout=timeout)
-
-    def test_unit_tests(self):
-        result = self.run_workers()
-        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_barrier_stress_with_random_delays(self):
         for threads in (2, 5, 8):

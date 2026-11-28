@@ -188,8 +188,7 @@ class ReferenceTests(unittest.TestCase):
                     (root/'bad.bin').write_bytes(data)
                     self.assertNotEqual(subprocess.run([str(BUILD/'probe-fp32'), str(root/'bad.bin'), '65'], capture_output=True).returncode, 0)
                 self.assertNotEqual(subprocess.run([str(BUILD/'probe-int8'), str(root/'fp32.bin'), '65'], capture_output=True).returncode, 0)
-            out = ROOT/'results/reference-synthetic.json'
-            out.parent.mkdir(exist_ok=True)
+            out = BUILD/'reference-synthetic.json'
             out.write_text(json.dumps({'torch': torch.__version__, 'tests': records}, indent=2)+'\n')
             print(f'Numerical deviations saved to {out}')
 

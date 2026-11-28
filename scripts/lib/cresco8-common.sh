@@ -256,8 +256,8 @@ need_shm() {
   fi
 }
 
-# check_stage: environment, Flat-mode check, build, `make test` (with the engine knobs unset, so the tests see the
-# engine's own defaults). SKIP_TEST=1 builds but does not run `make test` (recorded as skipped): for a follow-up job on
+# check_stage: environment, Flat-mode check, build, `make test-hw` (with the engine knobs unset, so the tests see the
+# engine's own defaults). SKIP_TEST=1 builds but does not run `make test-hw` (recorded as skipped): for a follow-up job on
 # a tree whose full test run already passed on the same hardware.
 check_stage() {
   record_environment
@@ -265,11 +265,12 @@ check_stage() {
   build_tree release build/release/probe-fp32 build/release/probe-int8
   local status=0
   if [[ ${SKIP_TEST:-0} == 1 ]]; then
-    echo 'SKIP_TEST=1: make test was not run in this job' | tee "$OUT/test-skipped.txt"
+    echo 'SKIP_TEST=1: make test-hw was not run in this job' | tee "$OUT/test-skipped.txt"
   else
     (cd "$ROOT" && env -u LLAMA_ATTN -u LLAMA_ATTN_DECODE -u LLAMA_KV_LAYOUT -u LLAMA_SOCKETS -u LLAMA_PREFILL_BATCH \
-      -u LLAMA_KERNELS -u LLAMA_BACKEND -u LLAMA_PRECISION -u LLAMA_PLACEMENT numactl --cpunodebind=0 --membind=0 \
-      make CC=gcc test) > "$OUT/test.log" 2>&1 || status=$?
+      -u LLAMA_KERNELS -u LLAMA_BACKEND -u LLAMA_PRECISION -u LLAMA_PLACEMENT \
+      -u LLAMA_TEST_QUICK -u LLAMA_TEST_TEAMS -u LLAMA_TEST_LARGE numactl --cpunodebind=0 --membind=0 \
+      make CC=gcc test-hw) > "$OUT/test.log" 2>&1 || status=$?
     if [[ $status -eq 0 ]]; then record_result make-test PASS; else record_result make-test FAIL "exit=$status"; fi
   fi
   perf_available

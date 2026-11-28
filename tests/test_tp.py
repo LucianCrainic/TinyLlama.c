@@ -1,7 +1,9 @@
 """Two-socket tensor parallelism (B5, B6) on the virtual topology: LLAMA_SOCKETS=2 against the one-socket teams
 backend, on fixtures that can be split (two KV heads)."""
 import array
+import itertools
 import json
+import operator
 import os
 import re
 import struct
@@ -16,6 +18,9 @@ from fixtures import CONFIG, TP_CONFIG, TP_ODD_CONFIG, TP_WIDE_CONFIG, create, u
 BUILD = Path(sys.argv.pop(1)).resolve()
 TOKENS = [65, 66, 67, 68, 69, 70, 71]
 ABS, REL = 2e-6, 2e-5   # the fixture tolerance of test_runtime.py
+
+# LLAMA_TEST_QUICK=1 skips the slowest methods; the full tier runs them
+heavy = unittest.skipIf(os.environ.get('LLAMA_TEST_QUICK') == '1', 'heavy: full tier only')
 
 
 def environment(sockets, threads=3, **extra):
@@ -67,8 +72,13 @@ class TensorParallelTests(unittest.TestCase):
 
     def assert_agree(self, one, two, vocab, abs_tol=ABS, rel_tol=REL):
         self.assertEqual(len(one), len(two))
-        for i, (a, b) in enumerate(zip(one, two)):
-            self.assertLessEqual(abs(a - b), abs_tol + rel_tol * abs(a), f'logit {i}: {a} vs {b}')
+        # abs(a - b) <= abs_tol + rel_tol * abs(a) for every logit, the same float operations evaluated by map() without
+        # a Python frame per element; on a miss the loop reports the first logit outside the budget
+        if not all(map(operator.le, map(abs, map(operator.sub, one, two)),
+                       map(operator.add, itertools.repeat(abs_tol),
+                           map(operator.mul, itertools.repeat(rel_tol), map(abs, one))))):
+            for i, (a, b) in enumerate(zip(one, two)):
+                self.assertLessEqual(abs(a - b), abs_tol + rel_tol * abs(a), f'logit {i}: {a} vs {b}')
         for row in range(len(one) // vocab):
             r1, r2 = one[row*vocab:(row+1)*vocab], two[row*vocab:(row+1)*vocab]
             top = max(r1)
@@ -84,7 +94,10 @@ class TensorParallelTests(unittest.TestCase):
         off = 0
         for row in range(len(one) // vocab):
             r1, r2 = one[row*vocab:(row+1)*vocab], two[row*vocab:(row+1)*vocab]
-            worst = max(abs(a - b) - (ABS + REL * abs(a)) for a, b in zip(r1, r2))
+            # max of abs(a - b) - (ABS + REL * abs(a)) over the row, the same float operations evaluated by map()
+            worst = max(map(operator.sub, map(abs, map(operator.sub, r1, r2)),
+                            map(operator.add, itertools.repeat(ABS),
+                                map(operator.mul, itertools.repeat(REL), map(abs, r1)))))
             tol = ABS + REL * abs(max(r1))
             if worst > 0:
                 off += 1
@@ -169,6 +182,8 @@ class TensorParallelTests(unittest.TestCase):
             tier = {'LLAMA_HYBRID_KV_HBM_LAYERS': '1'} if mode == 'hybrid' else {}
             if prime is not None:
                 tier['LLAMA_SYNTHETIC_KV_PRIME'] = prime
+            if synthetic:  # the fill is what is checked, not the primer's default minimum time
+                tier['LLAMA_SYNTHETIC_KV_MIN_SECONDS'] = '0'
             return subprocess.run(cmd, capture_output=True, text=True, timeout=30,
                                   env=environment(sockets, LLAMA_KERNELS='scalar', LLAMA_PLACEMENT=mode,
                                                   LLAMA_TOPOLOGY=f'virtual:{sockets}x3', LLAMA_KV_LAYOUT=layout,
@@ -385,6 +400,7 @@ class TensorParallelTests(unittest.TestCase):
         self.assertEqual(data['runtime']['sockets'], sockets)
         return data if full else data['runtime']
 
+    @heavy
     def test_fp32_two_socket_batched_prefill_agrees_with_one_socket_batched(self):
         """D1 (FP32): M rows per pass over the weights on both sockets against the same batch on one socket, all
         logits, with LLAMA_TP_CHECK comparing the residual copies after every layer. The portable GEMM sums like the GEMV,
@@ -401,6 +417,7 @@ class TensorParallelTests(unittest.TestCase):
                         self.assert_agree(one, two, vocab)
                         self.assert_agree(reference, two, vocab)
 
+    @heavy
     def test_w8a8_two_socket_batched_prefill_agrees_with_one_socket_batched(self):
         """D1 (W8A8): the batched Q8 GEMM on both sockets, full-row activation quantization for QKV/W1/W3 and the owned
         slice (on the original group boundaries) for Wo/W2, against the same batch on one socket and against the
@@ -441,6 +458,7 @@ class TensorParallelTests(unittest.TestCase):
         if not (BUILD/binary).exists():
             self.skipTest(f'{binary} was not built')
 
+    @heavy
     def test_bf16_two_socket_batched_prefill_agrees_with_one_socket(self):
         """D1 (BF16): each socket packs its own shards to BF16 and runs the BF16 GEMM, on the scalar reference and on the
         software tile model. Two sockets against one socket at the same rung, last-row and all-position logits (the latter
@@ -497,6 +515,7 @@ class TensorParallelTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b'LLAMA_PRECISION=bf16', result.stderr)
 
+    @heavy
     def test_amx_int8_two_socket_batched_prefill_agrees_with_one_socket(self):
         """D1 (AMX-INT8): int8 shard copies per socket for the tile kernel (group size 64), W8A8, against one socket at the
         same rung and against the per-token reference."""
@@ -578,6 +597,7 @@ class TensorParallelTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('LLAMA_Q8_KB_ORDER must be rows or chunks', result.stderr)
 
+    @heavy
     def test_amx_int8_gs32_half_tiles(self):
         """Group size 32 (the Q8_0 GGUF block) on AMX-INT8 with half-shape tiles: the tile kernel runs (packed copies on
         both sockets), every tiled mode and K-block order gives bitwise the logits of the AMX chunk kernel, and the
@@ -731,6 +751,7 @@ class TensorParallelTests(unittest.TestCase):
                                 LLAMA_KERNELS='amx', LLAMA_PREFILL_BATCH='4')['build']
             self.assertEqual((build['attention'], build['swiglu_exp']), ('amx', 'vector'))
 
+    @heavy
     def test_per_channel_int8_checkpoint(self):
         """Fix 9 (docs/prefill-gap.md): a version 4 checkpoint holds one scale per output channel, so every product is
         one group over its whole (per-socket) input and activations get one scale per token. The batched prefill equals
@@ -827,6 +848,7 @@ class TensorParallelTests(unittest.TestCase):
         # An oversized batch is capped at the context, and the exchange it needs is checked before anything is allocated.
         self.assertEqual(self.report('run', 'fp32.bin', LLAMA_PREFILL_BATCH='100000', LLAMA_PREFILL_GEMM='on')['prefill_batch'], 64)
 
+    @heavy
     def test_tiled_attention_batched_prefill_agrees_with_per_token(self):
         """E2: LLAMA_ATTN=tiled on the AVX-512 kernels (the scalar model of the intrinsics, so the tile code itself runs),
         M = 64 and a smaller block, on one socket and on two (virtual 2x3, LLAMA_TP_CHECK=1), against the per-token path.
@@ -856,6 +878,7 @@ class TensorParallelTests(unittest.TestCase):
                                   self.logits('int8', 'wide', 'batch', sockets, **args, LLAMA_ATTN='tiled'),
                                   TP_WIDE_CONFIG[5])
 
+    @heavy
     def test_group_decode_attention_agrees_with_split(self):
         """E5: LLAMA_ATTN_DECODE=group on the AVX-512 kernels (the scalar model of the intrinsics, so the group kernel itself
         runs), per-token over 64 positions (the chunk plan has two chunks past position 32 on three threads), on one socket
@@ -941,6 +964,7 @@ class TensorParallelTests(unittest.TestCase):
         self.assertEqual(implied.returncode, 0, implied.stderr.decode())
         self.assertEqual(implied.stdout, self.probe('fp32', 'shared', None, 2))
 
+    @heavy
     def test_kv_head_layout_is_bitwise_the_rows_layout(self):
         """E5.4: LLAMA_KV_LAYOUT=head ([kv_head][position][head_dim]) gives the very bytes of the rows layout, not merely
         values within a tolerance: per-token logits, batched prefill (last and all rows, several microbatches), greedy

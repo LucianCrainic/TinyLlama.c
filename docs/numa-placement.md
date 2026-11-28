@@ -75,7 +75,7 @@ and the remote control moves the same HBM volume across UPI (34,000 times the fl
 ## Modeled against measured
 
 One socket reads 447 of 552 GB/s for FP32 decode (**measured**, 81%, `docs/kernels.md`). `anon-hbm` 8B FP32 at 15.69 tok/s streams 15.69 x 32.1 GB = **504 GB/s**
-(91% of the 552 GB/s stream figure, 84% of the 600 GB/s that a pure stream reaches in `tests/stream_bench.c`); the staged copy reaches 16.07 tok/s = 516 GB/s.
+(91% of the 552 GB/s stream figure, 84% of the 600 GB/s that a pure stream reaches in `bench/stream_bench.c`); the staged copy reaches 16.07 tok/s = 516 GB/s.
 
 
 ## Exit criteria

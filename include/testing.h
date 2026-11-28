@@ -41,7 +41,7 @@ void k_attention_batch_portable_layout(float *out, const float *q, const float *
 /* The batched-attention workspace in MiB (32 by default; 0 = one row per wave), so tests run several waves on small
  * shapes. Takes effect for workspaces sized after the call. A negative value restores the default. */
 void k_attention_set_workspace_mib(long mib);
-/* Opt-in timing of the attention tasks for tests/attention_bench.c: while a hook is set, every (kv group, chunk[, row
+/* Opt-in timing of the attention tasks for bench/attention_bench.c: while a hook is set, every (kv group, chunk[, row
  * block]) task reports who ran it, what it read and when (monotonic_seconds). The hook runs on the worker threads; set
  * and clear it between kernel calls. With no hook (the default) the kernels are unchanged. */
 typedef struct {

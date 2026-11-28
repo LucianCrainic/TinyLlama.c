@@ -9,7 +9,7 @@
 # Concurrent HBM + DDR read bandwidth on one CRESCO8 Flat node (dual Xeon Max 9480): does a socket's combined read
 # bandwidth exceed its best HBM-only bandwidth when its cores read both tiers at once, and does the engine's own Q8 decode GEMV
 # with its rows split across the tiers beat all-HBM? The experiments and their analysis are in
-# docs/concurrent-tier-bandwidth.md; the program is tests/stream_bench.c (--exp mode), the configurations and the
+# docs/concurrent-tier-bandwidth.md; the program is bench/stream_bench.c (--exp mode), the configurations and the
 # analysis are tools/concurrent_tier.py.
 #
 # Required: ROOT (staged tree), OUT (new directory), PYTHON. Optional:
