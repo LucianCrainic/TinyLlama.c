@@ -276,12 +276,21 @@ Every faster path is compared with a slower reference, and the gate depends on w
 | BF16 against FP32 per token | max 2.0, rms 0.05, argmax 0.97 |
 | W8A8 against W8A8 (any change of FP32 order requantizes) | statistical: rms 0.2, argmax 0.9, max 16 |
 
+The tests come in tiers, each a Make target that builds what it runs:
+
+| Target | Runs | Use |
+| --- | --- | --- |
+| `make -j4 test-quick` | one phony lane per group of suites, in parallel, with `LLAMA_TEST_TEAMS=3` and `LLAMA_TEST_QUICK=1` (smaller team sets, lighter `test_tp.py` methods) | about a minute on a laptop, while editing |
+| `make test` | everything below, serially, plus the `SYNTHETIC_KV=1` tests of `tests/test_tp.py` on `build/<mode>/synthetic-kv` | before a merge |
+| `make test-hw` | `make test`, then `test-q8` on the real 8B W1 shape (`LLAMA_TEST_LARGE=1`) | hosts with AVX-512 and AMX (the cluster check stage) |
+| `make test-reference` | comparison with Hugging Face | needs `torch` and a real model |
+| `make bench` | the benchmark programs of `bench/` | measurements, not tests |
+
 `make test` builds every engine and test binary and runs: kernel tests against references (native and on emulated AVX-512),
 GEMM/AMX/BF16/Q8 tests (native and on the emulated tile model), manifest, shard, region, worker and sizing tests, and the
 Python suites `tests/test_runtime.py`, `test_numa.py`, `test_tp.py` and `test_tools.py`, which run the real executables on
 synthetic checkpoints (`tests/fixtures.py`) with virtual topologies (`LLAMA_TOPOLOGY=virtual:2xT`) and fake sysfs trees, so
-the two-socket and placement logic is exercised on any machine. `make test-reference` compares against Hugging Face when
-`torch` and a real model are available. `MODE=sanitize` and `MODE=tsan` build the same targets with sanitizers.
+the two-socket and placement logic is exercised on any machine. `MODE=sanitize` and `MODE=tsan` build the same targets with sanitizers.
 
 ## 10. Cluster workflow
 
