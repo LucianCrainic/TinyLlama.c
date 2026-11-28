@@ -1785,6 +1785,20 @@ static void test_attention_matrix(void) {
   matrix_seconds += monotonic_seconds() - started;
 }
 
+/* Whether a selected instruction set runs the whole suite. test-kernels-emul runs it at the avx512 level only: its
+ * scalar level is test-kernels (the same source and kernels) apart from the fallbacks of an AVX-512 build, and at its
+ * amx level every kernel but the AMX attention takes the AVX-512 path. The other levels keep the sections whose results
+ * feed the cross-ISA bitwise check (f32, q8, norm and rope, on the same random inputs), those fallbacks and the AMX
+ * attention. Native builds run the whole suite at every level. */
+static int full_level(KernelIsa isa) {
+#ifdef KERNELS_EMULATE_AVX512
+  return isa == KERNELS_AVX512;
+#else
+  (void)isa;
+  return 1;
+#endif
+}
+
 int main(int argc, char **argv) {
   if (argc >= 2 && !strcmp(argv[1], "bench-attention")) {
     kernels_init();
@@ -1815,6 +1829,20 @@ int main(int argc, char **argv) {
     test_q8(quantized[i], scales[i]);
     test_norm();
     rope_used = test_rope(rope[i]);
+    if (!full_level(isas[i])) {
+      if (isas[i] == KERNELS_SCALAR) { /* the AVX-512 build's fallbacks: group decode and tiled attention to split */
+        test_attention_head_layout(0);
+        test_attention_tiled_hook();
+      }
+      test_attention_amx(NULL);
+      rng = seed;
+      ran[i] = 1;
+      printf("kernels: %s (%s only) %s\n", current,
+             isas[i] == KERNELS_SCALAR ? "cross-ISA inputs, split fallbacks and AMX attention"
+                                       : "cross-ISA inputs and AMX attention",
+             failures == before ? "ok" : "FAILED");
+      continue;
+    }
     test_attention();
     test_attention_batch();
     test_attention_batch_waves();
@@ -1861,7 +1889,7 @@ int main(int argc, char **argv) {
   float *scratch_s = zeroed(Q8_VALUES, sizeof(float));
   static char label[64];
   for (int i = 0; i < 3; i++) {
-    if (!ran[i])
+    if (!ran[i] || !full_level(isas[i]))
       continue;
     kernels_select(isas[i]);
     for (size_t t = 0; t < team_size_count; t++) {
