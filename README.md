@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="assets/banner.svg" alt="TinyLlama.c" width="960">
+  <img src="assets/banner.svg" alt="TinyLlama.c. CPU inference for Llama 3 with HBM &amp; DDR." width="960">
 </h1>
 
 <p align="center">
