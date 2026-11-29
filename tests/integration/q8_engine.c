@@ -41,7 +41,7 @@ static Run forward_all(const char *path, const char *kernels, const char *gemm, 
   snprintf(batch, sizeof(batch), "%d", split > 1 ? split : 2);
   setenv("LLAMA_PREFILL_BATCH", batch, 1);
   Model model = {0};
-  engine_load(&model, path);
+  engine_load_context(&model, path, 0);
   Run run = {.vocab = (size_t)model.config.vocab_size, .gemm = model.prefill_gemm};
   if (model.prefill_gemm && model.prefill_kernel)
     snprintf(run.kernel, sizeof(run.kernel), "%s", model.prefill_kernel);

@@ -44,7 +44,7 @@ static void invalid_call(Model *model, const char *name) {
 int main(int argc, char **argv) {
   assert(argc == 2 || argc == 3);
   Model model = {0};
-  engine_load(&model, argv[1]);
+  engine_load_context(&model, argv[1], 0);
   if (argc == 3)
     invalid_call(&model, argv[2]);
   assert(engine_max_batch(&model) > 0 && engine_max_batch(&model) <= model.config.seq_len);

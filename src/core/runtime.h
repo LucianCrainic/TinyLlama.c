@@ -68,7 +68,6 @@ void checkpoint_open(const char *path, int quantized, Config *config, int *share
                      size_t *bytes, struct TensorManifest *manifest);
 void checkpoint_map(const char *path, int quantized, Config *config, int *shared, int *group_size, int *fd,
                     float **data, size_t *bytes, struct TensorManifest *manifest);
-void rmsnorm(float *out, const float *x, const float *weight, int size);
 void rmsnorm_eps(float *out, const float *x, const float *weight, int size, float epsilon);
 float rope_frequency(const Config *config, int pair_dimension);
 void apply_rope(float *query, float *key, const Config *config, int position);
@@ -104,7 +103,6 @@ typedef struct {
 /* The checkpoint format the engine (src/model/engine.c) reads, fixed per executable: 0 in run (FP32,
  * src/model/format_fp32.c), 1 in runq (Q8_0, src/model/format_q8.c). */
 extern const int engine_q8;
-void engine_load(Model *model, const char *path);
 void engine_load_context(Model *model, const char *path, int context);
 void engine_plan_context(Model *model, const char *path, int context);
 float *engine_forward(Model *model, int token, int position);

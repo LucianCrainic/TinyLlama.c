@@ -550,11 +550,6 @@ void exchange_buffers(const Exchange *e, int socket, const float **p0, const flo
   *p1 = e->buffer[1][g & 1];
 }
 
-void exchange_abort(Exchange *e) {
-  (void)e;
-  workers_abort();
-}
-
 void exchange_set_timing(Exchange *e, int on) {
   atomic_store_explicit(&e->timing, on, memory_order_relaxed);
 }

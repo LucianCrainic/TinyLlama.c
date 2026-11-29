@@ -1,10 +1,6 @@
 #include "core/runtime.h"
 #include <math.h>
 
-void rmsnorm(float *o, const float *x, const float *weight, int size) {
-  rmsnorm_eps(o, x, weight, size, 1e-5f);
-}
-
 void rmsnorm_eps(float *o, const float *x, const float *weight, int size, float epsilon) {
   // calculate sum of squares
   float ss = 0.0f;

@@ -194,7 +194,7 @@ static void run_case(const Case *c) {
   if (c->threads > 1)
     pool_start(&pool);
   for (int s = 0; s < c->sockets; s++)
-    shards_load(&set, fd, s, c->threads > 1 ? pool_team(s) : NULL);
+    shards_load_placed(&set, fd, s, c->threads > 1 ? pool_team(s) : NULL, NULL);
   if (c->threads > 1)
     pool_stop();
 
@@ -435,7 +435,7 @@ typedef struct {
 
 static void *load_main(void *p) {
   LoadArg *arg = p;
-  shards_load(arg->set, arg->fd, arg->socket, arg->team);
+  shards_load_placed(arg->set, arg->fd, arg->socket, arg->team, NULL);
   return NULL;
 }
 
