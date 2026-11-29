@@ -544,18 +544,6 @@ def table_sizes():
     return out
 
 
-def table_old_model():
-    """The old calibrated model (docs/plans/hbm-capacity-study.md section 5) reproduced, 70B 2S, FP32 KV, gs64."""
-    m = MODELS['70B']
-    old = Eta(OLD_RATE_HBM / HBM_STREAM, OLD_KV_RATE_HBM / HBM_STREAM, OLD_RATE_DDR / DDR_STREAM, OLD_KV_RATE_DDR / DDR_STREAM, 'old')
-    rows = []
-    for ctx in (611, 2177, 4160, 8192, 32768, 65536):
-        th, td = t_hbm_only(m, 64, 2, ctx, eta=old), t_ddr(m, 64, 2, ctx, eta=old)
-        nh, nd = tok(t_hbm_only(m, 64, 2, ctx, eta=CAL['70B-2S'][0])), tok(t_ddr(m, 64, 2, ctx, eta=CAL['70B-2S'][0]))
-        rows.append([ctx, f2(tok(th)), f2(tok(td)), f2(nh), f2(nd)])
-    return md(['context (positions)', 'old model HBM tok/s', 'old model DDR tok/s', 'new calibration HBM tok/s', 'new calibration DDR tok/s'], rows)
-
-
 def table_old_vs_new():
     m = MODELS['70B']
     old = Eta(OLD_RATE_HBM / HBM_STREAM, OLD_KV_RATE_HBM / HBM_STREAM, OLD_RATE_DDR / DDR_STREAM, OLD_KV_RATE_DDR / DDR_STREAM, 'old')
