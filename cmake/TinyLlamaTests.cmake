@@ -21,12 +21,10 @@ endif()
 # quick: python3 tests/support/time_limit.py $(QUICK_LIMIT) <command>, with QUICK_LIMIT read from the environment at
 # test time and this cache value as the default.
 set(TL_QUICK sh -c "exec python3 tests/support/time_limit.py \"\${QUICK_LIMIT:-${TL_QUICK_LIMIT}}\" \"\$@\"" tl-quick)
-# <command> > /dev/null
-set(TL_DEVNULL sh -c "exec \"\$@\" > /dev/null" tl-devnull)
 set(TL_B "${CMAKE_BINARY_DIR}")
 set(TL_SKV "${CMAKE_BINARY_DIR}/synthetic-kv")
 
-# tl_test(<name> TIER quick|full|hw|reference [LANE <lane>] [DEVNULL] [ENV <name=value>...] [NEEDS <target>...]
+# tl_test(<name> TIER quick|full|hw|reference [LANE <lane>] [ENV <name=value>...] [NEEDS <target>...]
 #         COMMAND <arg>...)
 # quick: wrapped in tests/support/time_limit.py, labels "quick;<lane>", RESOURCE_LOCK <lane> (the commands of one lane
 #   run one at a time, lanes run in parallel under ctest -j; the quick preset uses -j4).
@@ -34,13 +32,10 @@ set(TL_SKV "${CMAKE_BINARY_DIR}/synthetic-kv")
 # and along reference, DEPENDS keeps the order of the sequence. NEEDS: REQUIRED_FILES, so a missing binary reports
 # "Not Run" instead of a confusing failure (the binaries the step needs).
 function(tl_test name)
-  cmake_parse_arguments(A "DEVNULL" "TIER;LANE" "ENV;NEEDS;COMMAND" ${ARGN})
+  cmake_parse_arguments(A "" "TIER;LANE" "ENV;NEEDS;COMMAND" ${ARGN})
   set(cmd ${A_COMMAND})
   if(A_TIER STREQUAL "quick")
     set(cmd ${TL_QUICK} ${cmd})
-  endif()
-  if(A_DEVNULL)
-    set(cmd ${TL_DEVNULL} ${cmd})
   endif()
   add_test(NAME ${name} COMMAND ${cmd} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
   set(files)
