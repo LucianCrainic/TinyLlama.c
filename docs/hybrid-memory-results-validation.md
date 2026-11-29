@@ -1,6 +1,6 @@
 # Hybrid HBM/DDR memory baseline campaign: validation record
 
-Companion of [hybrid-memory-results.md](hybrid-memory-results.md). Jobs, trees, elapsed times, node-hours, checks, and the way every median is re-derived. Result directories are given by
+Companion of [hybrid-memory-results.md](results/hybrid-memory.md). Jobs, trees, elapsed times, node-hours, checks, and the way every median is re-derived. Result directories are given by
 name only (each is the per-job directory the script creates). A "tree" is a staged copy of the tracked files of the commit named. Every job ran `scripts/hybrid-campaign.sbatch`
 exclusively on one Flat node of the HBM partition, one job per node at a time. Labels: **measured** (a job), **derived** (arithmetic on measured values), **modelled** (a limits-model ceiling).
 

@@ -6,14 +6,14 @@ Compiled 24 November 2026 from `develop` at 63446d8, plus the earlier 70B compar
 
 | Short name | Source |
 | --- | --- |
-| capacity study | `docs/plans/hbm-capacity-study.md` on develop (plan, 21 Nov; its numbers are predictions unless labelled measured) |
+| capacity study | `docs/research/hbm-capacity-study.md` on develop (plan, 21 Nov; its numbers are predictions unless labelled measured) |
 | status | `docs/status-2026-11-22.md` on develop |
-| roofline | `docs/hbm-roofline.md` on develop (early Phase 2 engine; several figures predate the current kernels) |
-| xengine | `docs/xengine-results.md` on develop (cross-engine campaign, tree 4432ede, jobs 5892196, 5892201, 5892202) |
-| prefill-gap | `docs/prefill-gap.md` on develop (tree 1c77c18 before, 4d52514 after) |
-| gs64 | `docs/gs64-gemm.md` on develop (job 5910223, 5913457 context) |
-| gs32 | `docs/gs32-amx.md` on develop; its section 6 is the 24 Nov gs32 decode GEMV work (no separate document exists on develop) |
-| numa-tp | `docs/numa-tp-prefill-results.md` on develop (tree 51fe649, jobs 5845031 and 5845032, 17 Nov) |
+| roofline | `docs/research/hbm-roofline.md` on develop (early Phase 2 engine; several figures predate the current kernels) |
+| xengine | `docs/results/xengine-8b.md` on develop (cross-engine campaign, tree 4432ede, jobs 5892196, 5892201, 5892202) |
+| prefill-gap | `docs/results/prefill-gap.md` on develop (tree 1c77c18 before, 4d52514 after) |
+| gs64 | `docs/results/gs64-gemm.md` on develop (job 5910223, 5913457 context) |
+| gs32 | `docs/results/gs32-amx.md` on develop; its section 6 is the 24 Nov gs32 decode GEMV work (no separate document exists on develop) |
+| numa-tp | `docs/results/numa-tp-prefill.md` on develop (tree 51fe649, jobs 5845031 and 5845032, 17 Nov) |
 | earlier 70B comparison work (older tree) | Earlier 70B comparison work on an older tree, with a pilot study, a matched replication and a three-engine comparison. Cited by section heading only. |
 
 ## Conventions

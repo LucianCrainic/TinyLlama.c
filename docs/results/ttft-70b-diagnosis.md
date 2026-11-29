@@ -1,7 +1,7 @@
 # 70B TTFT diagnosis: where the time goes at P = 2113 and 547
 
-Measurement only: no engine code or default was changed. Numbers are labelled measured (job id and raw file in [ttft-70b-diagnosis-validation.md](ttft-70b-diagnosis-validation.md)) or derived (formula given).
-Question from [plans/hybrid-limits.md](plans/hybrid-limits.md) sections 5.4-5.5 and 7: the 70B 2S hybrid 80/80 TTFT is 12-16 times the AMX-INT8 peak ceiling, with a residual of 0.16-0.20 s per prefill batch (M = 256).
+Measurement only: no engine code or default was changed. Numbers are labelled measured (job id and raw file in [ttft-70b-diagnosis-validation.md](../ttft-70b-diagnosis-validation.md)) or derived (formula given).
+Question from [plans/hybrid-limits.md](../research/hybrid-limits.md) sections 5.4-5.5 and 7: the 70B 2S hybrid 80/80 TTFT is 12-16 times the AMX-INT8 peak ceiling, with a residual of 0.16-0.20 s per prefill batch (M = 256).
 Setup of every cell: two sockets of 55 threads, `LLAMA_PLACEMENT=hybrid` with weights and K/V in HBM and the AMX packed copy in DDR (`LLAMA_HYBRID_PACKED=ddr`), gs64 checkpoint, engine defaults otherwise
 (AMX-INT8 prefill, AMX attention), context 8192, develop cf26544; the same node (second Flat node) for everything, one job (5935864, 13 min).
 
@@ -38,7 +38,7 @@ Job 5935864 (`scripts/ttft-diagnosis.sbatch`), one process per row, `LLAMA_*` of
 ## 3. TTFT attribution (profiled driver, 70B, medians of 3 measured requests)
 
 All values measured except the derived columns. "small" = embedding, RoPE table, RMSNorm, quantize, RoPE, K/V store; "other" = TTFT less every phase. The Wo and W2 phases include their cross-socket reduction wait.
-Peak = 2 x 225 TOP/s (docs/hbm-roofline.md; the engine runs 55 threads per socket, 2% lower, not applied). Ideal times derived: GEMM TOP / 450 TOP/s (289.3 TOP at 2113 tokens, 74.9 at 547) and attention TOP / 450 (5.85 and 0.39 TOP).
+Peak = 2 x 225 TOP/s (docs/research/hbm-roofline.md; the engine runs 55 threads per socket, 2% lower, not applied). Ideal times derived: GEMM TOP / 450 TOP/s (289.3 TOP at 2113 tokens, 74.9 at 547) and attention TOP / 450 (5.85 and 0.39 TOP).
 
 | cell | TTFT s | qkv | Wo | W1/W3 | W2 | attention | small | other | GEMM share | GEMM TOP/s | share of peak | AMX busy / cycles |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -124,7 +124,7 @@ Measured with the uncore CAS counters (DDR 64 B per CAS, HBM 32 B), plain driver
 * One node, one job; profile and CAS from one process per cell (three measured requests each). The 70B profiled M = 1024, 547-token cell has one measured request of 13.005 s among 1.578, 1.578 (the median is used; the plain driver's 1.599-1.614 s shows no such request); cause not examined.
 * The profile is of a warm process and the exact fixture ids; the profiled and plain TTFT agree to 0.4% (M = 256) and 3% (M = 1024); the slower W1/W3 rate at M = 256 is in the profile and in the plain TTFT.
 * Phase times are wall times of the calling thread; a phase ends at a team barrier, so waiting for the slowest worker is inside the phase (a late worker lowers the GEMM rate by that amount); the engine's per-worker busy time is not available without code changes.
-* The DDR read/write counts are uncore CAS counts at 64 B; the 32-byte HBM CAS and the read amplification are calibrated by [xengine-results.md](xengine-results.md). The window edges are known to about one 50 ms interval (under 1% of a window).
+* The DDR read/write counts are uncore CAS counts at 64 B; the 32-byte HBM CAS and the read amplification are calibrated by [xengine-results.md](xengine-8b.md). The window edges are known to about one 50 ms interval (under 1% of a window).
 * The 8B-scaled prediction and peak (225 TOP/s per socket at 56 cores) are the limits page's constants; the 55-thread engine peak is 2% lower.
 * gs32 was not measured here (gs32 cells would be 15-25% slower by the limits page); the 70B packed copy in HBM does not fit, so no direct HBM-packed 70B reference exists.
 * Not measured: M = 512; per-matrix DDR traffic (phases are 5-50 ms per layer, below the counter's resolution of a few intervals).

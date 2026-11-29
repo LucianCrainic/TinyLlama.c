@@ -9,10 +9,10 @@ judged only by the study §10.4 criteria.
 Status: **run on 17 November 2026 (jobs 5839003 and 5839004, commit b09ecc9)**: two sockets beat one socket in all 12 cells of the 1B and 8B
 decode matrix (FP32 and W8A8, contexts 512, 8192 and 32768): 8B FP32 1.87x / 1.92x / 1.99x, 8B W8A8 1.84x / 1.77x / 1.90x, 1B 1.26x to 1.85x;
 8 of 8 gates passed; no revisit trigger reached; 56 workers per socket is the best setting; packed4 (bitwise equal) is not adopted (+3.2% at one context).
-Results: [`docs/tensor-parallel.md`](../../tensor-parallel.md). The investigation of 8 November 2026 (leader-pinning bug, first measurements) is in Findings. Branch:
+Results: [`docs/results/tensor-parallel.md`](../../results/tensor-parallel.md). The investigation of 8 November 2026 (leader-pinning bug, first measurements) is in Findings. Branch:
 `feature/tp-b7-campaign` (scripts and results docs only).
 
-Results document skeleton (empty until the run): [`docs/tensor-parallel.md`](../../tensor-parallel.md) and its [validation record](../../tensor-parallel-validation.md).
+Results document skeleton (empty until the run): [`docs/results/tensor-parallel.md`](../../results/tensor-parallel.md) and its [validation record](../../tensor-parallel-validation.md).
 
 ## 2. Depends on / unblocks
 
@@ -36,7 +36,7 @@ Results document skeleton (empty until the run): [`docs/tensor-parallel.md`](../
   - All matrices, including Wo and W2, are split by output rows. This requires an
     all-gather of attention/FFN input vectors instead of a sum.
   - It reuses existing full-row kernels and the same placement.
-- Results docs: `docs/tensor-parallel.md` and `docs/tensor-parallel-validation.md`.
+- Results docs: `docs/results/tensor-parallel.md` and `docs/tensor-parallel-validation.md`.
 
 ### 4.1 Run matrix
 

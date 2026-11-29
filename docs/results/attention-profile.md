@@ -1,18 +1,18 @@
 # Attention profile (phase E0)
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-results-validation.md)). Affected figures below are halved and marked †.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](../xengine-results-validation.md)). Affected figures below are halved and marked †.
 
 **Status: run (2026-11-18, job 5860637, commit a7c9506; one HBM node in Flat mode).** The attention microbenchmark
 (`bench/attention_bench.c`), the row-block sweep, the half-KV-head shapes, the decode bench and two `perf stat` runs ran on one
 node. **The value gate failed: the bench reproduces 77% of the profiled engine attention time (gate: within 20%)**, so the bench
 is a *relative* instrument for split against tiled, and the engine's profiled attention time is the yardstick for E2's value
 gate (section 3). The hardware counters answer H1: prefill attention is instruction and compute bound inside the core, at 11-13%
-of the FP32 peak, not memory bound (section 2). Provenance, gates and gaps: [the validation record](attention-profile-validation.md).
-Plan: [E0](plans/E-followups/README.md#e0-measure-attention-before-changing-it). Branch of the code: `feature/attn-e0-bench`.
+of the FP32 peak, not memory bound (section 2). Provenance, gates and gaps: [the validation record](../attention-profile-validation.md).
+Plan: [E0](../plans/E-followups/README.md#e0-measure-attention-before-changing-it). Branch of the code: `feature/attn-e0-bench`.
 
 Medians of 3 repetitions (decode: 200 calls), ranges in the source tables (`E0/summary.md` of the job). One socket, 56 threads unless
 a column says otherwise; K/V in HBM node 2; AVX-512 attention (`LLAMA_KERNELS=avx512`); FP32 peak 8.8 TFLOP/s and HBM 552 GB/s per socket
-([hbm-roofline.md](hbm-roofline.md)). The "% of peak" column is always against the 56-thread peak, so the 14- and 28-thread rows
+([hbm-roofline.md](../research/hbm-roofline.md)). The "% of peak" column is always against the 56-thread peak, so the 14- and 28-thread rows
 read low by construction.
 
 ## 1. Result in one paragraph

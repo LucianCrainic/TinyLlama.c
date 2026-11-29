@@ -1,11 +1,11 @@
 # Track E: faster attention, then the post-M5 follow-ups
 
 Plan date: 18 November 2026. Status (18 November 2026): **E0 and E1 code merged into `develop` (a7c9506) and passing `make test`; cluster job 5860637 (`STAGE=check PHASE="E0 E1"`) submitted.** Baseline: `develop` at `e456335` (M5 closed, D2 results in
-[`docs/numa-tp-prefill-results.md`](../../numa-tp-prefill-results.md)). Source brief:
+[`docs/results/numa-tp-prefill.md`](../../results/numa-tp-prefill.md)). Source brief:
 [`agent-brief.md`](agent-brief.md); this document turns it into phases with a correctness gate, a value gate and a
 go/no-go decision at the end of each one. Read §1-§5 once, then the phase you are working on.
 
-Every number is labelled **measured**, **modeled** or **estimated** as in [`docs/hbm-roofline.md`](../../hbm-roofline.md).
+Every number is labelled **measured**, **modeled** or **estimated** as in [`docs/research/hbm-roofline.md`](../../research/hbm-roofline.md).
 Numbers derived here from measured inputs say how (they are **estimated** unless the derivation is pure arithmetic on
 measured values, in which case they are marked **derived**).
 
@@ -28,12 +28,12 @@ measured values, in which case they are marked **derived**).
 
 | Fact | Value | Source |
 | --- | --- | --- |
-| 8B AMX-BF16 prefill, one socket, 2048 tokens | 639.7 tok/s, TTFT 3.32 s, attention 41% of the forward | measured, C7 ([`batched-prefill.md`](../../batched-prefill.md)) |
+| 8B AMX-BF16 prefill, one socket, 2048 tokens | 639.7 tok/s, TTFT 3.32 s, attention 41% of the forward | measured, C7 ([`batched-prefill.md`](../../results/batched-prefill.md)) |
 | 8B AMX-BF16 prefill, one socket, 8192 tokens | 269.9 tok/s, TTFT 30.6 s, attention 74% (about 23 s) | measured, C7 |
 | 8B AVX-512 FP32 prefill, 8192 tokens | 132.1 tok/s, attention 38% | measured, C7 |
 | 1B AMX-BF16 prefill, 8192 tokens | 1176 tok/s, attention 78% | measured, C7 |
 | Two sockets, 8B prefill at 8192 | 2.05-2.15x one socket | measured, D2 |
-| 1B decode at 32768 context, two sockets | FP32 70.2 tok/s (attention 9.25 ms of a 14.1 ms token per socket); W8A8 78.7 tok/s, attention 81%, gain 1.26x | measured, B7 ([`tensor-parallel.md`](../../tensor-parallel.md)) |
+| 1B decode at 32768 context, two sockets | FP32 70.2 tok/s (attention 9.25 ms of a 14.1 ms token per socket); W8A8 78.7 tok/s, attention 81%, gain 1.26x | measured, B7 ([`tensor-parallel.md`](../../results/tensor-parallel.md)) |
 | 8B W8A8 decode at 32768 | one socket 15.59 tok/s; two sockets 29.56 tok/s, attention 23.0 of 33.6 ms per socket (68%) | measured, B7 |
 | Per-socket machine ceilings | HBM read 552 GB/s; AVX-512 FP32 FMA 8.8 TFLOP/s; AMX-BF16 112 TFLOP/s | measured, roofline §1 |
 
@@ -100,13 +100,13 @@ by **what each one unblocks**.
 
 | ID | Phase | Depends on | Branch | Cluster run | Value gate (short) | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| E0 | [Measure attention](#e0-measure-attention-before-changing-it) | - | `feature/attn-e0-bench` | 1 bench job | bench reproduces the engine's attention time within ±20%; bound identified | done, cross-check failed (0.77): see [attention-profile.md](../../attention-profile.md); job 5860637 |
+| E0 | [Measure attention](#e0-measure-attention-before-changing-it) | - | `feature/attn-e0-bench` | 1 bench job | bench reproduces the engine's attention time within ±20%; bound identified | done, cross-check failed (0.77): see [attention-profile.md](../../results/attention-profile.md); job 5860637 |
 | E1 | [Harness, knob and determinism gate](#e1-validation-harness-knob-and-determinism-gate) | E0 | `feature/attn-e1-harness` | 1 check job | mutations caught; defaults bitwise unchanged; 2b explained | done: defaults bitwise, FP32 gate 8/8 identical, 2b = noise floor (margin 0.046 < 0.2); 13/13 mutations caught; job 5863571 |
-| E2 | [FP32 tiled fused attention](#e2-fp32-register-tiled-fused-attention) | E1 | `feature/attn-e2-tiled` | check + bench | kernel ≥ 1.8x at 8B/8192, 2048 not slower | done: kernel 1.90x, 8B BF16 TTFT at 8192 1.66x, 2048 faster, check 18/18; see [attention-results.md](../../attention-results.md); jobs 5863571, 5864099; E3 decision pending owner |
+| E2 | [FP32 tiled fused attention](#e2-fp32-register-tiled-fused-attention) | E1 | `feature/attn-e2-tiled` | check + bench | kernel ≥ 1.8x at 8B/8192, 2048 not slower | done: kernel 1.90x, 8B BF16 TTFT at 8192 1.66x, 2048 faster, check 18/18; see [attention-results.md](../../results/prefill-attention.md); jobs 5863571, 5864099; E3 decision pending owner |
 | E3 | [AMX-BF16 flash attention](#e3-amx-bf16-flash-attention-conditional) | E2 decision | `feature/attn-e3-amx` | check + bench | ≥ 1.3x over E2 kernel; BF16 gate and ΔNLL | postponed (owner, 2026-11-18): see E2.8 outcome; revisit after E4 if ~2x at 8192 is wanted |
-| E4 | [Prefill campaign and decision](#e4-prefill-attention-campaign-and-decision) | E2 (and E3) | `feature/attn-e4-campaign` | 1 campaign | ≥ 1.5x TTFT at 8192, one socket; two sockets agree | done: bench job 5864134 (commit 0414151) value gate PASS, 8B AMX-BF16 8192 one socket 16.18 s against 25.06 s split (1.55x; 1.89x vs C7 30.6 s, derived), 2048 faster in 16 of 16, decode ratio 0.997, placement 256 of 256, two-socket gain 2.13x → 1.95x; check job 5864123 30/30 logit gates PASS; the 12 generation comparisons (rerun 5864239 after the ab3d9f2 script fix) identical; `LLAMA_ATTN` row in D2 table; default switched to `tiled` by the owner (2026-11-19); see [attention-results.md](../../attention-results.md) §2 |
-| E5 | [Decode attention](#e5-decode-attention) | E0, E1 (E2 micro-kernel) | `feature/attn-e5-decode` | check + B7 subset | ≥ 1.3x decode at 32768 on 1B; 512 not slower | run, value gates missed: check job 5864135 25 of 25 PASS; bench job 5870935 (commit 84ce999, 192 reports) `group` faster beyond variability in 16 of 16 cells at 8192 and 32768, but 1B 32768 one socket 1.075x (FP32) and 1.103x (W8A8) against ≥ 1.3x, 1B W8A8 two-socket gain 1.25x → 1.46x against ≥ 1.5x, 512: 2 of 8 cells below B7 (8B one socket); attention at most 51% of 552 GB/s, not bandwidth-bound, next limit the K/V access pattern (candidate 3); decode default stays `split` (owner); follow-ups (commit ff527e3, jobs 5876098, 5876099, 5876113): 8B 512 one socket with 9 repeats, `group` 0.953x `split` on FP32 (fails, loss in the weight phases, cause not identified) and 1.002x on W8A8 (passes by the overlap rule), so the 512 gate now fails in 1 cell; 8B 8192 `group` 1.026x (FP32) and 1.065x (W8A8), 9 of 9 paired wins; K/V head-major layout probe (`attention-bench --kv-layout head`, microbenchmark only) 1.49-2.86x at 8192 and 32768 in 32 of 32 cells, two launch orders, so an opt-in engine head-major KV cache was recommended; E5.4 implemented it (`LLAMA_KV_LAYOUT=head`, opt-in, jobs 5876167, 5876582, 5876584, 5876592): bitwise equal to `rows` (48 of 48 logit comparisons, 16 of 16 generations, Hugging Face 4 of 4), 1B 32768 one socket 1.34x FP32 and 1.65x W8A8 over (`rows`, `split`), 1B W8A8 two-socket gain 1.87x, prefill not slower (8B), the 512 rule fails in 1 of 16 cells (8B FP32 one socket `group`, 0.06%); the owner waived that cell and made `head` the engine default (2026-11-20; campaigns pin `rows`); see [decode-attention-results.md](../../decode-attention-results.md) §8 |
-| E6 | [Batched decode design](#e6-batched-decode-design-design-only) | E5 | `feature/decode-e6-design` | none | modeled ≥ 2x aggregate tok/s; owner go/no-go | done, gate failed on latency: experiment job 5875687 (commit 254c5b0, the second Flat node; 29 of 29 PASS, node cross-checks within 1% on 8B) and the step-time model `tools/e6_model.py`; 8B W8A8 at 2048 tokens, N = 8: aggregate 2.05-2.94x (throughput half met) but per-request latency 2.72-3.90x single against ≤ 1.5x in 8 of 8 configurations; latency stays ≤ 1.5x only up to N = 2 (AVX-512) or N = 3 (AMX-INT8); weights read once confirmed (decode GEMMs at M = 8 cost 1.24-1.30x M = 1, VNNI Q8 2.44x); two independent one-socket processes match batched two-socket TP at N = 8; D-E3 open (owner); see [E6-batched-decode-design.md](E6-batched-decode-design.md) |
+| E4 | [Prefill campaign and decision](#e4-prefill-attention-campaign-and-decision) | E2 (and E3) | `feature/attn-e4-campaign` | 1 campaign | ≥ 1.5x TTFT at 8192, one socket; two sockets agree | done: bench job 5864134 (commit 0414151) value gate PASS, 8B AMX-BF16 8192 one socket 16.18 s against 25.06 s split (1.55x; 1.89x vs C7 30.6 s, derived), 2048 faster in 16 of 16, decode ratio 0.997, placement 256 of 256, two-socket gain 2.13x → 1.95x; check job 5864123 30/30 logit gates PASS; the 12 generation comparisons (rerun 5864239 after the ab3d9f2 script fix) identical; `LLAMA_ATTN` row in D2 table; default switched to `tiled` by the owner (2026-11-19); see [attention-results.md](../../results/prefill-attention.md) §2 |
+| E5 | [Decode attention](#e5-decode-attention) | E0, E1 (E2 micro-kernel) | `feature/attn-e5-decode` | check + B7 subset | ≥ 1.3x decode at 32768 on 1B; 512 not slower | run, value gates missed: check job 5864135 25 of 25 PASS; bench job 5870935 (commit 84ce999, 192 reports) `group` faster beyond variability in 16 of 16 cells at 8192 and 32768, but 1B 32768 one socket 1.075x (FP32) and 1.103x (W8A8) against ≥ 1.3x, 1B W8A8 two-socket gain 1.25x → 1.46x against ≥ 1.5x, 512: 2 of 8 cells below B7 (8B one socket); attention at most 51% of 552 GB/s, not bandwidth-bound, next limit the K/V access pattern (candidate 3); decode default stays `split` (owner); follow-ups (commit ff527e3, jobs 5876098, 5876099, 5876113): 8B 512 one socket with 9 repeats, `group` 0.953x `split` on FP32 (fails, loss in the weight phases, cause not identified) and 1.002x on W8A8 (passes by the overlap rule), so the 512 gate now fails in 1 cell; 8B 8192 `group` 1.026x (FP32) and 1.065x (W8A8), 9 of 9 paired wins; K/V head-major layout probe (`attention-bench --kv-layout head`, microbenchmark only) 1.49-2.86x at 8192 and 32768 in 32 of 32 cells, two launch orders, so an opt-in engine head-major KV cache was recommended; E5.4 implemented it (`LLAMA_KV_LAYOUT=head`, opt-in, jobs 5876167, 5876582, 5876584, 5876592): bitwise equal to `rows` (48 of 48 logit comparisons, 16 of 16 generations, Hugging Face 4 of 4), 1B 32768 one socket 1.34x FP32 and 1.65x W8A8 over (`rows`, `split`), 1B W8A8 two-socket gain 1.87x, prefill not slower (8B), the 512 rule fails in 1 of 16 cells (8B FP32 one socket `group`, 0.06%); the owner waived that cell and made `head` the engine default (2026-11-20; campaigns pin `rows`); see [decode-attention-results.md](../../results/decode-attention.md) §8 |
+| E6 | [Batched decode design](#e6-batched-decode-design-design-only) | E5 | `feature/decode-e6-design` | none | modeled ≥ 2x aggregate tok/s; owner go/no-go | done, gate failed on latency: experiment job 5875687 (commit 254c5b0, the second Flat node; 29 of 29 PASS, node cross-checks within 1% on 8B) and the step-time model `tools/e6_model.py`; 8B W8A8 at 2048 tokens, N = 8: aggregate 2.05-2.94x (throughput half met) but per-request latency 2.72-3.90x single against ≤ 1.5x in 8 of 8 configurations; latency stays ≤ 1.5x only up to N = 2 (AVX-512) or N = 3 (AMX-INT8); weights read once confirmed (decode GEMMs at M = 8 cost 1.24-1.30x M = 1, VNNI Q8 2.44x); two independent one-socket processes match batched two-socket TP at N = 8; D-E3 open (owner); see [E6-batched-decode-design.md](../../research/batched-decode-design.md) |
 
 ```mermaid
 flowchart LR
@@ -142,9 +142,9 @@ Defaults change only through a decision table that the owner signs off (§10).
 
 - Each phase updates its status line in §4 and writes its results section in this file (short) and, for cluster phases, a
   results document plus a `-validation` companion (date, node, compiler, job id, commit, campaign directory), following
-  [`docs/batched-prefill.md`](../../batched-prefill.md) and its validation record.
-- Results documents of this track: `docs/attention-profile.md` (E0), `docs/attention-results.md` (E2-E4),
-  `docs/decode-attention-results.md` (E5), `docs/plans/E-followups/E6-batched-decode-design.md` (E6).
+  [`docs/results/batched-prefill.md`](../../results/batched-prefill.md) and its validation record.
+- Results documents of this track: `docs/results/attention-profile.md` (E0), `docs/results/prefill-attention.md` (E2-E4),
+  `docs/results/decode-attention.md` (E5), `docs/research/batched-decode-design.md` (E6).
 - Three repeats per headline configuration; report medians and full ranges. A gain counts only if the ranges do not overlap
   ("beyond variability", as in D2).
 - No hosts, gateways, credentials, absolute cluster paths or personal details in the repository; model paths come from
@@ -204,7 +204,7 @@ and `scripts/cresco8-tp.sbatch` (decode), in the style of `phase_C7` and `phase_
 ### E0.1 Goal
 
 Know where prefill and decode attention time goes, with numbers, so E2/E3/E5 pick the right fix. Output:
-`docs/attention-profile.md` (+ validation record).
+`docs/results/attention-profile.md` (+ validation record).
 
 ### E0.2 Hypotheses to confirm or reject
 
@@ -259,7 +259,7 @@ Know where prefill and decode attention time goes, with numbers, so E2/E3/E5 pic
 - **Value** (the measurement is trustworthy): bench `ms per layer × 32` within **±20%** of the profiled engine attention
   time at 8B/8192/M256 (about 23 s, C7); if not, the bench does not represent the engine and E2 cannot use it as its
   yardstick; fix the bench first.
-- **Decision**, written into `docs/attention-profile.md`:
+- **Decision**, written into `docs/results/attention-profile.md`:
 
   | Finding | Consequence |
   | --- | --- |
@@ -445,7 +445,7 @@ repeats, one `-xprof` repeat each.
 | Kernel between 1.8x and 3.0x, counters show L1/L2 traffic or tail limits | tune E2 first (R, tiles, ordering); E3 would hit the same limit |
 | Kernel < 1.8x | find the cause with the bench before E3; do not start E3 on an unexplained miss |
 
-**Outcome (measured, jobs 5863571 and 5864099; [attention-results.md](../../attention-results.md) §1.4, §1.7).** The kernel reached 1.90x at
+**Outcome (measured, jobs 5863571 and 5864099; [attention-results.md](../../results/prefill-attention.md) §1.4, §1.7).** The kernel reached 1.90x at
 22% of FP32 peak. No row matches exactly. The FMA ports are about 27% busy (derived from IPC 2.15 and 0.125 instructions per FLOP), so
 the run is not compute-bound. L1 replacements fell 7.3x, and the tail is under 1% at 8192, so it is not traffic- or tail-bound either.
 The limit is the non-FMA work around the FMAs: transposes, loads, and the softmax max, exp and rescale. The nearest row is "tune E2
@@ -553,10 +553,10 @@ determinism comparison).
 
 ### E4.4 Records and decision
 
-- `docs/attention-results.md` + `docs/attention-results-validation.md`.
-- D2 decision table (`docs/numa-tp-prefill-results.md` §7) gains a row for `LLAMA_ATTN` (recommended value per rung, "becomes
+- `docs/results/prefill-attention.md` + `docs/attention-results-validation.md`.
+- D2 decision table (`docs/results/numa-tp-prefill.md` §7) gains a row for `LLAMA_ATTN` (recommended value per rung, "becomes
   default when" rule, evidence). The code default is not flipped by this phase; the owner flips it.
-- `docs/hbm-roofline.md` §5.6 gains the measured attention figure (TFLOP/s, share).
+- `docs/research/hbm-roofline.md` §5.6 gains the measured attention figure (TFLOP/s, share).
 - `docs/plans/README.md` milestone table: add M6 "faster prefill attention".
 
 ---
@@ -607,7 +607,7 @@ W8A8, contexts 512 / 8192 / 32768, one and two sockets, `split` vs `group`, thre
   - context 512 not slower (median within the B7 range).
 - **Decision**: record whether the remaining decode attention time is bandwidth-bound (≥ 80% of 552 GB/s); if yes, D-E2
   (BF16 KV) goes to the owner with the modeled gain; if no, list the next limit.
-- Records: `docs/decode-attention-results.md` + validation; B7/D2 tables cross-referenced.
+- Records: `docs/results/decode-attention.md` + validation; B7/D2 tables cross-referenced.
 
 ---
 
@@ -619,7 +619,7 @@ Decide, with a model and a small experiment, whether multi-request batching is w
 raises throughput rather than latency: N requests per step share each weight read, so decode moves from the bandwidth
 roofline toward the compute one.
 
-### E6.2 Deliverable: `docs/plans/E-followups/E6-batched-decode-design.md`
+### E6.2 Deliverable: `docs/research/batched-decode-design.md`
 
 - **Model**: per-step time for N = 1, 2, 4, 8, 16, 32 requests on 8B and 1B (FP32, W8A8; one and two sockets) = weight
   read time (B7, measured) + N × per-request attention at context C (E5, measured) + the batched GEMM time at M = N (C2/C6

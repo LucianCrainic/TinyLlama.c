@@ -5,7 +5,7 @@
  * unit works on whole 16-row tiles, and tera_ops counts only the useful rows.
  * Threads, pinning and the instruction set come from the engine's environment, as for gemm-bench:
  * LLAMA_KERNELS=amx LLAMA_BACKEND=teams LLAMA_THREADS=1|56 under numactl --cpunodebind=0. Compare the result with
- * the measured peaks of docs/hbm-roofline.md (112 TFLOP/s BF16 and 225 TOPS int8 for 56 cores). */
+ * the measured peaks of docs/research/hbm-roofline.md (112 TFLOP/s BF16 and 225 TOPS int8 for 56 cores). */
 #include "kernels/gemm.h"
 #include "kernels/kernels.h"
 #include "system/workers.h"

@@ -1,8 +1,8 @@
 # Decode attention results (phase E5)
 
-Results of the decode attention phase of the faster attention track ([plan](plans/E-followups/README.md), section E5). The
+Results of the decode attention phase of the faster attention track ([plan](../plans/E-followups/README.md), section E5). The
 baseline is the B7 decode campaign ([tensor-parallel.md](tensor-parallel.md)). Provenance, gates and gaps:
-[decode-attention-results-validation.md](decode-attention-results-validation.md). Every number is **measured** unless labelled
+[decode-attention-results-validation.md](../decode-attention-results-validation.md). Every number is **measured** unless labelled
 **derived**.
 
 ## 1. Result in one paragraph
@@ -406,7 +406,7 @@ and writer of the cache follows the knob: the per-token and batched K/V stores o
 buffer and are stored per head after RoPE), the socket-local caches of `tp.c`, the decode kernels (the position stride and head
 base of `k_attention_layout`) and the batched prefill kernels (`split`, `tiled`, the portable driver), which take the same two
 strides. The code is merged into `develop` (opt-in). Provenance, gates and gaps:
-[decode-attention-results-validation.md](decode-attention-results-validation.md) (E5.4 block). Every number below is **measured**
+[decode-attention-results-validation.md](../decode-attention-results-validation.md) (E5.4 block). Every number below is **measured**
 unless labelled **derived**.
 
 ### 9.1 Decision rules (fixed before any cluster job)
@@ -469,7 +469,7 @@ that job ran on another day (the comparison of the gates is inside each job).
 
 **Verdict and what it does not decide.** The layout is recommended for adoption as the default only if C1, C2, V1, V2, V3 and V4
 all pass. If only some pass, the section states which, and the layout stays opt-in. Whatever the outcome, this work does not
-change the default of `LLAMA_KV_LAYOUT` and does not merge: the decision table of [numa-tp-prefill-results.md](numa-tp-prefill-results.md)
+change the default of `LLAMA_KV_LAYOUT` and does not merge: the decision table of [numa-tp-prefill-results.md](numa-tp-prefill.md)
 and the plan files are updated by the owner.
 
 ### 9.2 What ran

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tables of the results directories of scripts/hybrid-campaign.sbatch (docs/hybrid-memory-results.md).
+"""Tables of the results directories of scripts/hybrid-campaign.sbatch (docs/results/hybrid-memory.md).
 
     tools/hybrid_campaign_summary.py DIR [DIR ...] [--step STEP] [--guard 0.05] [--json]
 
@@ -168,7 +168,7 @@ def decode_ceiling(report):
 
 
 def ttft_ceiling(report):
-    """AMX-peak TTFT, and for the 70B the TTFT predicted from the 8B in-situ rates (docs/plans/hybrid-limits.md section 5)."""
+    """AMX-peak TTFT, and for the 70B the TTFT predicted from the 8B in-situ rates (docs/research/hybrid-limits.md section 5)."""
     m = HL.MODELS[model_key(report)]
     plan = report['placement_plan']
     sockets = len({node['socket'] for node in plan['nodes']})

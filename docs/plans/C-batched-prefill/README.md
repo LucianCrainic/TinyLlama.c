@@ -18,7 +18,7 @@ third-party dependency. Two-socket prefill comes later, in D1.
 
 ## Why it matters
 
-These numbers come from `docs/hbm-roofline.md` §4, a per-socket model that ignores
+These numbers come from `docs/research/hbm-roofline.md` §4, a per-socket model that ignores
 attention and overheads:
 
 | 8B | Throughput |
@@ -30,7 +30,7 @@ attention and overheads:
 | AMX-INT8 at 69 TOPS (**modeled**) | ~4,600 tok/s |
 
 The ridge points (**modeled**) are B≈32 tokens for FP32 AVX-512 and B≈50 tokens for
-AMX-BF16. AMX does not help single-stream decode (`docs/hbm-roofline.md` §3), so this
+AMX-BF16. AMX does not help single-stream decode (`docs/research/hbm-roofline.md` §3), so this
 track does not change decode.
 
 ## Phases

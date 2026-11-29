@@ -1,7 +1,7 @@
 # Concurrent HBM and DDR streaming of the decode GEMV weights (`LLAMA_HYBRID_SPLIT=rows`)
 
 Branch `feature/concurrent-tiers`, from `develop` cf26544. Opt-in prototype; no default changes. Measurements, job ids and
-raw files are in [concurrent-tiers-validation.md](concurrent-tiers-validation.md). Labels: *measured* (a job), *derived*
+raw files are in [concurrent-tiers-validation.md](../concurrent-tiers-validation.md). Labels: *measured* (a job), *derived*
 (arithmetic on measured values or on the code), *modelled* (a model, not run).
 
 ## 1. Why
@@ -12,7 +12,7 @@ DDR served by 14 of the 56 workers and 42 reading HBM, ran 1.4 to 3.9% faster th
 matters is the spill case: when the model does not fit in HBM (70B on one socket, or a long context on two) serial layer
 hybrid reads its DDR layers at DDR speed while HBM idles. A row split keeps both tiers busy during every GEMV.
 
-## 2. Knobs (all opt-in; see [configuration.md](configuration.md))
+## 2. Knobs (all opt-in; see [configuration.md](../configuration.md))
 
 | knob | default | meaning |
 | --- | --- | --- |

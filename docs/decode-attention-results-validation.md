@@ -1,6 +1,6 @@
 # Decode attention results (E5): validation record
 
-**Status: E5 run (2026-11-19).** Provenance, gates and gaps. Results: [decode-attention-results.md](decode-attention-results.md).
+**Status: E5 run (2026-11-19).** Provenance, gates and gaps. Results: [decode-attention-results.md](results/decode-attention.md).
 Evidence file names are relative to each job's results directory.
 
 ## Provenance
@@ -19,7 +19,7 @@ Evidence file names are relative to each job's results directory.
 
 The tables in the results document were computed from the bench job's reports (`throughput_tokens_per_second.decode`,
 `profile_seconds.decode`) and from `E5/bench-decode.jsonl`. The B7 reference ranges are those of
-[tensor-parallel.md](tensor-parallel.md).
+[tensor-parallel.md](results/tensor-parallel.md).
 
 ## Gates
 
@@ -64,7 +64,7 @@ known deviation (exit 1, not gated) as in B7, and FP32 and W8A32 pass.
 
 ## Follow-ups (2026-11-19): 512 rerun, 8B 8192, K/V layout probe
 
-**Status: run.** Results: [decode-attention-results.md](decode-attention-results.md) section 8; the decision rules of its 8.1 were
+**Status: run.** Results: [decode-attention-results.md](results/decode-attention.md) section 8; the decision rules of its 8.1 were
 committed before any of these jobs ran (commit ff527e3 is the rules commit and the build commit of all of them).
 
 ### Provenance
@@ -124,7 +124,7 @@ section 8 come from the 96 reports (`throughput_tokens_per_second.decode`, `prof
 
 ## E5.4: head-major K/V layout in the engine (2026-11-19/20)
 
-**Status: run.** Results: [decode-attention-results.md](decode-attention-results.md) section 9. The decision rules (9.1) were
+**Status: run.** Results: [decode-attention-results.md](results/decode-attention.md) section 9. The decision rules (9.1) were
 committed in 885f241 before any job was submitted. Branch `feature/kv-head-layout`, merged into `develop` after review as opt-in; made the engine default on 2026-11-20 by the owner's decision (V3 cell waived; see the results, section 9.7).
 
 ### Provenance

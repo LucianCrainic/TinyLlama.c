@@ -1,7 +1,7 @@
 # Hybrid HBM/DDR memory: baseline campaign results (P4)
 
-Companion: [hybrid-memory-results-validation.md](hybrid-memory-results-validation.md) (every job, tree, elapsed time and result directory). Ceilings:
-[plans/hybrid-limits.md](plans/hybrid-limits.md) (`tools/hybrid_limits.py`). Every number is labelled **measured** (a job), **derived** (arithmetic on measured values) or
+Companion: [hybrid-memory-results-validation.md](../hybrid-memory-results-validation.md) (every job, tree, elapsed time and result directory). Ceilings:
+[plans/hybrid-limits.md](../research/hybrid-limits.md) (`tools/hybrid_limits.py`). Every number is labelled **measured** (a job), **derived** (arithmetic on measured values) or
 **modelled** (a ceiling of the limits model). Medians are over interleaved repetitions (3, or 5 for A/B pairs); a range is [min-max].
 
 ## 0. What was measured
@@ -16,7 +16,7 @@ Companion: [hybrid-memory-results-validation.md](hybrid-memory-results-validatio
 * **When everything fits in HBM no split beats the all-HBM layout** (8B one and two sockets at 4096 and 32768: the best split cell is -0.7% to -3.5%, the worst -9.7%; 70B two sockets at 32768: -0.8% and -1.2%; sections 1 and 4).
 * **TTFT:** the 70B two-socket AMX prefill of 2048 prompt tokens is 5.15 s warm (after 30 s of untimed compute in the same process) and 6.44 s [5.44-14.37] cold; at 8192 tokens
   24.1 s warm against 34.5 s cold. The AVX-512 prefill is 7.3 times (2048 tokens) and 6.8 times (8192 tokens) slower than AMX (section 3).
-* **The cold-process numbers include a once-per-process kernel-mode stall of the node** (6 to 14 s, starting about 9 s after the first forward pass; docs/hbm-ddr-research.md). A decode or
+* **The cold-process numbers include a once-per-process kernel-mode stall of the node** (6 to 14 s, starting about 9 s after the first forward pass; docs/results/hbm-ddr-70b.md). A decode or
   TTFT window that overlaps it loses up to 46%. Every number below that is not marked cold is outside it (checked by the pause scan, section 7).
 
 ## 0.1 Method
@@ -162,7 +162,7 @@ Reading:
 * **The measured DDR share of the CAS bytes equals the model's byte fraction within 0.5 percentage points** for every serial cell (the table of section 1.1 and 1.2 gives both).
 * **The layer-serial hybrid is 0.8 to 7.2% faster than a straight line between its two anchors** (the byte-additive model of `t_serial` with the two measured cells), at every DDR share from
   23% to 96%. The calibrated ceilings of `hybrid_limits.py` bracket the serial cells within 0.91 to 1.09 of the measured rate (ratio column). The 2S 4096 cells sit 3 to 9% below their
-  ceiling, as the 8B 2S warm-4096 rows of docs/plans/hybrid-limits.md already did.
+  ceiling, as the 8B 2S warm-4096 rows of docs/research/hybrid-limits.md already did.
 * **The concurrent model (corrected formula of 27 November, K/V read after the split GEMV on all cores) is within 0.92 to 1.15 of every row-split cell** (the ratio column). The first version of the formula
   (K/V charged at the HBM group's rate) put the 1S 32768 cells at 15.6 and 16.2 tok/s against 21.25 and 21.76 measured (ratios 1.36 and 1.35, outside 30%); the corrected one gives 18.5 and 19.4 (1.15 and 1.12).
 * **No row split beats the all-HBM layout in the fits case:** one socket, 4096 positions: best 42.73 (r 0.2) against 44.04 (hybrid 32/32) tok/s, -3.0%; 32768: -0.7% (r 0.2); two sockets: -3.5% and -1.7%.
@@ -274,11 +274,11 @@ Reading (derived from the table and the profile):
   ceilings of `tools/hybrid_limits.py` at commit 2a683d1, computed from the resolved `--plan-only` reports of the grid job; table in section 4.2.1). Section 4.4 gives the result.
   The earlier figure of +5 to +8% came from the library's joint-layer placement, which is not the planner's.
 * **Stop rule.** Every C3/C4 cell is within 30% of its calibrated ceiling (0.87 to 1.02). The serial cells are 0.87 to 0.90 of it (a constant offset: the calibration anchor is
-  the 611-position run; the 32768 and 65536 real cells give the same ratio). Before the correction of the concurrent formula (docs/plans/hybrid-limits.md, 27 November), the `rows-auto`
+  the 611-position run; the 32768 and 65536 real cells give the same ratio). Before the correction of the concurrent formula (docs/research/hybrid-limits.md, 27 November), the `rows-auto`
   cells at 98304 and `rows-kvmatch` at 98304 and 131072 read 0.74, 0.77 and 0.82 of the modelled value, which is why the formula was corrected; the old figure charged K/V at the HBM group's rate.
 * **The planner's capacity was the model's error, now fixed** (derived from the `--plan-only` reports of this campaign, section 4.3). The limits model placed 80 of 80 layers in HBM at
   65536 positions (6.21 tok/s calibrated serial); the planner admits 56 K/V layers (5.29 measured, 0.85). The model had charged a K/V layer once; the planner charges three arenas per layer (K, V and
-  the BF16 copy of the AMX attention), sized for the whole context. With `plan_layers` the model reproduces every layer count of this campaign (section 4.3) and the library's own serial ceilings (joint-layer placement, docs/plans/hybrid-limits.md section 6) read 0.92 to 0.96 of the measured rate;
+  the BF16 copy of the AMX attention), sized for the whole context. With `plan_layers` the model reproduces every layer count of this campaign (section 4.3) and the library's own serial ceilings (joint-layer placement, docs/research/hybrid-limits.md section 6) read 0.92 to 0.96 of the measured rate;
   the tables of this page use the planner's layers of each cell and read 0.87 to 0.88 for the serial cells.
 
 #### 4.2.1 Predictions of the grid job (modelled)
@@ -421,7 +421,7 @@ campaign profiles only one cell per setting, and the grid job profiled only the 
 * **No model term is proposed.** A constant of 3 to 4 ms per token (about 1.5% of the 240 ms step, 11 microseconds per GEMV call of 320 calls) would fit the grid, and is what a barrier between
   the two core groups would cost; the data cannot separate it from the K/V-rate offset below. Separating them needs profiled runs of the 16- and 8-core split cells (two runs, about 4 minutes).
 * **The calibration offset is larger than the split cost.** Against the profiles, the model's GEMV time is 10% above the serial measurement and its K/V time about 20% below the measured attention
-  (157 against 125 ms at 98304; 209 against 169 ms at 131072): the calibration anchor at 611 positions puts all short-context overhead into the weight rate (docs/plans/hybrid-limits.md section 7).
+  (157 against 125 ms at 98304; 209 against 169 ms at 131072): the calibration anchor at 611 positions puts all short-context overhead into the weight rate (docs/research/hybrid-limits.md section 7).
   The anchor offsets cancel in the serial cells (0.87 to 0.88) and are the reason the split cells' deficit is read against the anchors, not against 1.
 
 ## 7. Pauses, synthetic fill and the stop rule
@@ -430,7 +430,7 @@ campaign profiles only one cell per setting, and the grid job profiled only the 
   106 runs; c4g: 52; C6b: 84; the prewarmed TTFT cells: 0 of 47 flagged). Flagged: the cold TTFT cells (c1 t2048c: 2 of 5; c1 t8192c: 5 of 5, idle 5.8 to 13.9 s) and the voided cells of job 5950121.
 * **Synthetic fill:** every synthetic run reports a slowest decode step of at most 0.47 s (guard 1 s); synthetic against real: +0.8%, +0.8%, +0.4% (70B 2S hybrid 32768, 1S 32768, ddr 32768).
 * **Stop rule (30% against the `hybrid_limits.py` ceiling):** no decode cell of the campaign trips it. Calibrated-ceiling ratios: 8B 0.91 to 1.15; 70B 2S 0.86 to 1.02; 70B 1S 0.97 to 1.15. The only values outside 30% came from the first, uncorrected concurrent formula (section 1.4) and the void cells of job 5950121.
-* **The TTFT ceilings:** the prefill is 8 to 9 times the AMX-peak time warm, 59 to 61 times for AVX-512; the earlier diagnosis (docs/ttft-70b-diagnosis.md) explains the AMX gap.
+* **The TTFT ceilings:** the prefill is 8 to 9 times the AMX-peak time warm, 59 to 61 times for AVX-512; the earlier diagnosis (docs/results/ttft-70b-diagnosis.md) explains the AMX gap.
 
 ## 8. Not done
 

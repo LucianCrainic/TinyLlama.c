@@ -554,8 +554,8 @@ static void q8_rows(const void *p, int r0, int r1) {
 /* The stagger (LLAMA_GEMV_STAGGER=1, the only setting): member w of a team starts its share at block w (of BLOCK rows)
  * and wraps, so simultaneous members read addresses that differ by w blocks (32 KiB at the 8192-byte rows of the 70B
  * shard) instead of by multiples of their share. On 2 MiB pages shares of exactly 2 MiB put every member on the same
- * stripe of the HBM address interleave in barrier lockstep (docs/concurrent-tier-bandwidth.md 5.1,
- * docs/gemv-stagger.md). Bitwise unchanged. */
+ * stripe of the HBM address interleave in barrier lockstep (docs/results/concurrent-tier-bandwidth.md 5.1,
+ * docs/results/gemv-stagger.md). Bitwise unchanged. */
 void gemv_init_env(void) {
   const char *value = getenv("LLAMA_GEMV_STAGGER"); /* the stagger is always on; the name is still accepted */
   if (value && *value && strcmp(value, "1")) {
@@ -567,7 +567,7 @@ void gemv_init_env(void) {
 }
 
 /* LLAMA_HYBRID_DDR_CORES: how many members of a team serve the rows of a split segment that live in DDR (the last ones;
- * the others serve the HBM rows). 0 = the default of docs/concurrent-tier-bandwidth.md E5, 14 of 56, scaled to the team. */
+ * the others serve the HBM rows). 0 = the default of docs/results/concurrent-tier-bandwidth.md E5, 14 of 56, scaled to the team. */
 static int gemv_ddr_cores;
 
 void k_gemv_ddr_cores(int n) {

@@ -8,13 +8,13 @@ no regression. Then choose defaults (`LLAMA_PREFILL_BATCH` and the prefill kerne
 precision) from the evidence.
 
 Status: **run on 9 November 2026 (job 5713857, 3 h 27 min); 30 of 32 gates passed, the Hugging Face gate of AMX-BF16 is still open (K1)**;
-results in [`docs/batched-prefill.md`](../../batched-prefill.md). Branch: `feature/prefill-c7-campaign` (scripts
+results in [`docs/results/batched-prefill.md`](../../results/batched-prefill.md). Branch: `feature/prefill-c7-campaign` (scripts
 and results docs only). `phase_C7` in `scripts/cresco8-prefill.sbatch` implements §4.1 and §4.2 (pass structure in the
 comment above `c7_best`); `DRY_RUN=1` prints 245 launches per model (with the dry run's placeholder best sizes) and 16 correctness gates. The results documents
-`docs/batched-prefill.md` and `docs/batched-prefill-validation.md` and the choice of defaults wait for the run; it needs
+`docs/results/batched-prefill.md` and `docs/batched-prefill-validation.md` and the choice of defaults wait for the run; it needs
 C4-C6 to have passed on the hardware first.
 
-Results document skeleton (empty until the run): [`docs/batched-prefill.md`](../../batched-prefill.md) and its [validation record](../../batched-prefill-validation.md).
+Results document skeleton (empty until the run): [`docs/results/batched-prefill.md`](../../results/batched-prefill.md) and its [validation record](../../batched-prefill-validation.md).
 
 ## 2. Depends on / unblocks
 
@@ -29,12 +29,12 @@ Results document skeleton (empty until the run): [`docs/batched-prefill.md`](../
 | Library, summary | F3 | `make_prompt` lengths 86/512/2048/8192 |
 | Workload flags | `scripts/cresco8-kernels.sbatch:116-136` | Same seed, temperature and chat template |
 | llama.cpp reference | `docs/llamacpp-comparison.md` (batched ubatch 512, **measured** in Cache mode) | Context only, since the memory mode differs |
-| Prefill roofline | `docs/hbm-roofline.md` §4 | **Modeled** per-socket ceilings |
+| Prefill roofline | `docs/research/hbm-roofline.md` §4 | **Modeled** per-socket ceilings |
 
 ## 4. Changes
 
 - A `PHASE=C7` matrix in `scripts/cresco8-prefill.sbatch`.
-- Results docs: `docs/batched-prefill.md` and `docs/batched-prefill-validation.md`.
+- Results docs: `docs/results/batched-prefill.md` and `docs/batched-prefill-validation.md`.
 - Updated defaults in a follow-up commit, if the evidence supports them.
 
 ### 4.1 Run matrix
@@ -81,7 +81,7 @@ As in §4.1. `summary.md` reports, per rung, model, prompt and M:
 
 - prefill tok/s and TTFT (median and range);
 - the speedup over per-token;
-- achieved TFLOP/s against the **modeled** ceiling (`docs/hbm-roofline.md` §4: 8B
+- achieved TFLOP/s against the **modeled** ceiling (`docs/research/hbm-roofline.md` §4: 8B
   ~370 / ~1,800 / ~4,600 tok/s for AVX FP32 / AMX-BF16 / AMX-INT8);
 - the attention share;
 - decode tok/s from the separate runs.

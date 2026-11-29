@@ -1,10 +1,10 @@
 # Follow-up work after M5: brief for a specialist agent
 
 Written 18 November 2026, after milestone M5 closed (D2, jobs 5845031 and 5845032, commit 51fe649). This is the starting
-document for an agent that takes the follow-ups listed in [`docs/numa-tp-prefill-results.md`](../../numa-tp-prefill-results.md)
-and [`docs/batched-prefill.md`](../../batched-prefill.md). **Priority 1 is a faster attention kernel.** The other items are
+document for an agent that takes the follow-ups listed in [`docs/results/numa-tp-prefill.md`](../../results/numa-tp-prefill.md)
+and [`docs/results/batched-prefill.md`](../../results/batched-prefill.md). **Priority 1 is a faster attention kernel.** The other items are
 ordered below it. Read the sections you need; every number cites the document it comes from, and each is labelled
-**measured**, **modeled** or **estimated** as in [`docs/hbm-roofline.md`](../../hbm-roofline.md).
+**measured**, **modeled** or **estimated** as in [`docs/research/hbm-roofline.md`](../../research/hbm-roofline.md).
 
 ## 0. Working rules
 
@@ -26,7 +26,7 @@ ordered below it. Read the sections you need; every number cites the document it
   fixed from the K1 data). W8A8: statistical gate (rms <= 0.2, argmax >= 0.9, max <= 16; `W8A8_GATE`). Do not loosen a gate
   without data and a written reason in the phase document.
 - **Records.** Each campaign gets a results document and a `-validation` companion (date, node, compiler, job id, commit,
-  campaign directory), following [`docs/batched-prefill.md`](../../batched-prefill.md) and its validation record. Tick an
+  campaign directory), following [`docs/results/batched-prefill.md`](../../results/batched-prefill.md) and its validation record. Tick an
   exit criterion only with the observed value written next to it.
 - **Defaults never change silently.** New kernels are opt-in knobs (env style, `LLAMA_*`) until a decision table says
   otherwise. BF16 is an explicit precision mode (owner decision).
@@ -117,8 +117,8 @@ and AMX pays off.
 - Sanitizers: `MODE=sanitize` and `MODE=tsan` runs of the new tests (the kernel runs inside the team barrier protocol).
 - Hardware: `STAGE=check` of `cresco8-prefill.sbatch` (C3 and D1 gates), then the C7 and D1 sweeps limited to 2048 and 8192
   tokens, `GATES_ONLY=1`, `SKIP_TEST=1` where the full `make test` already passed. Report prefill tok/s, TTFT, the attention
-  share (`-xprof`) and the gate numbers against the C7/D1 tables in [`docs/batched-prefill.md`](../../batched-prefill.md) and
-  [`docs/numa-tp-prefill-results.md`](../../numa-tp-prefill-results.md).
+  share (`-xprof`) and the gate numbers against the C7/D1 tables in [`docs/results/batched-prefill.md`](../../results/batched-prefill.md) and
+  [`docs/results/numa-tp-prefill.md`](../../results/numa-tp-prefill.md).
 
 ### 2.6 Decode attention (second part of the same item)
 

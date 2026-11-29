@@ -118,7 +118,7 @@ the user's go-ahead to submit.
 | --- | --- |
 | `test-kernels` at 1, 28 and 56 workers | Pass |
 | `compare_engines.py` 8B FP32: M = 64 GEMM vs per-token, `all` logits, 4 prompts | max\|Δlogit\| ≤ 1e-3, argmax 100% |
-| GEMM microbenchmark: 8B layer shapes (4096×4096, 1024×4096, 14336×4096, 4096×14336) at M ∈ {1, 8, 16, 32, 64, 128, 256}, 56 workers, HBM | **Measured** GFLOP/s and GB/s, compared with the **modeled** ridge (B≈32) and the **measured** FP32 FMA peak of 8.8 TF (`docs/hbm-roofline.md:25-31`) |
+| GEMM microbenchmark: 8B layer shapes (4096×4096, 1024×4096, 14336×4096, 4096×14336) at M ∈ {1, 8, 16, 32, 64, 128, 256}, 56 workers, HBM | **Measured** GFLOP/s and GB/s, compared with the **modeled** ridge (B≈32) and the **measured** FP32 FMA peak of 8.8 TF (`docs/research/hbm-roofline.md:25-31`) |
 | Short prefill sweep: 8B FP32, 2048-token prompt, M ∈ {16, 32, 64, 128} | Prefill tok/s recorded (C7 is the full campaign) |
 
 ### Cluster results (2026-11-07)

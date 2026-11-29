@@ -2,7 +2,7 @@
 
 > **Measured on an older tree (the earlier 70B comparison work, before the prefill, Wo/W2 and gs32/gs64 kernel work); numbers are not comparable with current-tree measurements.**
 
-Numbers are measured unless the text says modelled, derived or estimated. The serial-time predictions (for example 7.99 tok/s) and the attention-saving predictions are modelled; GB per step is derived from measured counter rates, the CAS transfer sizes and the phase duration; the logical read volumes are derived from the checkpoint shapes. The raw directories are not in the repository; [the validation record](hbm-ddr-research-validation.md) lists the jobs.
+Numbers are measured unless the text says modelled, derived or estimated. The serial-time predictions (for example 7.99 tok/s) and the attention-saving predictions are modelled; GB per step is derived from measured counter rates, the CAS transfer sizes and the phase duration; the logical read volumes are derived from the checkpoint shapes. The raw directories are not in the repository; [the validation record](../hbm-ddr-research-validation.md) lists the jobs.
 
 The 40/80-layer hybrid pilot decoded at **8.18 tok/s**, between **10.91** for HBM-only and **6.25** for DDR-only. A model that adds the times spent reading the two tiers predicts **7.99 tok/s** from timing controls. The aggregate controller rates support this explanation. The hybrid run read approximately the same number of bytes per step as the two controls, split almost evenly between memory tiers.
 
@@ -20,7 +20,7 @@ This study uses the Llama 3.1 70B Instruct v3 Q8_0 checkpoint with 64-element qu
 
 ## What the engine executes
 
-The checkpoint supplies the original projections and group scales through its tensor manifest. Two socket teams retain local shards. Q/K/V and W1/W3 are row sharded, Wo/W2 are column sharded, and the classifier is split by vocabulary. The startup planner binds separate HBM and DDR arenas before loading. Both sockets use identical weight and KV layer cutoffs. An untied input embedding and load scratch default to DDR under hybrid. Work, exchange, and norms stay in HBM. See the [manifest and loader](../src/shards.c), [planner and forward pass](../src/tp.c), and [NUMA binding](../src/numa.c).
+The checkpoint supplies the original projections and group scales through its tensor manifest. Two socket teams retain local shards. Q/K/V and W1/W3 are row sharded, Wo/W2 are column sharded, and the classifier is split by vocabulary. The startup planner binds separate HBM and DDR arenas before loading. Both sockets use identical weight and KV layer cutoffs. An untied input embedding and load scratch default to DDR under hybrid. Work, exchange, and norms stay in HBM. See the [manifest and loader](../../src/model/shards.c), [planner and forward pass](../../src/model/tp.c), and [NUMA binding](../../src/system/numa.c).
 
 In decode, the teams stream original weights for QKV, compute attention over their local live KV, then execute Wo, W1/W3, and W2. Each layer depends on the previous residual, and the TP teams exchange partials after Wo and W2. Projection and exchange can overlap within a reduction. With the same weight and KV cutoff, both teams normally use the same tier for the heavy reads throughout a layer. With different cutoffs, attention and projection can alternate tiers inside a layer, while the forward calls remain dependent.
 
@@ -40,7 +40,7 @@ For the 40/80 cut, the classifier remains in HBM, giving 37.692 GB HBM and 36.56
 
 ### Counter calibration
 
-[The analysis tool](../tools/hbm_ddr_results.py) uses the engine’s native prefill and decode wall-clock markers. It discards partial intervals, includes only bins inside both launch- and exit-aligned windows, trims an additional 50 ms at each edge, and discards events with under 95% running time. It calculates GB per step from interior bandwidth, phase duration and forward count. This accounts for the difference between the phase wall clock and the timed forward calls. Short prefill windows can have little interior coverage, especially when the two perf clock anchors disagree. The phase markers exclude KV verification.
+[The analysis tool](../../tools/hbm_ddr_results.py) uses the engine’s native prefill and decode wall-clock markers. It discards partial intervals, includes only bins inside both launch- and exit-aligned windows, trims an additional 50 ms at each edge, and discards events with under 95% running time. It calculates GB per step from interior bandwidth, phase duration and forward count. This accounts for the difference between the phase wall clock and the timed forward calls. Short prefill windows can have little interior coverage, especially when the two perf clock anchors disagree. The phase markers exclude KV verification.
 
 Intel PCM configures CAS read/write event `0x05` with read mask `0xcf` and write mask `0xf0` for both controller classes on Sapphire Rapids. Its transfer factors are 32 B per HBM CAS and 64 B per DDR CAS. The pure-placement rows independently match the expected approximately 74.26 GB per step with those factors. UPI data flits include TP coherence and other transfers, so they are reported as flits. The page queries supply the separate evidence for NUMA residency. RAPL package plus DRAM energy covers the node’s measured power domains, with a separate idle subtraction. [Intel PCM event configuration](https://raw.githubusercontent.com/intel/pcm/master/src/cpucounters.cpp) · [Intel PCM transfer sizes](https://raw.githubusercontent.com/intel/pcm/master/src/cpucounters.h)
 
@@ -56,7 +56,7 @@ The model was exported in job **5892714** and the checkpoint SHA-256 is `3901678
 | Hybrid, 40 weight and 40 KV layers in HBM | 8.18 [8.16–8.19] | 309.0 / 298.3 | 37.94 / 36.62 | 74.56 |
 | DDR-only | 6.25 [6.24–6.26] | 0.2 / 464.4 | 0.03 / 74.52 | 74.55 |
 
-![70B pilot throughput and controller bandwidth](figures/hbm-ddr-decode.svg)
+![70B pilot throughput and controller bandwidth](../figures/hbm-ddr-decode.svg)
 
 Only the first original repeat at each placement captured counters. The selected bins covered 96–98% of decode wall time. Socket read rates differed by less than 0.2 GB/s. Both controller rates use the same accepted interior bins of the decode window. GB per step extrapolates their rates over the phase duration. UPI receive stayed within 4.4–4.8 million data flits per socket per step across all three modes. The near-constant total read bytes and UPI volume make additional traffic or remote weight reads unlikely explanations for the throughput drop. The 2.4% residual from the timing-only serial prediction leaves room for small changes in effective tier rates, overlap and synchronization.
 
@@ -140,7 +140,7 @@ Job **5904742** used the original 40/40 placement and recorded only CAS reads at
 
 The per-bin HBM and DDR rates have Pearson correlation −0.986. HBM-dominant bins (more than 90% of read bytes from HBM) have a median HBM rate of 811 GB/s. DDR-dominant bins have a median DDR rate of 483 GB/s. At half the standalone rates as thresholds, only HBM was above its threshold for 37.0% of sampled time, only DDR for 61.5%, both for 0.47%, and neither for 1.01%. At quarter-rate thresholds, both were above their thresholds for 8.1% of sampled time. A bin can straddle a tier transition. Together with the source order and isolated tier rates, the bursts explain the reduced full-phase rates without requiring a loss of sustained bandwidth within each tier’s own blocks.
 
-![Alternating HBM and DDR read activity in a mid-decode excerpt](figures/hbm-ddr-windows.svg)
+![Alternating HBM and DDR read activity in a mid-decode excerpt](../figures/hbm-ddr-windows.svg)
 
 ### Attention microbenchmark
 
@@ -250,7 +250,7 @@ Job **5904765** used 130,944 primed synthetic warm positions with a 131,072-posi
 
 The grouped cells had identical synthetic token traces and verified page placement. Weight-first was 39.9% faster than grouped DDR-only and 2.7% faster than the KV-heavy alternative in this single set of runs. The 128K results are a primed synthetic extension beyond the real validation depths. At the 98,176-position intermediate point, grouped weight-first reached 4.99 tok/s versus 4.16 split, also under the primed workload.
 
-![Measured 70B decode frontier](figures/hbm-ddr-capacity.svg)
+![Measured 70B decode frontier](../figures/hbm-ddr-capacity.svg)
 
 Filled markers are real warm-ups. Hollow markers are primed synthetic fills. Whiskers span the repeated observations. Lines guide the eye between measured depths.
 
@@ -263,7 +263,7 @@ Filled markers are real warm-ups. Hollow markers are primed synthetic fills. Whi
 
 ## Reproduction
 
-The [research Slurm script](../scripts/hbm-ddr-research.sbatch) takes environment options (`ROOT`, `OUT`, `MODEL_DIR`, `CAMPAIGN`, optional `COMMIT`, `SOCKETS`, `THREADS`, `HBM_BUDGET_GIB`, `TOPOLOGY` and the engine-knob options of [scripts/hbm-ddr.sbatch](../scripts/hbm-ddr.sbatch)): a staged source tree, a unique output directory, a model directory and a campaign name. Unlike the script of the jobs above it leaves the kernels, prefill batch, attention, K/V layout and page size at the engine's defaults; `LEGACY=1` restores the configuration those jobs used. Run each campaign in an exclusive Flat allocation. The output keeps plans, token traces, verification reports, interval counters, build and environment metadata, and timings. The finer tier-window diagnostic uses 10 ms intervals. The raw directories of the jobs above are under `results/hbm-ddr-research-20261123` in cluster project storage. The tooling accepts original pilot directories with the same raw file layout. Tables use the policy, actual warm positions, KV residency, binary, job and phase counters preserved in each raw run.
+The [research Slurm script](../../scripts/hbm-ddr-research.sbatch) takes environment options (`ROOT`, `OUT`, `MODEL_DIR`, `CAMPAIGN`, optional `COMMIT`, `SOCKETS`, `THREADS`, `HBM_BUDGET_GIB`, `TOPOLOGY` and the engine-knob options of [scripts/hbm-ddr.sbatch](../../scripts/hbm-ddr.sbatch)): a staged source tree, a unique output directory, a model directory and a campaign name. Unlike the script of the jobs above it leaves the kernels, prefill batch, attention, K/V layout and page size at the engine's defaults; `LEGACY=1` restores the configuration those jobs used. Run each campaign in an exclusive Flat allocation. The output keeps plans, token traces, verification reports, interval counters, build and environment metadata, and timings. The finer tier-window diagnostic uses 10 ms intervals. The raw directories of the jobs above are under `results/hbm-ddr-research-20261123` in cluster project storage. The tooling accepts original pilot directories with the same raw file layout. Tables use the policy, actual warm positions, KV residency, binary, job and phase counters preserved in each raw run.
 
 The serial and concurrent local-pair control of job 5904726 used a `stream-bench --local-pair` option that was not carried to this tree: [the concurrent-tier bandwidth study](concurrent-tier-bandwidth.md) (`bench/stream_bench.c --exp`, `scripts/concurrent-tier.sbatch`) measures the same question with split teams, shared cores and interleaved pages, and found that no split beat HBM-only on a socket. The `diagnostics` campaign therefore runs only the attention-kernel half. The plotting tool needs matplotlib; the analysis tools need only the standard library.
 

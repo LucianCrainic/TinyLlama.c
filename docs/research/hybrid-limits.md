@@ -4,7 +4,7 @@
 number is **measured** (job id, or a document that gives the jobs), **derived** (formula shown, computed by
 [`tools/hybrid_limits.py`](../../tools/hybrid_limits.py)), **modelled** (a prediction of a model whose inputs are listed) or **estimated** (a planning
 value). Tables between `hybrid-limits:begin` and `hybrid-limits:end` markers are generated: `python3 tools/hybrid_limits.py` prints them,
-`python3 tools/hybrid_limits.py --update-doc docs/plans/hybrid-limits.md` rewrites them, and `tests/test_hybrid_limits.py` (part of `make test`) fails if
+`python3 tools/hybrid_limits.py --update-doc docs/research/hybrid-limits.md` rewrites them, and `tests/test_hybrid_limits.py` (part of `make test`) fails if
 the page and the tool disagree. GB is 1e9 bytes, GiB is 2^30; "per socket" is one Xeon Max 9480 (56 cores, 64 GB HBM, about 512 GB DDR5, about 350 W
 package limit). Placement is `LLAMA_PLACEMENT=hbm-only|ddr|hybrid` (layer-granular).
 
@@ -43,7 +43,7 @@ package limit). Placement is `LLAMA_PLACEMENT=hbm-only|ddr|hybrid` (layer-granul
 | engine decode GEMV, all-HBM, 56 workers, 4 KiB pages | 447.2 / 459.0 GB/s | measured, P1 section 5 (jobs 5923181, 5924010) |
 | same, 2 MiB pages (stripe aliasing) | 411.1 GB/s | measured, P1 section 5.1 (job 5924010); the stagger recovers 447.5 |
 | both sockets reading their own HBM (node) | 1127.8 [1102.1-1148.8] GB/s | measured, P1 E4 (0.99 of 2 x 569.1) |
-| AMX-INT8 peak, 56 cores | 225 TOP/s | measured micro-benchmark, [hbm-roofline.md](../hbm-roofline.md) section 1 |
+| AMX-INT8 peak, 56 cores | 225 TOP/s | measured micro-benchmark, [hbm-roofline.md](hbm-roofline.md) section 1 |
 | oneDNN INT8 prefill shape, M = 256, local HBM | 69 TOP/s | measured, same source |
 | package power, active socket | 348-355 W in every P1 window | measured, P1 section 6 |
 
@@ -53,15 +53,15 @@ The tier rates under concurrency are the P1 E1 table (`E1` in the tool; section 
 
 | cell | jobs | where |
 | --- | --- | --- |
-| 70B gs32 and gs64, hybrid 80/80 (weights and K/V in HBM, packed copy in DDR), 547 and 2113 prompt tokens, 128 greedy tokens | 5935580 | [xengine-70b.md](../xengine-70b.md) |
+| 70B gs32 and gs64, hybrid 80/80 (weights and K/V in HBM, packed copy in DDR), 547 and 2113 prompt tokens, 128 greedy tokens | 5935580 | [xengine-70b.md](../results/xengine-70b.md) |
 | 70B gs32 DDR (all in DDR) | 5929406 | same |
 | 70B gs64 DDR | 5929407 | same |
-| 70B 2S gs64 hybrid, warm 4096, stagger off/on, 2 MiB and 4 KiB pages | 5934864 | [gemv-stagger.md](../gemv-stagger.md) |
-| 8B gs64 and gs32 decode, 1S and 2S, workload D | 5913494 | [gs32-amx.md](../gs32-amx.md) section 6 |
-| 8B DDR decode, 1S and 2S (older tree) | 5892202 | [xengine-results.md](../xengine-results.md) |
-| 8B TTFT P and L, gs64 | 5910223 | [gs64-gemm.md](../gs64-gemm.md) |
-| 8B TTFT and in-situ GEMM rates, gs32 and gs64 | 5913457 | [gs32-amx.md](../gs32-amx.md) sections 4 and 6 |
-| 70B older-tree deep-context decode (8192 to 130,944 positions), load time | 5904621, 5904761, 5904763, 5904765, 5904620 | [hbm-ddr-research.md](../hbm-ddr-research.md), reference numbers of the campaign branch |
+| 70B 2S gs64 hybrid, warm 4096, stagger off/on, 2 MiB and 4 KiB pages | 5934864 | [gemv-stagger.md](../results/gemv-stagger.md) |
+| 8B gs64 and gs32 decode, 1S and 2S, workload D | 5913494 | [gs32-amx.md](../results/gs32-amx.md) section 6 |
+| 8B DDR decode, 1S and 2S (older tree) | 5892202 | [xengine-results.md](../results/xengine-8b.md) |
+| 8B TTFT P and L, gs64 | 5910223 | [gs64-gemm.md](../results/gs64-gemm.md) |
+| 8B TTFT and in-situ GEMM rates, gs32 and gs64 | 5913457 | [gs32-amx.md](../results/gs32-amx.md) sections 4 and 6 |
+| 70B older-tree deep-context decode (8192 to 130,944 positions), load time | 5904621, 5904761, 5904763, 5904765, 5904620 | [hbm-ddr-research.md](../results/hbm-ddr-70b.md), reference numbers of the campaign branch |
 | P1 | 5916195, 5916213, 5923181, 5924010, 5924011, 5925935 | [concurrent-tier-bandwidth-validation.md](../concurrent-tier-bandwidth-validation.md) |
 
 The xengine rows ran 55 threads per socket, the stagger job 56.
@@ -126,7 +126,7 @@ concurrent model the weight rows may move between tiers (balance point), the K/V
 
 **Correction of 27 November 2026.** The first version of `t_concurrent` charged each tier's K/V inside the group rates (`max(B_hbm / BW_hbm(c_h), B_ddr / BW_ddr(c_d))` with B the weights plus K/V of
 the tier). The engine splits only the decode GEMV; attention runs on all 56 cores after it, so K/V is read at the full-socket rate. The campaign's measured row-split cells
-(docs/hybrid-memory-results.md) ran 15 to 25% above the old model for that reason and within 15% of the corrected one. The formula is now `t_concurrent_split` in `tools/hybrid_limits.py`;
+(docs/results/hybrid-memory.md) ran 15 to 25% above the old model for that reason and within 15% of the corrected one. The formula is now `t_concurrent_split` in `tools/hybrid_limits.py`;
 the generated tables below and the concurrent figures of the text are recomputed with it (peak ceilings fall by up to 10% at 131,072 positions; the 2S fitting cells are unchanged).
 
 **Planner capacity, 28 November 2026.** The placement used to charge the K/V layer 1x its FP32 bytes and the work buffers 0.5 GiB, which put 70B 2S all-HBM at 65,536 positions
@@ -174,7 +174,7 @@ Bytes per socket per token at depth 611: weights 36.92 GB, K/V 0.200 GB (FP32). 
 * **Peak: 15.3 tok/s from HBM, 7.1 from DDR** (the brief's about 15 and about 7). The staggered lockstep read would allow 15.6; the datasheet DDR rate 8.3. No
   measured 70B decode reaches more than 76% of the raw HBM peak or 89% of the raw DDR peak (the 8B DDR decode reaches 91%; section 6).
 * **Calibrated: 11.6 and 6.2 tok/s** (anchors; the weight stream is 431 and 231 GB/s).
-* **The 40/80 serial split** (the pilot placement, 8.18 tok/s measured on the older tree, [hbm-ddr-research.md](../hbm-ddr-research.md)): 9.73 peak, 8.13 calibrated. The
+* **The 40/80 serial split** (the pilot placement, 8.18 tok/s measured on the older tree, [hbm-ddr-research.md](../results/hbm-ddr-70b.md)): 9.73 peak, 8.13 calibrated. The
   calibrated figure is within 0.6% of the pilot, although the pilot ran on a different tree.
 * The concurrent ceiling with no forced spill is HBM-only (15.3): in P1 no DDR cores ever helped the raw read. With half of the weights forced to DDR the best split is
   28 + 28 cores (11.90 peak, 10.46 calibrated), **22% below the all-HBM peak 15.33; read in turn the same half costs 37%** (derived: 50% of the bytes at each rate is
@@ -216,7 +216,7 @@ calibrated on the 8B. The tool reproduces its 9.4 and 5.5 tok/s at 8192 position
   Between 611 and 2177 positions each added K/V byte costs as much as reading it at 67-73 GB/s from HBM (94-101 GB/s from DDR); at 73,728 positions the whole attention
   reads at 285 GB/s. The 4096-position profile (13.0 ms of attention for 1.34 GB) fits a fixed cost of about 8 ms per token plus K/V at the deep rate. The weight rate
   calibrated at 611 positions therefore **includes about 8-9 ms of fixed attention time per token** (about 10% of the step): with it removed the weight stream would be
-  about 480 GB/s, which is what the 4096-position profile gives for the weight phases (36.92 GB in 76.9 ms, [gemv-stagger.md](../gemv-stagger.md) section 4, derived). The
+  about 480 GB/s, which is what the 4096-position profile gives for the weight phases (36.92 GB in 76.9 ms, [gemv-stagger.md](../results/gemv-stagger.md) section 4, derived). The
   fixed part is the first suspect when a short-context decode falls under the calibrated ceiling (sections 6 and 7).
 
 ### 3.5 Decode ceilings against context (FP32 K/V, gs64)
@@ -275,7 +275,7 @@ Reading:
   The older-tree measurement at 130,944 positions (4.13, section 6, an older tree without the BF16 copy) is above the calibrated serial ceiling and below the concurrent one.
 * **70B 1S**: weights and K/V in the 56 GiB budget cover 61 of 80 layers (joint-layer model) at 4096 positions and 23 at 131,072. The serial hybrid is 5.8 / 4.6 tok/s at 4096 and
   1.95 / 1.62 at 131,072; **concurrent reading is worth +21%, +23%, +9%, +6% over the serial hybrid at 4096, 32768, 65536, 131072 positions (peak) and +18%, +21%, +11%, +7% (calibrated)** and is the only case
-  in this page where the concurrent ceiling is the target for a design. Measured since (P4, job 5962578, 32768 positions): the planner's serial layout 3.43 tok/s against 3.45 modelled; the row split with all K/V in HBM is 20% below it (docs/hybrid-memory-results.md).
+  in this page where the concurrent ceiling is the target for a design. Measured since (P4, job 5962578, 32768 positions): the planner's serial layout 3.43 tok/s against 3.45 modelled; the row split with all K/V in HBM is 20% below it (docs/results/hybrid-memory.md).
 * **8B** never spills at these contexts; the table is the context cost alone: 1S 62.9 / 43.1 tok/s (peak / calibrated) at 4096 down to 13.4 / 7.1 at 131,072.
 
 ### 3.6 K/V dtype
@@ -407,7 +407,7 @@ is 9 passes for 2113 tokens and 3 for 547.
 
 * With the packed copy in DDR the read floor at M = 256 is **1.27 s (gs64) and 1.34 s (gs32) for 2113 tokens, twice the compute ceiling (0.656 s)**; in HBM it is 0.58 s (below it).
   The two floors cross at **462 (gs64) / 490 (gs32) batch rows from DDR and 213 / 226 from HBM** at peak compute, so at peak rates prefill with the packed copy in DDR is memory-bound
-  below about 460-490 rows per batch. The engine default batch (1024, [gs64-gemm.md](../gs64-gemm.md)) is above it; the xengine rows' 256 are not.
+  below about 460-490 rows per batch. The engine default batch (1024, [gs64-gemm.md](../results/gs64-gemm.md)) is above it; the xengine rows' 256 are not.
 * At the rates the engine actually reaches (8-14% of peak) compute time is 7-12 times the peak, far above the floor: **prefill is compute-bound in practice, so the hybrid
   placement (packed copy in DDR) should be close to HBM-packed**. The data cannot verify that: 70B cannot hold the packed copy in HBM, and the two measured 70B tier rows have the
   packed copy in DDR in both (the "HBM" row keeps weights and K/V in HBM, the packed copy in DDR). Their TTFT differs by 3.4% (547) and 3.0% (2113): that is what moving K/V,
@@ -427,7 +427,7 @@ is 9 passes for 2113 tokens and 3 for 547.
 
 ### 5.3 Scaling the 8B efficiency to the 70B
 
-The 8B in-situ budget (P = 2048, job 5913457, the same profiled runs as [gs32-amx.md](../gs32-amx.md) section 4) split into the GEMM at the in-situ TOP/s of each matrix, attention, and
+The 8B in-situ budget (P = 2048, job 5913457, the same profiled runs as [gs32-amx.md](../results/gs32-amx.md) section 4) split into the GEMM at the in-situ TOP/s of each matrix, attention, and
 the rest (norms, quantizers, RoPE, SwiGLU, K/V stores, reductions and barrier waits = forward time less GEMM less attention):
 
 <!-- hybrid-limits:begin ttft_budget -->
@@ -501,13 +501,13 @@ rows (the packed copy is in DDR in both). This is derived, from two prompt lengt
 
 | candidate | what the data say now | what would separate it |
 | --- | --- | --- |
-| **GEMM efficiency** (per-group store and rescale, operands beyond L2, [gs64-gemm.md](../gs64-gemm.md) section 1) | the 8B in-situ rate is 8.5-14% of peak; at 8B rates the 70B GEMM alone is 5.5 s of the 8.0 s (gs64, 2113). The largest term | `bench/gemm_bench.c`/`amx_bench.c` at the 70B shard shapes (N = 14336 or 28672, K = 8192 or 14336) at M = 256 and 1024: the kernel rate with no engine around it |
+| **GEMM efficiency** (per-group store and rescale, operands beyond L2, [gs64-gemm.md](../results/gs64-gemm.md) section 1) | the 8B in-situ rate is 8.5-14% of peak; at 8B rates the 70B GEMM alone is 5.5 s of the 8.0 s (gs64, 2113). The largest term | `bench/gemm_bench.c`/`amx_bench.c` at the 70B shard shapes (N = 14336 or 28672, K = 8192 or 14336) at M = 256 and 1024: the kernel rate with no engine around it |
 | **Per-batch cost** (packed-copy pass from DDR not overlapped with compute, per-batch fixed work, partial last batch: 35 and 65 rows) | the residual is per batch, 0.16-0.20 s, 1.2-1.4 packed-copy passes; equal for hybrid and DDR rows | (a) same 70B request at `LLAMA_PREFILL_BATCH` = 256, 512, 1024: a per-batch cost halves with the batch count; (b) on the 8B (fits), `LLAMA_HYBRID_PACKED` = `hbm` against `ddr` at batch 256: a read-bound per-batch cost shrinks when the read gets 2.2 times faster (569.1 / 262.5), a fixed per-batch cost does not; (c) DDR CAS bytes during the prefill (`perf`, x 64 B): 9 x 36.9 GB = 332 GB per socket expected |
-| **Batch 256 against the 1024 the 8B was tuned at** | xengine rows ran 256 ([xengine-70b.md](../xengine-70b.md)); the 8B budget is at the engine default; at 256 the weights are passed 9 times for 2113 tokens against 3 times at 1024 | the same sweep as (a), plus the in-situ TOP/s per matrix in the profile |
+| **Batch 256 against the 1024 the 8B was tuned at** | xengine rows ran 256 ([xengine-70b.md](../results/xengine-70b.md)); the 8B budget is at the engine default; at 256 the weights are passed 9 times for 2113 tokens against 3 times at 1024 | the same sweep as (a), plus the in-situ TOP/s per matrix in the profile |
 | **Attention** | 0.43 s (5%) at 2113 tokens, 0.03 s at 547; 6.4 s (22%) at 8192 (scaled). Not the residual at these lengths | profile phases at 70B; an 8192-token cell |
-| **Non-AMX phases and barriers** (norms, quantizers, RoPE, SwiGLU, K/V stores, Wo/W2 reductions) | 11% of the 8B forward (0.076 s of 0.703, 2S); scaled x 5 it is 0.39 s (5%); Wo at 2S moves least with the GEMM order (reduction-bound, [gs64-gemm.md](../gs64-gemm.md) 3.3) | the profile's per-phase times and barrier-wait counters at 70B, 2S against 1S (a one-socket 70B prefill cannot hold the model: use the 8B 1S/2S difference scaled) |
-| **Clock and power under AMX** | package power 339-366 W per active socket in the 8B cross-engine runs (prefill and decode, [xengine-results.md](../xengine-results.md)); the 225 TOP/s peak is a micro-benchmark | core clock during prefill from `cycles/ref-cycles` (P1 method) against the micro-benchmark's |
-| **Slow mode** ([bimodality.md](../bimodality.md)) | the three-repeat ranges of the 70B rows are within 0.5% ([2.686-2.693] at 547), so no slow mode is visible | repeat counts in the next job |
+| **Non-AMX phases and barriers** (norms, quantizers, RoPE, SwiGLU, K/V stores, Wo/W2 reductions) | 11% of the 8B forward (0.076 s of 0.703, 2S); scaled x 5 it is 0.39 s (5%); Wo at 2S moves least with the GEMM order (reduction-bound, [gs64-gemm.md](../results/gs64-gemm.md) 3.3) | the profile's per-phase times and barrier-wait counters at 70B, 2S against 1S (a one-socket 70B prefill cannot hold the model: use the 8B 1S/2S difference scaled) |
+| **Clock and power under AMX** | package power 339-366 W per active socket in the 8B cross-engine runs (prefill and decode, [xengine-results.md](../results/xengine-8b.md)); the 225 TOP/s peak is a micro-benchmark | core clock during prefill from `cycles/ref-cycles` (P1 method) against the micro-benchmark's |
+| **Slow mode** ([bimodality.md](../results/bimodality.md)) | the three-repeat ranges of the 70B rows are within 0.5% ([2.686-2.693] at 547), so no slow mode is visible | repeat counts in the next job |
 | **gs32 epilogue** (two tile stores per 64 K) | explains the gs32 / gs64 gap on the 8B (1.41 at 2S); the 70B ratio is 1.24-1.27 | in-situ rates per matrix at gs32 and gs64 on the 70B shapes |
 
 Smallest set of measurements that separates most of these: one 70B 2S job at P = 2113 with the phase profile on and `perf` DDR/HBM CAS counters, at batch 256 and 1024 (two cells, gs64,
@@ -611,7 +611,7 @@ close by construction too; the other rows are checks.
 ```
 python3 tools/hybrid_limits.py                 # every table of this page
 python3 tools/hybrid_limits.py anchor ctx_70b_2s
-python3 tools/hybrid_limits.py --check-doc docs/plans/hybrid-limits.md
+python3 tools/hybrid_limits.py --check-doc docs/research/hybrid-limits.md
 python3 tests/test_hybrid_limits.py            # also run by make test
 ```
 

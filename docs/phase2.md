@@ -1,6 +1,6 @@
 # Phase 2: configuration-driven Llama 3 text inference
 
-Status and executed checks are in [phase2-validation.md](phase2-validation.md).
+Status and executed checks are in [phase2-validation.md](results/phase2-baseline.md).
 README.md is intentionally empty; this document covers building, conversion,
 running and the report schema. Kernels and their measured performance are in
 [kernels.md](kernels.md).
@@ -279,7 +279,7 @@ legacy tables. Initialization, sequential prefill, executed decode passes and
 TTFT follow the boundaries in [Benchmark reports](#benchmark-reports).
 
 The Phase 2 Cache Mode campaign (results in
-[phase2-validation.md](phase2-validation.md)) copied each converted checkpoint to
+[phase2-validation.md](results/phase2-baseline.md)) copied each converted checkpoint to
 a temporary node-local file, recorded the copy time separately and verified its
 SHA256. Validation and smoke runs warmed that file before repeated benchmarks.
 This controlled filesystem effects without changing memory placement; no

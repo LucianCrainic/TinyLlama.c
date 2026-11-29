@@ -1,8 +1,8 @@
 # Prefill attention results (phases E2-E4)
 
-Results of the faster prefill attention track ([plan](plans/E-followups/README.md)). The baseline and the bound come from
+Results of the faster prefill attention track ([plan](../plans/E-followups/README.md)). The baseline and the bound come from
 E0 ([attention-profile.md](attention-profile.md)). Provenance, gates and gaps:
-[attention-results-validation.md](attention-results-validation.md). Every number is **measured** unless labelled otherwise.
+[attention-results-validation.md](../attention-results-validation.md). Every number is **measured** unless labelled otherwise.
 
 ## 1. E2: FP32 register-tiled fused attention (`LLAMA_ATTN=tiled`)
 
@@ -139,7 +139,7 @@ FP32 rung (1.09-1.23x), where the GEMMs dominate. At 2048 tokens every cell is f
 unchanged within noise. Placement is verified in all 256 reports. The two-socket gain at 8192 tokens, above 2x with `split` on 8B,
 is below 2x with `tiled` (at most 1.95x). The 30 logit comparisons of the check job pass. The 12 generation (determinism)
 comparisons did not run in that job because of a script bug; the rerun (job 5864239) found all 12 identical. Provenance, gates and gaps:
-[attention-results-validation.md](attention-results-validation.md).
+[attention-results-validation.md](../attention-results-validation.md).
 
 The campaign ran from one commit (0414151) with D2's engine-owned HBM placement (`LLAMA_PLACEMENT=hbm`), three timed repeats and one
 `LLAMA_PROFILE=1` repeat per cell, and a 32-token decode after each prefill. `split` is faster here than in section 1 (25.06 s against
@@ -249,4 +249,4 @@ determinism comparison (job 5864239) passed, the owner switched the code default
 the earlier kernel; runs meant to match earlier campaigns (B, C and D series, E2 and E4 baselines) should set it, because `tiled`
 agrees with `split` within the gates but not bit for bit. Hosts without AVX-512 run `split` under either setting. The campaign scripts keep `split` for every engine run that does not name a variant
 (`scripts/lib/cresco8-common.sh`), so the A, C, D and E0 bitwise gates and earlier baselines stay reproducible. The decision
-table entry is in [numa-tp-prefill-results.md](numa-tp-prefill-results.md) section 7.
+table entry is in [numa-tp-prefill-results.md](numa-tp-prefill.md) section 7.

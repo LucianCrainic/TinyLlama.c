@@ -729,7 +729,7 @@ class TensorParallelTests(unittest.TestCase):
         within a budget of the ways back (LLAMA_ATTN=tiled, LLAMA_SWIGLU_EXP=libm) on one and two sockets. The budget is
         this fixture's measured AMX-attention noise (rms 0.05, max 0.25, above) scaled by the headroom the W8A8 gate
         leaves the 8B defaults: rms limit 0.2 over the worst default rms 0.147 and max limit 16 over max 9.4 (job
-        5892385, docs/prefill-gap.md), i.e. rms 0.068 and max 0.43; argmax agreement >= 0.9 as in the gate."""
+        5892385, docs/results/prefill-gap.md), i.e. rms 0.068 and max 0.43; argmax agreement >= 0.9 as in the gate."""
         self.need('probe-int8-amx-emul')
         knobs = {'LLAMA_KERNELS': 'amx', 'LLAMA_PREFILL_LOGITS': 'all'}
         tokens = [65 + (i * 7) % 20 for i in range(33)]
@@ -760,7 +760,7 @@ class TensorParallelTests(unittest.TestCase):
 
     @heavy
     def test_per_channel_int8_checkpoint(self):
-        """Fix 9 (docs/prefill-gap.md): a version 4 checkpoint holds one scale per output channel, so every product is
+        """Fix 9 (docs/results/prefill-gap.md): a version 4 checkpoint holds one scale per output channel, so every product is
         one group over its whole (per-socket) input and activations get one scale per token. The batched prefill equals
         the per-token path on the same attention and SwiGLU exponential (LLAMA_ATTN=tiled, LLAMA_SWIGLU_EXP=libm: the
         W8A8 defaults round attention to BF16 in prefill only, moving this fixture by up to 0.31, hardware job
@@ -1067,7 +1067,7 @@ class TensorParallelTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stderr.decode())
                 self.assertIn(text, result.stderr.decode())
 
-    # ---- the merge of the planned placement with the memory users added on develop (docs/hbm-ddr-placement.md) ------
+    # ---- the merge of the planned placement with the memory users added on develop (docs/results/hbm-ddr-placement.md) ------
 
     def plan(self, binary, fixture, filename, sockets=2, **knobs):
         """--plan-only under a planned placement on the virtual topology: (result, parsed report)."""
@@ -1313,7 +1313,7 @@ class TensorParallelTests(unittest.TestCase):
             'if (!tp->plan.mode) {',
         ])
 
-    # ---- LLAMA_HYBRID_SPLIT=rows (docs/concurrent-tiers.md) ----------------------------------------------------------
+    # ---- LLAMA_HYBRID_SPLIT=rows (docs/results/concurrent-tiers.md) ----------------------------------------------------------
 
     ROLE_ORDER = ('wq', 'wk', 'wv', 'w1', 'w3', 'wo', 'w2')  # the order of a layer's shards in a socket's arenas
 
@@ -1396,7 +1396,7 @@ class TensorParallelTests(unittest.TestCase):
     def test_row_split_plan_arithmetic(self):
         """The planner's DDR weights arena is exactly the split rows' values and scales, the HBM weights arena shrinks by the
         same rows, nothing else moves, `auto` takes the smallest fraction that fits the budget (and the measured balance of
-        docs/concurrent-tiers.md when everything fits), and the report names the split."""
+        docs/results/concurrent-tiers.md when everything fits), and the report names the split."""
         self.need('runq-amx-emul')
         args = dict(LLAMA_KERNELS='amx', LLAMA_PREFILL_BATCH='32')
         for fixture, gs in (('wide', 64), ('wide-gs32', 32), ('wide-pc', 0)):
@@ -1432,7 +1432,7 @@ class TensorParallelTests(unittest.TestCase):
                         for s in range(sockets):
                             self.assertLess(nodes[(s, 'hbm')], charged[(s, 'hbm')])
                             self.assertGreater(nodes[(s, 'ddr')], charged[(s, 'ddr')])
-                # auto, everything fits: the balance of docs/concurrent-tiers.md
+                # auto, everything fits: the balance of docs/results/concurrent-tiers.md
                 result, report = self.plan('runq-amx-emul', fixture, 'int8.bin', sockets, LLAMA_HYBRID_SPLIT='rows', **base)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual((report['placement_plan']['ddr_fraction'], report['placement_plan']['ddr_fraction_auto']),

@@ -3,7 +3,7 @@
 **Status: run (2026-11-21).** This is phase 2 of the prefill-gap work. Phase 1 was the diagnosis, which made no engine change. Phase 2 implements its ranked fixes on branch `perf/prefill-gap`.
 - Commits run from `8359df6` to `f30d00f`, on top of `develop` `1c77c18`.
 - Hardware: node B for the A/Bs, node A for gates, tests, exports and the attribution.
-- Provenance of every job, the gates and the deviations: [the validation record](prefill-gap-validation.md).
+- Provenance of every job, the gates and the deviations: [the validation record](../prefill-gap-validation.md).
 
 The workload is Llama 3.1 8B Instruct, W8A8 (`runq`, int8 weights and per-row int8 activations), weights on HBM, 56 threads per socket.
 - P is a 2048-token prompt with one generated token.
@@ -48,7 +48,7 @@ One job on node B ran the three configurations interleaved within each of 5 repe
 - **final gs64**: tree 4d52514 with `int8-v3.bin` and the new defaults. Its engine sources equal the merged head.
 - **final per-channel**: the same tree with `int8-pc-v4.bin`.
 
-The vLLM column is from job 5892201 ([xengine-results.md](xengine-results.md), section 1); its TTFT is client-side over HTTP.
+The vLLM column is from job 5892201 ([xengine-results.md](xengine-8b.md), section 1); its TTFT is client-side over HTTP.
 
 | Workload | S | TTFT s develop | TTFT s final gs64 | TTFT s final per-channel | vLLM TTFT s |
 | --- | ---: | --- | --- | --- | ---: |
@@ -357,7 +357,7 @@ Notes on the import:
 
 ## 10. Two-socket Wo/W2: the reduction interleaved with the projection (branch `perf/wo-2s-split`)
 
-Commits a5601ee (profiling), 8f6fe06, e3b57af and a5e63d5, on `develop` 3e864a1. The validation rows are in [the validation record](prefill-gap-validation.md), jobs 5892710-5898043.
+Commits a5601ee (profiling), 8f6fe06, e3b57af and a5e63d5, on `develop` 3e864a1. The validation rows are in [the validation record](../prefill-gap-validation.md), jobs 5892710-5898043.
 
 ### Diagnosis (measured, job 5892710, a5601ee)
 

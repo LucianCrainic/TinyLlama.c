@@ -1,6 +1,6 @@
 # E6: batched decode design (design only)
 
-Phase E6 of the [follow-up plan](README.md). It decides, with a model and a small experiment, whether multi-request batching
+Phase E6 of the [follow-up plan](../plans/E-followups/README.md). It decides, with a model and a small experiment, whether multi-request batching
 is worth a full implementation plan. **Nothing here is implemented**: the only code added is a benchmark extension, an
 experiment script and the model script (`tools/e6_model.py`). The go/no-go (D-E3) belongs to the owner; this document prepares it.
 
@@ -35,9 +35,9 @@ contexts, optimistically on attention (section 3.2).
 | Per-layer decode attention at contexts 512 / 2048 / 8192 / 32768, 1B and 8B, all and half the KV heads, `split` and `group` | median of 1000 calls, one request | measured | job 5875687, `E6/attention-*.out` (`bench/attention_bench.c`; 2048 is new, E5 measured the other three) |
 | Per-token remainder (embedding, norms, RoPE, KV store, quantize, sampling-side work) | engine total minus qkv, wo, ffn, classifier, attention of the profiled run at 2048 tokens; 8B W8A8 one socket: 1.26 ms | measured, charged per request (assumed linear in N) | job 5875687, `*-xe6prof-1.json` / `.stderr` |
 | Measured N = 1 token at 512 and 2048 tokens | 3 repeats per cell | measured | job 5875687 engine runs `*-xe6-N.json` |
-| B7 / E5 N = 1 tokens at 512 / 8192 / 32768 | used for the long-context reproduction check | measured (other node of the partition) | [tensor-parallel.md](../../tensor-parallel.md), [decode-attention-results.md](../../decode-attention-results.md) |
+| B7 / E5 N = 1 tokens at 512 / 8192 / 32768 | used for the long-context reproduction check | measured (other node of the partition) | [tensor-parallel.md](../results/tensor-parallel.md), [decode-attention-results.md](../results/decode-attention.md) |
 | Weight bytes, KV bytes per token, shapes | 8B 7.97 GB (W8A8) / 30.0 GB (FP32); KV 256 KiB (8B) and 64 KiB (1B) per token | derived | `tools/e6_model.py` from the model shapes |
-| Cross-socket exchange for N rows | 2 per layer, 5 us + N x dim x 4 B at 50 GB/s | **modeled** (fixed part from B7's N = 1 waits, bandwidth from the remote-HBM read ceiling of [hbm-roofline.md](../../hbm-roofline.md)); not measured at N > 1 | `exchange_seconds` |
+| Cross-socket exchange for N rows | 2 per layer, 5 us + N x dim x 4 B at 50 GB/s | **modeled** (fixed part from B7's N = 1 waits, bandwidth from the remote-HBM read ceiling of [hbm-roofline.md](hbm-roofline.md)); not measured at N > 1 | `exchange_seconds` |
 | HBM per socket 64 GiB, work-region and packed-copy reserve 4 GiB | capacity table | measured / **estimated** (reserve) | roofline; `fit_requests` |
 
 The weight read time of the plan's formula (weight read + N x attention + batched GEMM) is **not added separately**: the bench
@@ -171,7 +171,7 @@ FP32 K/V, **derived**: 8B 256 KiB per token (32 layers x 2 x 8 KV heads x 128 x 
 Against 64 GiB of HBM per socket (measured node size; **estimated** 4 GiB reserve and the checkpoint, W8A8 8B 7.4 GiB, FP32 8B 28.0 GiB, 1B 1.2 / 4.6 GiB):
 requests that fit on one socket / on both sockets (KV split by KV head, so both sockets' HBM counts): 8B W8A8 105 / 233 at 2048, 26 / 58 at 8192, 6 / 14 at 32768; 8B FP32 64 / 192, 16 / 48, 4 / 12; 1B W8A8 470 / 982, 117 / 245, 29 / 61.
 The bold cells do not fit one socket (8B W8A8 N = 8 at 32768 does not fit even with the whole 64 GiB; 8B FP32 N = 16 at 8192 does not fit next to the weights). Each DDR node of the machine holds about 503 GiB
-(measured, `flat-mode.json`), so KV tiering to DDR is possible for capacity but at DDR bandwidth (about half of HBM, [hbm-roofline.md](../../hbm-roofline.md)), which is exactly the part (attention) the model
+(measured, `flat-mode.json`), so KV tiering to DDR is possible for capacity but at DDR bandwidth (about half of HBM, [hbm-roofline.md](hbm-roofline.md)), which is exactly the part (attention) the model
 shows to be the limit. The context at which a target N stops fitting is the practical ceiling of batching on 8B: N = 8 holds to about 27000 tokens on one socket in W8A8 (**derived**).
 
 ## 5. Gate evaluation (E6.3)

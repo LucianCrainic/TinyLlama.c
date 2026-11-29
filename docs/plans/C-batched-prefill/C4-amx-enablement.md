@@ -27,7 +27,7 @@ Status: **implemented; cluster check passed on real AMX hardware** (see Cluster 
 | ISA enum and selection | `include/kernels.h:12-15`; `src/kernels_simd.c:22-65` | Static `isa` global, `supported()` via `__builtin_cpu_supports`, `LLAMA_KERNELS` env |
 | Target-attribute pattern | `src/kernels_simd.c:14-20` | One attribute macro per ISA level |
 | Test ISA loop | `tests/kernels.c:281-298` | Runs each available ISA with a reseeded RNG |
-| Peak data | `docs/hbm-roofline.md:25-37` | **Measured** AMX-BF16 112 TF and AMX-INT8 225 TOPS (56 cores), oneDNN 27 TF and 69 TOPS at M = 256 |
+| Peak data | `docs/research/hbm-roofline.md:25-37` | **Measured** AMX-BF16 112 TF and AMX-INT8 225 TOPS (56 cores), oneDNN 27 TF and 69 TOPS at M = 256 |
 
 ## 4. Changes
 
@@ -191,4 +191,4 @@ under `~/PFS/lpor`; the host reports `amx_tile amx_bf16 amx_int8` and Linux 5.14
 
 - Forward-pass integration (C5, C6).
 - AMX attention.
-- AMX decode, which the roofline shows does not help (`docs/hbm-roofline.md` §3).
+- AMX decode, which the roofline shows does not help (`docs/research/hbm-roofline.md` §3).

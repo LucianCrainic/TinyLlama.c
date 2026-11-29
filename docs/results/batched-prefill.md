@@ -1,10 +1,10 @@
 # Batched prefill on one socket
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-results-validation.md)). Affected figures below are halved and marked †.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](../xengine-results-validation.md)). Affected figures below are halved and marked †.
 
 **Status: run (2026-11-09, job 5713857, commit ac0b8cb, node A).** All 32 correctness gates ran: 30 passed, 2 recorded
-deviations (AMX-BF16 on the 1B model, section "Gates"). The Hugging Face comparison for AMX-BF16 was **not** part of this job; it was run afterwards (17 November 2026, job 5830324) and fixed the BF16 gate (C5), under which the two recorded deviations pass. Provenance and gates: [the validation record](batched-prefill-validation.md). Plan:
-[C7](plans/C-batched-prefill/C7-one-socket-prefill-campaign.md). Full generated table: [batched-prefill-summary-table.md](batched-prefill-summary-table.md).
+deviations (AMX-BF16 on the 1B model, section "Gates"). The Hugging Face comparison for AMX-BF16 was **not** part of this job; it was run afterwards (17 November 2026, job 5830324) and fixed the BF16 gate (C5), under which the two recorded deviations pass. Provenance and gates: [the validation record](../batched-prefill-validation.md). Plan:
+[C7](../plans/C-batched-prefill/C7-one-socket-prefill-campaign.md). Full generated table: [batched-prefill-summary-table.md](../batched-prefill-summary-table.md).
 Weights were read from the staged files (placement `file`), not from anonymous HBM; A6 measured that gap at 2.4% for 8B FP32 decode.
 
 Question: how much faster is prefill, and how much shorter the time to first token, on one socket for each rung of the ladder
@@ -23,7 +23,7 @@ from a microbatch (it stays per token: 45.7 against 44.1 tok/s at 8B). Decode is
 
 ## Full summary table
 
-The complete generated table (all runs, 1B and 8B, every prompt, thread count and probe) is in [batched-prefill-summary-table.md](batched-prefill-summary-table.md); `tools/summarize_campaign.py` writes it. Rows below: 8B, 2048-token prompt, 56 threads.
+The complete generated table (all runs, 1B and 8B, every prompt, thread count and probe) is in [batched-prefill-summary-table.md](../batched-prefill-summary-table.md); `tools/summarize_campaign.py` writes it. Rows below: 8B, 2048-token prompt, 56 threads.
 
 | Configuration | Runs | Sockets | Placement | THP | M | Kernel | Precision | Prompt | Warm ctx | TTFT s | Prefill tok/s | Decode tok/s | Decode phases | Reduce+wait | HBM read GB | DDR read GB | UPI rx data flits (M) |
 | --- | ---: | ---: | --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | ---: | ---: |
@@ -103,7 +103,7 @@ of the AMX rungs' weaker scaling was not isolated by this run.
 
 ## Achieved against the modeled ceiling (8B, 2048 tokens)
 
-Modeled per-socket ceilings (`docs/hbm-roofline.md` section 4): about 370 / 1,800 / 4,600 tok/s. Achieved TFLOP/s or TOPS is
+Modeled per-socket ceilings (`docs/research/hbm-roofline.md` section 4): about 370 / 1,800 / 4,600 tok/s. Achieved TFLOP/s or TOPS is
 estimated from about 16 GFLOP per token (twice the 8B matmul parameters, attention excluded), so it is a lower bound on the
 work done.
 

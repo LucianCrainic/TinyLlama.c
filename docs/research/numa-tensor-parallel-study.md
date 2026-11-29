@@ -58,7 +58,7 @@ not necessarily committed at those revisions. Source links below are relative
 to these neighboring checkouts; the external references make the Linux and
 parallelism reasoning independently reviewable.
 
-The [historical read export](../../hw-bench/data/processed/bandwidth_search/historical_read.csv)
+The historical read export
 contains the following existing measurements. GB/s uses decimal bytes/second;
 GiB uses 2^30 bytes.
 
@@ -76,11 +76,11 @@ not a DDR measurement. The two-socket result is simultaneous aggregate streaming
 bandwidth, not the speed of an inference engine. Neither result proves the same
 rate at a nearly full HBM footprint or with the engine's matrix shapes.
 
-At inspection, the [new search acceptance export](../../hw-bench/data/processed/bandwidth_search/acceptance.csv)
+At inspection, the new search acceptance export
 marked its selected campaign incomplete, and its ranking and launch exports
 contained no results. Thus, this study claims neither a winning mixed HBM/DDR
 core split nor a verified large-capacity bandwidth. The
-[configuration study](../../hw-bench/docs/BANDWIDTH_CONFIGURATION_STUDY.md)
+configuration study
 describes the pending evidence. No cluster access or new jobs were needed for
 this document.
 
@@ -93,21 +93,21 @@ Flat-mode memory targets. [Intel memory modes](https://www.intel.com/content/www
 
 | Source | Observed behavior | Consequence |
 | --- | --- | --- |
-| [runtime.c](../src/runtime.c), `checkpoint_map` | Validates dimensions/extents, then uses a read-only `MAP_PRIVATE` file mapping | Weight residency depends on file-page history; no explicit shard ownership |
-| [runtime.c](../src/runtime.c), `memory_alloc` | `calloc` with an inline accounting header | No requested NUMA node, page-aligned region contract or allocation-backend tag |
-| [run.c](../src/run.c) and [runq.c](../src/runq.c) | One global weight view and one RunState | Need explicit per-socket descriptors |
+| [runtime.c](../../src/core/runtime.c), `checkpoint_map` | Validates dimensions/extents, then uses a read-only `MAP_PRIVATE` file mapping | Weight residency depends on file-page history; no explicit shard ownership |
+| [runtime.c](../../src/core/runtime.c), `memory_alloc` | `calloc` with an inline accounting header | No requested NUMA node, page-aligned region contract or allocation-backend tag |
+| run.c and runq.c | One global weight view and one RunState | Need explicit per-socket descriptors |
 | Both RunState allocators | K/V are FP32, including with INT8 weights | Weight quantization does not halve KV memory |
-| [runq.c](../src/runq.c), `memory_map_weights` | Expands the full token embedding table into FP32 | About 1.96 GiB extra for 8B; a useful DDR candidate |
-| [kernels_simd.c](../src/kernels_simd.c), `parallel_rows` | Opens an OpenMP region and distributes a contiguous global row interval | Affinity alone does not describe tensor ownership |
+| runq.c, `memory_map_weights` | Expands the full token embedding table into FP32 | About 1.96 GiB extra for 8B; a useful DDR candidate |
+| [kernels_simd.c](../../src/kernels/kernels_simd.c), `parallel_rows` | Opens an OpenMP region and distributes a contiguous global row interval | Affinity alone does not describe tensor ownership |
 | `f32_run` / `q8_run` | Concatenates Q, K and V row ranges before distribution | A global halfway split does not give each socket half of each projection |
 | `k_attention` | Splits GQA groups by position chunks; globally schedules tasks dynamically | Reusable computation, but task queues and merges must become socket-local |
-| [app.c](../src/app.c), `run_sequence` | Calls one-token forward repeatedly for prefill | Tensor parallelism alone does not produce batched GEMM prefill |
-| [report.c](../src/report.c) | Reports mapped checkpoint size and allocator categories | Need owned weight bytes, placement and per-socket timing fields |
+| [app.c](../../src/app/app.c), `run_sequence` | Calls one-token forward repeatedly for prefill | Tensor parallelism alone does not produce batched GEMM prefill |
+| [report.c](../../src/app/report.c) | Reports mapped checkpoint size and allocator categories | Need owned weight bytes, placement and per-socket timing fields |
 
 The current SIMD implementation has already addressed several earlier scalar
 bottlenecks. Treat [hbm-roofline.md](hbm-roofline.md) as historical analysis;
 its descriptions of scalar kernels and predicted speedups are not current
-measurements of the newer SIMD backend. [kernels.md](kernels.md) describes the
+measurements of the newer SIMD backend. [kernels.md](../kernels.md) describes the
 inspected kernel implementation.
 
 ## 4. Topology: establish what “local HBM” actually means
@@ -311,7 +311,7 @@ more virtual capacity than it has used.
 
 ### 6.1 Concrete 8B dimensions
 
-The [model configuration used by hw-bench](../../hw-bench/configs/theory.toml)
+The model configuration used by hw-bench
 specifies 32 layers, hidden width 4096, FFN width 14336, 32 query heads,
 8 KV heads, head width 128 and vocabulary size 128256, with untied embeddings.
 Each KV head serves four query heads.

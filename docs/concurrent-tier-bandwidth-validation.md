@@ -1,6 +1,6 @@
 # Concurrent HBM + DDR bandwidth: validation record
 
-Companion of [concurrent-tier-bandwidth.md](concurrent-tier-bandwidth.md). It lists the jobs, where the raw files are, the placement proof, the counter-against-computed-bytes
+Companion of [concurrent-tier-bandwidth.md](results/concurrent-tier-bandwidth.md). It lists the jobs, where the raw files are, the placement proof, the counter-against-computed-bytes
 checks (with every exception), and what is and is not recorded about the data content. No host names or cluster paths are given; a "results directory" is the per-job directory
 the job script creates on the cluster's results file system.
 

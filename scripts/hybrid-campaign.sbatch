@@ -7,7 +7,7 @@
 #SBATCH --mem=0
 #SBATCH --time=06:00:00
 
-# P4 baseline campaign of the HBM/DDR hybrid study (docs/hybrid-memory-results.md): decode at a ladder of contexts and TTFT, per
+# P4 baseline campaign of the HBM/DDR hybrid study (docs/results/hybrid-memory.md): decode at a ladder of contexts and TTFT, per
 # placement and socket count, with the uncore CAS counters over the decode window, the phase profile, the placement proof and the
 # token trace of every run. Submit to one Flat node with both HBM nodes allowed; every cell of one job shares the node, so the
 # cells of a step form A/B pairs. Built on scripts/concurrent-tiers.sbatch (cells, interleaved repeats, perf wrapper, run checks)
@@ -125,7 +125,7 @@ select_step() {
       add_decode 32768 d32768 0 hyb80
       add_decode 32768 d32768s 1 hyb80
       add_decode 65536 d65536s 1 hyb80
-      # TTFT after BENCH_PREWARM seconds of untimed compute (the startup stall of the node, docs/hbm-ddr-research.md, then lies outside
+      # TTFT after BENCH_PREWARM seconds of untimed compute (the startup stall of the node, docs/results/hbm-ddr-70b.md, then lies outside
       # the window); t2048c and t8192c are the cold-process variants, without it
       add_ttft t2048 2048 hyb80 5
       add_ttft t8192 8192 hyb80 5

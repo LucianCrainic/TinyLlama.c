@@ -3,7 +3,7 @@
 Measurements on CRESCO8 Flat/Quadrant nodes (dual Xeon Max 9480; per socket 56 cores, 64 GB HBM = NUMA nodes 2 and 3,
 about 512 GB DDR5 = NUMA nodes 0 and 1). Program: `bench/stream_bench.c` in `--exp` mode; job script
 `scripts/concurrent-tier.sbatch`; analysis, tables and figure `tools/concurrent_tier.py`. Evidence, job ids and checks are in
-[concurrent-tier-bandwidth-validation.md](concurrent-tier-bandwidth-validation.md). GB/s means 1e9 bytes per second. Every
+[concurrent-tier-bandwidth-validation.md](../concurrent-tier-bandwidth-validation.md). GB/s means 1e9 bytes per second. Every
 number is labelled **measured**, **derived** (arithmetic on measured numbers), **modelled** or **estimated**. "Median [min-max]" is over
 7 repetitions (the base sweep uses 3). The reference for every gain is the best timed HBM-only measurement made with the same kind of data
 (pseudo-random bytes).
@@ -33,7 +33,7 @@ Scope: core-issued loads (ordinary and prefetched AVX-512 loads) on this node, w
    (b) with 2 MiB pages, simultaneous streams whose addresses differ by multiples of 2 MiB lose bandwidth: the engine's Q8 GEMV loses 8-10% at 56 and 28 workers (411 against 447.5 GB/s once the workers are staggered by 4 KiB), and a raw 56-stream lockstep read loses 27-34% (379-403 against 547-578 GB/s): the tests support a stripe-aliasing explanation (section 5.1);
    (c) the NTA prefetch hint halves HBM bandwidth.
 
-![combined, HBM and DDR bandwidth against DDR share, and the E5 GEMV](figures/concurrent-tier-bandwidth.png)
+![combined, HBM and DDR bandwidth against DDR share, and the E5 GEMV](../figures/concurrent-tier-bandwidth.png)
 
 Figure (measured, medians with min-max bands, node A): E1 against DDR cores, E2 and E3 against the DDR share of the bytes, E5 as
 tok/s-equivalent against the DDR row fraction r with the best all-HBM level of each group size. The black line is the best timed HBM-only

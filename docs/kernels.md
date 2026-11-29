@@ -9,7 +9,7 @@ The numerical hot paths of both engines live in
 [src/kernels/kernels.h](../src/kernels/kernels.h); test-only hooks are in
 [src/kernels/testing.h](../src/kernels/testing.h). The engine (`src/model/engine.c`, for both
 formats) and its shard engine `src/model/tp.c` only lay out weights, caches and the order of operations. The motivation
-and the roofline behind each kernel are in [hbm-roofline.md](hbm-roofline.md).
+and the roofline behind each kernel are in [hbm-roofline.md](research/hbm-roofline.md).
 
 ## Instruction set selection
 
@@ -29,7 +29,7 @@ and call one ISA-specific function per row block.
 
 The measurements below (K campaign) ran on the OpenMP backend, which was later
 replaced by the engine's worker teams and then removed
-([audit-2026-11.md](audit-2026-11.md) F2); the kernels themselves are unchanged.
+([audit-2026-11.md](history/audit-2026-11.md) F2); the kernels themselves are unchanged.
 
 SIMD reductions change FP32 summation order. Agreement with the scalar
 reference is therefore within tolerance, not bitwise. The exceptions are RoPE
@@ -335,8 +335,8 @@ recorded with the budget unchanged.
 ## Not in this change
 
 The following items from the roofline analysis are not kernel work. The first three were built and measured afterwards, as the
-NUMA / tensor-parallel / batched-prefill plan (results in [numa-tp-prefill-results.md](numa-tp-prefill-results.md), with
-[numa-placement.md](numa-placement.md), [tensor-parallel.md](tensor-parallel.md) and [batched-prefill.md](batched-prefill.md)):
+NUMA / tensor-parallel / batched-prefill plan (results in [numa-tp-prefill-results.md](results/numa-tp-prefill.md), with
+[numa-placement.md](results/numa-placement.md), [tensor-parallel.md](results/tensor-parallel.md) and [batched-prefill.md](results/batched-prefill.md)):
 
 - explicit NUMA placement of weights (anonymous memory + `mbind`): done, an option (verified in every run; A6 within 2.4% of staged on 8B FP32)
 - two-socket tensor parallelism: done, 1.54-1.91x one-socket decode in every cell measured (8B FP32 30.6 against 16.5 tok/s at a context of 512)

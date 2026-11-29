@@ -1,6 +1,6 @@
 # Cross-engine comparison: validation record
 
-**Status: run (2026-11-21).** Provenance, checks and the source of every number of [xengine-results.md](xengine-results.md). Plan:
+**Status: run (2026-11-21).** Provenance, checks and the source of every number of [xengine-results.md](results/xengine-8b.md). Plan:
 [plans/xengine-comparison.md](plans/xengine-comparison.md). Raw data stays outside the repository in three campaign directories (small files only: JSON, CSV,
 text; 9.2, 9.3 and 5.2 MB); they are named below by role and time stamp, and files by their path inside the campaign directory.
 

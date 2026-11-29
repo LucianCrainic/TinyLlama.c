@@ -1,7 +1,7 @@
 # Final campaign: validation record
 
 **Status: run (2026-11-17).** Provenance, gates and deviations of phase D2. Results:
-[numa-tp-prefill-results.md](numa-tp-prefill-results.md).
+[numa-tp-prefill-results.md](results/numa-tp-prefill.md).
 
 ## Provenance
 

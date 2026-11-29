@@ -22,5 +22,5 @@ and it is compute-bound rather than bandwidth-bound (study §8.3, §10.4).
 
 - **M4.** Two-socket batched prefill passes its numerical gates for FP32, BF16 and
   INT8, against the one-socket batched reference at the same rung.
-- **M5.** `docs/numa-tp-prefill-results.md` and its validation companion are written.
+- **M5.** `docs/results/numa-tp-prefill.md` and its validation companion are written.
   Defaults are chosen. The [plans README](../README.md) milestone table is complete.

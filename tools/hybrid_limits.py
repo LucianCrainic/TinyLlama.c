@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Limits model for HBM/DDR hybrid inference (docs/plans/hybrid-limits.md). Pure arithmetic, stdlib only, no cluster access.
+"""Limits model for HBM/DDR hybrid inference (docs/research/hybrid-limits.md). Pure arithmetic, stdlib only, no cluster access.
 
     hybrid_limits.py [NAME ...]               print the named tables (default: all) as markdown
     hybrid_limits.py --update-doc DOC         rewrite the generated blocks of DOC in place
@@ -7,7 +7,7 @@
 
 A generated block of the document sits between `<!-- hybrid-limits:begin NAME -->` and `<!-- hybrid-limits:end NAME -->`.
 
-Every constant below carries its source: a P1 measurement (docs/concurrent-tier-bandwidth.md), an engine measurement (job id) or a
+Every constant below carries its source: a P1 measurement (docs/results/concurrent-tier-bandwidth.md), an engine measurement (job id) or a
 derivation. Units: bytes are decimal (GB = 1e9) unless GiB is written; rates are GB/s; a "socket" is one Xeon Max 9480
 (56 cores, 64 GB HBM, about 512 GB DDR5).
 
@@ -63,7 +63,7 @@ MODELS = OrderedDict([('70B', Model('70B', 80, 8192, 28672, 64, 8, 128, 128256))
                       ('8B', Model('8B', 32, 4096, 14336, 32, 8, 128, 128256))])
 
 KV_DTYPES = OrderedDict([('fp32', 4.0), ('bf16', 2.0), ('int8', 1.0)])
-# INT8 KV is not in the engine (docs/plans/hbm-capacity-study.md R6). Assumption used here: one FP32 scale per (position, kv head)
+# INT8 KV is not in the engine (docs/research/hbm-capacity-study.md R6). Assumption used here: one FP32 scale per (position, kv head)
 # row of head_dim values, for K and for V each.
 INT8_SCALE_BYTES = 4
 
@@ -104,7 +104,7 @@ def kv_bytes_per_token(m, sockets, dtype):
 # Tier rates (per socket, GB/s)
 # ---------------------------------------------------------------------------------------------------------------------------
 
-HBM_STREAM = 569.1          # measured, P1 E1 56+0, 2 MiB pages, 7 reps (docs/concurrent-tier-bandwidth.md section 3)
+HBM_STREAM = 569.1          # measured, P1 E1 56+0, 2 MiB pages, 7 reps (docs/results/concurrent-tier-bandwidth.md section 3)
 HBM_STREAM_STAGGERED = 578.3   # measured, P1 section 3, barrier-lockstep read with 1 MiB + 4 KiB stripe stagger
 DDR_STREAM = 262.5          # measured, P1 E1 0+56, 56 cores
 DDR_STREAM_BEST = 266.4     # measured, P1 section 3, 28 cores
@@ -117,11 +117,11 @@ E1 = [(56, 0, 569.1, 0.0), (54, 2, 542.1, 20.3), (52, 4, 518.7, 37.0), (48, 8, 4
 # The combined column of the same table (median of the per-repetition sums, which is not the sum of the two medians), by HBM cores.
 E1_COMBINED = {54: 562.4, 52: 555.9, 48: 554.8, 44: 537.1, 40: 542.2, 36: 521.2, 32: 483.4, 28: 501.1, 24: 434.7, 16: 375.1}
 
-HBM_BUDGET = 56 * GIB       # LLAMA_HBM_BUDGET_GIB default per socket (docs/plans/hbm-capacity-study.md section 2)
+HBM_BUDGET = 56 * GIB       # LLAMA_HBM_BUDGET_GIB default per socket (docs/research/hbm-capacity-study.md section 2)
 WORK_BYTES = 0.5 * GIB      # work buffers per socket, 70B, 256-row batch: estimated in the same study (kept for models other than the 70B)
 
 # Planner capacity model (derived 28 November 2026 from the arenas of the --plan-only reports of the P4 campaign, 70B gs64: jobs 5962577, 5962578
-# and 5963868; docs/hybrid-memory-results.md section 5.3). What the planner charges to the HBM node of one socket:
+# and 5963868; docs/results/hybrid-memory.md section 5.3). What the planner charges to the HBM node of one socket:
 #   weights arena   weights (layers x layer + classifier) + the FP32 norms ((2 layers + 1) x dim x 4 bytes; the DDR copy is the rows split's)
 #   K/V             per layer THREE arenas of kv_layer_bytes each: kv.k, kv.v and the BF16 copy kv.bf16 (LLAMA_ATTN=amx, the default), which
 #                   is as large as K alone, so FP32 K/V costs 1.5 times its bytes; the arenas hold the CONTEXT (warm + 256 positions)
@@ -132,7 +132,7 @@ BF16_COPY_FACTOR = 0.5       # kv.bf16 / (kv.k + kv.v) for FP32 K/V
 WORK_BASE_2S = 325.2e6       # bytes: intercept of work + exchange + logits on two sockets (derived from the two plans above)
 WORK_PER_POS_2S = 1976.5     # bytes per context position on two sockets
 
-# Old calibrated model (docs/plans/hbm-capacity-study.md section 5): weight stream HBM 397 GB/s (8B W8A8 2S, 99.1 tok/s x 7.97 GB / 2),
+# Old calibrated model (docs/research/hbm-capacity-study.md section 5): weight stream HBM 397 GB/s (8B W8A8 2S, 99.1 tok/s x 7.97 GB / 2),
 # DDR 238 GB/s (8B 1S DDR, 29.8 tok/s x 7.97 GB); K/V read HBM 200 GB/s (measured 186-225 on 8B 2S at 8192 and 32768 positions),
 # DDR 95 = 200 x 262 / 552 (assumed).
 OLD_RATE_HBM = 397.0
@@ -141,7 +141,7 @@ OLD_KV_RATE_HBM = 200.0
 OLD_KV_RATE_DDR = 95.0
 
 # Deep-context K/V read rates of the current calibration, derived from older-tree 70B 2S runs with the grouped decode kernel:
-#   HBM: job 5904763 (docs/hbm-ddr-research.md), 73,728 real positions, attention 84.84 ms per step; K/V per socket = 73728 x 320 KiB.
+#   HBM: job 5904763 (docs/results/hbm-ddr-70b.md), 73,728 real positions, attention 84.84 ms per step; K/V per socket = 73728 x 320 KiB.
 #   DDR: job 5904765, DDR-only at 130,944 primed positions, 2.95 tok/s: the step time less the weight stream (the DDR weight rate of the
 #        short-context anchor) is the K/V read time of 131072 x 320 KiB.
 DEEP_HBM_ATTN_S = 0.08484
@@ -268,7 +268,7 @@ def t_concurrent_split(Wh, Wd, Kh, Kd, bh, bd, eta):
     together, so the weight time is the slower of the two. Attention is not concurrent with it and runs on every core of the socket:
     K/V is read after the GEMV, at the full-socket rate of the tier it sits in (HBM_STREAM, DDR_STREAM). (Until 27 November 2026 the
     K/V bytes were charged inside the group rates, as if the 42 or so HBM-group cores read the HBM-resident K/V; the engine does not,
-    and the model ran 15 to 25% below the measured row-split cells of docs/hybrid-memory-results.md.) Bytes in GB / 1e9 as elsewhere."""
+    and the model ran 15 to 25% below the measured row-split cells of docs/results/hybrid-memory.md.) Bytes in GB / 1e9 as elsewhere."""
     t_h = Wh / (eta.hw * bh * GB) if Wh else 0.0
     t_d = Wd / (eta.dw * bd * GB) if Wd else 0.0
     t_k = Kh / (eta.ha * HBM_STREAM * GB) + Kd / (eta.da * DDR_STREAM * GB)
@@ -319,8 +319,8 @@ def calibrate(m, gs, S, depth, hbm_toks, ddr_toks, label, kv_h, kv_d):
 
 
 # Anchors. depth = prompt + 64 (mean depth over 127 decode steps) for the xengine rows; 86 + 64 = 150 for workload D.
-ANCHOR_70B = dict(m='70B', gs=64, S=2, depth=547 + 64, hbm=11.583, ddr=6.216)   # jobs 5935580 (HBM), 5929407 (DDR), docs/xengine-70b.md
-ANCHOR_8B_1S = dict(m='8B', gs=64, S=1, depth=150, hbm=51.07, ddr=29.8)          # jobs 5913494 (gs64 VNNI, docs/gs32-amx.md section 6), 5892202
+ANCHOR_70B = dict(m='70B', gs=64, S=2, depth=547 + 64, hbm=11.583, ddr=6.216)   # jobs 5935580 (HBM), 5929407 (DDR), docs/results/xengine-70b.md
+ANCHOR_8B_1S = dict(m='8B', gs=64, S=1, depth=150, hbm=51.07, ddr=29.8)          # jobs 5913494 (gs64 VNNI, docs/results/gs32-amx.md section 6), 5892202
 ANCHOR_8B_2S = dict(m='8B', gs=64, S=2, depth=150, hbm=97.23, ddr=55.9)          # same jobs
 
 
@@ -359,9 +359,9 @@ def cal_key(m, S):
 # TTFT
 # ---------------------------------------------------------------------------------------------------------------------------
 
-AMX_PEAK_TOPS = 225.0       # measured, docs/hbm-roofline.md section 1 (AMX INT8, 56 cores, one socket), via the reference-numbers page
+AMX_PEAK_TOPS = 225.0       # measured, docs/research/hbm-roofline.md section 1 (AMX INT8, 56 cores, one socket), via the reference-numbers page
 ONEDNN_M256_TOPS = 69.0     # measured, same source: oneDNN INT8 prefill shape, M = 256, local HBM, one socket
-BATCH_XENGINE = 256         # prefill batch of the xengine rows (docs/xengine-70b.md: "a prefill batch limit of 256")
+BATCH_XENGINE = 256         # prefill batch of the xengine rows (docs/results/xengine-70b.md: "a prefill batch limit of 256")
 
 
 def gemm_ops(m, P):
@@ -391,7 +391,7 @@ def t_read_floor(m, gs, S, P, M, bw):
     return n_batches(P, M) * weight_bytes(m, gs, S) / (bw * GB)
 
 
-# In-situ AMX GEMM rates of the 8B (TOP/s over the whole node for the matrix, one profiled P=2048 run, job 5913457, docs/gs32-amx.md
+# In-situ AMX GEMM rates of the 8B (TOP/s over the whole node for the matrix, one profiled P=2048 run, job 5913457, docs/results/gs32-amx.md
 # section 4), attention seconds and forward seconds of the same run.
 INSITU_8B = {(64, 1): dict(wqkv=26.9, wo=27.4, w13=36.7, w2=29.8, attn=0.164, fwd=1.136),
              (64, 2): dict(wqkv=53.4, wo=31.9, w13=75.5, w2=36.2, attn=0.080, fwd=0.703),
@@ -456,7 +456,7 @@ DECODE_CELLS = [
     ('8B 1S, gs64, warm 4096, stagger on', '8B', 1, 64, 4096 + 64, 'hbm', 44.31, 'job 5934862'),
     ('8B 2S, gs64, warm 4096, stagger off', '8B', 2, 64, 4096 + 64, 'hbm', 73.53, 'job 5934863'),
     ('8B 2S, gs64, warm 4096, stagger on', '8B', 2, 64, 4096 + 64, 'hbm', 74.95, 'job 5934863'),
-    # P4 baseline campaign (docs/hybrid-memory-results.md), medians of 3 or 5 interleaved runs, depth = warm + prompt + mean decode steps
+    # P4 baseline campaign (docs/results/hybrid-memory.md), medians of 3 or 5 interleaved runs, depth = warm + prompt + mean decode steps
     ('8B 1S hbm-only, warm 4096 (P4)', '8B', 1, 64, 4096 + 35 + 128, 'hbm', 44.13, 'job 5950120'),
     ('8B 1S hbm-only, warm 32768 (P4)', '8B', 1, 64, 32768 + 35 + 128, 'hbm', 21.92, 'job 5950120'),
     ('8B 1S DDR, warm 4096 (P4)', '8B', 1, 64, 4096 + 35 + 128, 'ddr', 25.04, 'job 5950120'),
@@ -808,7 +808,7 @@ def table_attention_rate():
     return md(['K/V read rate observation (70B 2S, FP32 K/V)', 'GB/s per socket (or ms)', 'source'], rows)
 
 
-CKPT_BYTES = 74967187712          # 70B Q8_0 v3 file, measured (older tree, docs/plans/hbm-capacity-study.md / reference numbers 1.02)
+CKPT_BYTES = 74967187712          # 70B Q8_0 v3 file, measured (older tree, docs/research/hbm-capacity-study.md / reference numbers 1.02)
 LOAD_FIRST_S = 106.0              # first start, measured, job 5904620 (older tree)
 LOAD_LATER_S = (33.0, 36.0)       # later starts, measured, same job
 

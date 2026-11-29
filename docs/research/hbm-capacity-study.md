@@ -3,8 +3,8 @@
 Plan written 21 November 2026, before any run, from `develop` at 1c77c18. It is the reviewer-facing statement of what will
 be measured, in what order and with which engine changes. The study runs after the prefill-optimisation task closes; every
 number marked **modelled** or **derived** below is a prediction to be compared with a measurement, not a result. Machine
-ceilings come from [`docs/hbm-roofline.md`](../hbm-roofline.md), engine reference points from
-[`docs/xengine-results.md`](../xengine-results.md) and [`docs/decode-attention-results.md`](../decode-attention-results.md).
+ceilings come from [`docs/research/hbm-roofline.md`](hbm-roofline.md), engine reference points from
+[`docs/results/xengine-8b.md`](../results/xengine-8b.md) and [`docs/results/decode-attention.md`](../results/decode-attention.md).
 Results will go to `docs/hbm-capacity-results.md` with a validation companion, following the repository's pairs.
 
 ## 1. Question and scope
@@ -42,7 +42,7 @@ the node budget before any KV, and its FP32 conversion needs more than the node'
 `n_heads/2 x context` scores, K/V staging, 32 MiB attention workspace); the first job measures it. **AMX-INT8 packed copy**
 (`TP_PACK_INT8`): about 1 B per weight again, 31.9 GiB per socket at 70B, which with the 34.4 GiB of weights is **66 GiB, over
 the budget at any context**. 70B therefore runs `LLAMA_KERNELS=avx512` (VNNI prefill, no packed copy; 8B 2S: 434 against
-1332 tok/s with AMX, [numa-tp-prefill-results.md](../numa-tp-prefill-results.md)) unless the packed copy is placed in DDR (R4).
+1332 tok/s with AMX, [numa-tp-prefill-results.md](../results/numa-tp-prefill.md)) unless the packed copy is placed in DDR (R4).
 The KV budget counts the **full `--context-length` capacity** at load, filled or not.
 
 Context at which weights + KV + work reach each limit (2S, per socket equals half the node figure):
@@ -134,7 +134,7 @@ Metrics per run, from the engine report and `perf stat -a --per-socket -I 200` a
 | Decode tok/s vs context, TTFT | engine report | median of 3, ranges |
 | Bytes per token and tier split | `hbm_cas_rd` x 32 B, `ddr_cas_rd` x 64 B over the decode window; `numastat -p` for residency | measured DDR fraction f must match the placement; calibrate on S0 |
 | Remote traffic | UPI rx/tx flits | expected near zero (shards are socket-local); a remote KV page would show here |
-| Power, energy per token | RAPL package and DRAM, idle baseline subtracted | HBM is inside the package domain or unmeasured, not in DRAM ([xengine-results.md](../xengine-results.md) section 6); Cache nodes have no privileged counters, so timing only |
+| Power, energy per token | RAPL package and DRAM, idle baseline subtracted | HBM is inside the package domain or unmeasured, not in DRAM ([xengine-results.md](../results/xengine-8b.md) section 6); Cache nodes have no privileged counters, so timing only |
 | Placement proof | `LLAMA_KV_VERIFY=1`, `tools/check_placement.py`, `LLAMA_PLACEMENT_STRICT` | per region, per socket |
 
 ## 5. Model to compare against (modelled)

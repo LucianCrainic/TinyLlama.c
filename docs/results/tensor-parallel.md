@@ -1,12 +1,12 @@
 # Two-socket tensor-parallel decode
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-results-validation.md)). Affected figures below are halved and marked †.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](../xengine-results-validation.md)). Affected figures below are halved and marked †.
 
 **Status: run (2026-11-17, jobs 5839003 and 5839004, commit b09ecc9, node A).** The decode campaign of phase B7 ran to
 completion for the 1B and 8B models (FP32, W8A8 and W8A32) with 3 repeats: 8 of 8 correctness gates passed, and every profiled
-run is free of the revisit triggers. Provenance and gates: [the validation record](tensor-parallel-validation.md). Plan:
-[B7](plans/B-tensor-parallel/B7-two-socket-decode-campaign.md). Branch: `feature/tp-b7-campaign` (scripts and results documents only).
-The generated tables of the whole campaign (every run, profile and probe) are in [tensor-parallel-summary-table.md](tensor-parallel-summary-table.md).
+run is free of the revisit triggers. Provenance and gates: [the validation record](../tensor-parallel-validation.md). Plan:
+[B7](../plans/B-tensor-parallel/B7-two-socket-decode-campaign.md). Branch: `feature/tp-b7-campaign` (scripts and results documents only).
+The generated tables of the whole campaign (every run, profile and probe) are in [tensor-parallel-summary-table.md](../tensor-parallel-summary-table.md).
 
 Question: does splitting one model instance across both sockets (head and FFN-channel shards, socket-local KV, two cross-socket
 reductions per layer) beat the best one-socket configuration (A6) for single-request decode, and where does the time go. Judged
@@ -30,7 +30,7 @@ reproduces the old figures (8B FP32 8.24 against 8.17 tok/s).
 
 `tools/summarize_campaign.py` writes this table to `summary.md` in each campaign directory. Rows below: 8B, context 512, the headline
 configurations (one socket, two sockets in the rows layout, two sockets in packed4, and the 112-thread control without tensor parallelism).
-Every run is in [tensor-parallel-summary-table.md](tensor-parallel-summary-table.md).
+Every run is in [tensor-parallel-summary-table.md](../tensor-parallel-summary-table.md).
 
 | Configuration | Runs | Sockets | Placement | THP | M | Kernel | Precision | Prompt | Warm ctx | TTFT s | Prefill tok/s | Decode tok/s | Decode phases | Reduce+wait | HBM read GB | DDR read GB | UPI rx data flits (M) |
 | --- | ---: | ---: | --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | ---: | ---: |

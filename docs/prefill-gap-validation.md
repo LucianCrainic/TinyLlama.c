@@ -1,6 +1,6 @@
 # Prefill gap, phase 2: validation record
 
-**Status: run (2026-11-21).** This record covers the provenance, gates and deviations of the fixes in [prefill-gap.md](prefill-gap.md). The raw data stays outside the repository:
+**Status: run (2026-11-21).** This record covers the provenance, gates and deviations of the fixes in [prefill-gap.md](results/prefill-gap.md). The raw data stays outside the repository:
 - It lives in one directory per job under the campaign's `prefill-gap` results directory, named `<kind>-<job id>` (`stage-`, `var-`, `gate-`, `test-`, `pc-`, `w8a8-`, `cas-`, `msweep-`).
 - Each directory holds small files: JSON reports, logs, logits hashes.
 - The job scripts are in the `scripts/` directory next to them; they are not in the repository.

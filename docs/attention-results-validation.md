@@ -1,6 +1,6 @@
 # Prefill attention results (E2-E4): validation record
 
-**Status: E2 run (2026-11-18); E4 run (2026-11-19), including the determinism rerun.** Provenance, gates and gaps. Results: [attention-results.md](attention-results.md). Evidence file names are
+**Status: E2 run (2026-11-18); E4 run (2026-11-19), including the determinism rerun.** Provenance, gates and gaps. Results: [attention-results.md](results/prefill-attention.md). Evidence file names are
 relative to each job's results directory.
 
 ## E2 provenance
@@ -42,7 +42,7 @@ skipped the engine runs. It produced no results that are used here.
    is used for relative comparison only.
 3. **The task-order knob** was re-measured with `natural` as the default in job 5864122 (commit 0414151, `make test` on the hardware
    passed, 41 of 41 launches PASS, five repeats). Natural is faster in 3 of the 4 sweep cells; the exception is 2048 tokens at M 16, with
-   overlapping ranges. See [attention-results.md](attention-results.md) §1.5.
+   overlapping ranges. See [attention-results.md](results/prefill-attention.md) §1.5.
 
 ## E4 provenance
 
@@ -57,7 +57,7 @@ skipped the engine runs. It produced no results that are used here.
 | Result | 30 of 30 logit comparisons PASS; 12 generation comparisons did not run | all E4.3 gates evaluated | 42 of 42 PASS: the 30 logit comparisons again and 12 of 12 generation comparisons identical |
 
 `make test` passed on the hardware for commit 0414151 in job 5864122 (the E2 rerun, section E2 gap 3). The summarizer of the bench job
-was corrected after the job in commit 7200709, and the numbers in [attention-results.md](attention-results.md) section 2 come from the
+was corrected after the job in commit 7200709, and the numbers in [attention-results.md](results/prefill-attention.md) section 2 come from the
 corrected summarizer run on the job's 256 reports.
 
 ## E4 gates
@@ -86,7 +86,7 @@ corrected summarizer run on the job's 256 reports.
 2. **Summarizer gates fixed after the job.** The job's own summary marked decode FAIL (20 of 32 cells) and placement FAIL. The decode
    rule was too strict for three-repeat noise on identical decode code. The placement rule read the placement label instead of the region table. Both were corrected in 7200709 and the summary was
    regenerated from the same reports. Nothing was remeasured. The corrected decode rule (range overlap, or median not lower)
-   still lists one cell, covered in the decode note of [attention-results.md](attention-results.md) section 2.2.
+   still lists one cell, covered in the decode note of [attention-results.md](results/prefill-attention.md) section 2.2.
 3. **One-socket regions.** The one-socket work regions are not verified, by design. The K-cache regions of one-socket runs report a few
    missing (untouched) pages in every report, as D2's reports (2026-11-17) do.
 4. **Baseline differs from section 1.** This campaign uses engine-owned HBM placement, so its `split` baseline (25.06 s) is faster than

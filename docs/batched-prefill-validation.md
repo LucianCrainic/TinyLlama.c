@@ -1,6 +1,6 @@
 # Batched prefill on one socket: validation record
 
-**Status: run (2026-11-09).** Provenance and gates of phase C7. Results: [batched-prefill.md](batched-prefill.md).
+**Status: run (2026-11-09).** Provenance and gates of phase C7. Results: [batched-prefill.md](results/batched-prefill.md).
 
 ## Provenance
 

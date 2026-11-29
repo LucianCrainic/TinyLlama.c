@@ -2,7 +2,7 @@
 
 > **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-results-validation.md)). Affected figures below are halved and marked †.
 
-**Status: run (2026-11-18).** Provenance, gates and gaps of phase E0. Results: [attention-profile.md](attention-profile.md).
+**Status: run (2026-11-18).** Provenance, gates and gaps of phase E0. Results: [attention-profile.md](results/attention-profile.md).
 Evidence file names are relative to the job's results directory (`E0/` holds the phase's files; `phase-results.txt`, `environment.txt` and
 `flat-mode.json` sit beside it).
 
@@ -31,7 +31,7 @@ Evidence file names are relative to the job's results directory (`E0/` holds the
 | `make test` as a whole | exit 0 | exit 2: one Python test, `tests/test_tools.py`, failed. A test-isolation bug: the job's campaign variable `BASELINE_ROOT` leaked into `test_e1_dry_run_matrix`. Fixed in 645311d (already on `develop` after the job's commit a7c9506, not re-run on hardware) | fail (test isolation, not a code or measurement fault) | `phase-results.txt` (`FAIL make-test exit=2`) |
 | Run completeness | every bench and engine launch exits 0 | 18 launches recorded PASS (the 8b and 1b prefill runs at 14 / 28 / 56 threads, the five row-block runs, both half-KV prefill runs, the four decode runs, the engine bitwise compare) and 1 FAIL (1b decode counters); the prefill counters run records nothing on success and its three output files exist | pass, with that exception (see Gaps 1) | `phase-results.txt` |
 | Value: cross-check | bench `ms per layer x 32` within 20% of the profiled engine attention time, 8B / 8192 / M 256 | bench 540.48 ms x 32 = 17.30 s; engine attention 22.42 s (forward 30.39 s); ratio **0.77** (0.78 after scaling by (8226/8192)^2) | **fail** | `E0/summary.md` (cross-check), `engine-profile.json`, `bench-prefill.jsonl` |
-| Decision table filled | every row of E0.6 has a verdict | H1 confirmed; H2 not isolated; H3 1.24x, below 1.3x; H4 tail only at small prompts; H5 partly (counters missing); H6 confirmed in effect | pass | [attention-profile.md](attention-profile.md) section 4 |
+| Decision table filled | every row of E0.6 has a verdict | H1 confirmed; H2 not isolated; H3 1.24x, below 1.3x; H4 tail only at small prompts; H5 partly (counters missing); H6 confirmed in effect | pass | [attention-profile.md](results/attention-profile.md) section 4 |
 
 A missed value gate is a result: the bench does not represent the engine in absolute terms. The cause that is proposed (K/V resident in the L3 in the
 bench, evicted by the weight stream in the engine) is a hypothesis; the bench has no way yet to test it. The consequence, recorded in the results

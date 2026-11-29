@@ -1,9 +1,9 @@
 # Cross-engine comparison: llama3.x.c vs llama.cpp vs vLLM (CPU) on Xeon Max
 
 Plan written 21 November 2026, before any run, from `develop` at 4432ede. It is the reviewer-facing statement of what will
-be measured and how. Numbers quoted here are the machine ceilings from [`docs/hbm-roofline.md`](../hbm-roofline.md) and the
-engine reference points from [`docs/numa-tp-prefill-results.md`](../numa-tp-prefill-results.md); nothing below is a result
-of this campaign. Results go to `docs/xengine-results.md` with a validation companion, every number labelled **measured**,
+be measured and how. Numbers quoted here are the machine ceilings from [`docs/research/hbm-roofline.md`](../research/hbm-roofline.md) and the
+engine reference points from [`docs/results/numa-tp-prefill.md`](../results/numa-tp-prefill.md); nothing below is a result
+of this campaign. Results go to `docs/results/xengine-8b.md` with a validation companion, every number labelled **measured**,
 **derived** or **modelled** with job id and commit, following the repository's results/validation pairs.
 
 ## 1. Question and scope
@@ -115,7 +115,7 @@ across repeats to avoid multiplexing; enabled/running percentages are checked an
 - Idle baseline of about 10 s per node, subtracted for energy per token.
 - GB/s per tier per socket = ddr_cas_rd x 64 B, hbm_cas_rd x 32 B (calibrated, job 5892172) / window. Bandwidth is normalised to the measured rooflines: local HBM read
   about 552 GB/s per socket, local DDR about 262-268 GB/s per socket, remote HBM about 50 GB/s, Cache mode about 560 GB/s
-  for an in-cache working set (see [`docs/hbm-roofline.md`](../hbm-roofline.md)).
+  for an in-cache working set (see [`docs/research/hbm-roofline.md`](../research/hbm-roofline.md)).
 - Bytes read per decoded token (derived from counters and TPOT) against nominal model bytes.
 - RAPL: check whether HBM power sits inside the package domain on this CPU and say what was found.
 - **Cache node (decision D2):** privileged perf counters are not available there, so it is **timing-first**; whatever
@@ -165,7 +165,7 @@ paths in the repository):
 | `docs/plans/xengine-comparison.md` | this plan, written before the runs |
 | `scripts/xengine.sbatch`, helpers in `scripts/lib/` | separate from the existing single-engine job; reuses its Flat-mode check, environment record, staging, `perf_attach`, `record_result`, `DRY_RUN=1` |
 | `tools/xengine_summary.py` | builds `runs.csv` and the tables; named to avoid `tools/compare_engines.py`, which compares logits between configurations of this engine |
-| `docs/xengine-results.md`, `docs/xengine-results-validation.md` | results and validation record: job ids, commits, labels measured/derived/modelled |
+| `docs/results/xengine-8b.md`, `docs/xengine-results-validation.md` | results and validation record: job ids, commits, labels measured/derived/modelled |
 
 Working rules follow [`E-followups/agent-brief.md`](E-followups/agent-brief.md) section 0: branch
 `feature/xengine-comparison`, conventional commits, builds and runs only in jobs, no host names, credentials or absolute

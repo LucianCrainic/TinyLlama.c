@@ -1,6 +1,6 @@
 # Two-socket tensor-parallel decode: validation record
 
-**Status: run (2026-11-17).** Provenance and gates of phase B7. Results: [tensor-parallel.md](tensor-parallel.md).
+**Status: run (2026-11-17).** Provenance and gates of phase B7. Results: [tensor-parallel.md](results/tensor-parallel.md).
 
 ## Provenance
 

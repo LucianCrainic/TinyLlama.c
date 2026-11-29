@@ -4,7 +4,7 @@ This document describes the engine as it is in the tree: what it supports, how a
 lives, and why each performance technique exists. Measured numbers are quoted with the results document they come from;
 everything here was measured on CRESCO8 Flat-mode nodes (2 x Xeon Max 9480, 56 cores and 64 GB HBM2e per socket, NUMA
 nodes 0/1 = DDR, 2/3 = HBM). The knob reference is [configuration.md](configuration.md); the cleanup audit that produced
-this document is [audit-2026-11.md](audit-2026-11.md).
+this document is [audit-2026-11.md](history/audit-2026-11.md).
 
 ## 1. What the engine is
 
@@ -32,30 +32,30 @@ exists for tests and measurements only and is never a deployment setting.
 | --- | --- | --- |
 | Scalar reference kernels (original llama2.c operation order) | Default where AVX-512 is absent | `tests/unit/kernels.c` (double-precision references) |
 | AVX-512 GEMV / attention / norm kernels | Default on AVX-512 + VNNI CPUs | [kernels.md](kernels.md) |
-| Persistent worker teams | The only backend | [F2](plans/00-foundations/F2-worker-teams.md): decode +4% to +11% against OpenMP; one-socket A/B in [audit-2026-11.md](audit-2026-11.md) §6 |
-| Batched prefill (`LLAMA_PREFILL_BATCH=M`) | Default where the batched GEMM runs (AVX-512, AMX): section 2.1 | [batched-prefill.md](batched-prefill.md): 8B 2048-token TTFT 121 s to 10.5 s |
-| AMX-INT8 prefill for Q8_0 (`LLAMA_KERNELS=amx`, `runq`) | Default for W8A8 batched prefill where AMX can run | [numa-tp-prefill-results.md](numa-tp-prefill-results.md) §7: 3.4x AVX-512 Q8 |
+| Persistent worker teams | The only backend | [F2](plans/00-foundations/F2-worker-teams.md): decode +4% to +11% against OpenMP; one-socket A/B in [audit-2026-11.md](history/audit-2026-11.md) §6 |
+| Batched prefill (`LLAMA_PREFILL_BATCH=M`) | Default where the batched GEMM runs (AVX-512, AMX): section 2.1 | [batched-prefill.md](results/batched-prefill.md): 8B 2048-token TTFT 121 s to 10.5 s |
+| AMX-INT8 prefill for Q8_0 (`LLAMA_KERNELS=amx`, `runq`) | Default for W8A8 batched prefill where AMX can run | [numa-tp-prefill-results.md](results/numa-tp-prefill.md) §7: 3.4x AVX-512 Q8 |
 | AMX-BF16 prefill for FP32 (`LLAMA_PRECISION=bf16`, on AMX under `auto`) | Opt-in by user decision (BF16 never silent) | same, 3.6x the AVX-512 FP32 GEMM |
-| Engine-owned, verified placement (`LLAMA_PLACEMENT=hbm\|ddr`) | Opt-in on one socket; two sockets always own their shards, in HBM by default on an HBM node | [numa-placement.md](numa-placement.md) |
-| Two-socket tensor parallelism (`LLAMA_SOCKETS=2`) | Default on a node whose two sockets each have an HBM node | [tensor-parallel.md](tensor-parallel.md): 8B decode 1.87-1.99x one socket |
-| Fused tiled prefill attention (`LLAMA_ATTN=tiled`) | Default for batched prefill | [attention-results.md](attention-results.md): 1.55x TTFT at 8B/8192 |
+| Engine-owned, verified placement (`LLAMA_PLACEMENT=hbm\|ddr`) | Opt-in on one socket; two sockets always own their shards, in HBM by default on an HBM node | [numa-placement.md](results/numa-placement.md) |
+| Two-socket tensor parallelism (`LLAMA_SOCKETS=2`) | Default on a node whose two sockets each have an HBM node | [tensor-parallel.md](results/tensor-parallel.md): 8B decode 1.87-1.99x one socket |
+| Fused tiled prefill attention (`LLAMA_ATTN=tiled`) | Default for batched prefill | [attention-results.md](results/prefill-attention.md): 1.55x TTFT at 8B/8192 |
 | Split-K prefill attention (`LLAMA_ATTN=split`) | Opt-in (reproduces runs before E4) | same |
-| Split-K decode attention (`LLAMA_ATTN_DECODE=split`) | Default | [decode-attention-results.md](decode-attention-results.md) |
+| Split-K decode attention (`LLAMA_ATTN_DECODE=split`) | Default | [decode-attention-results.md](results/decode-attention.md) |
 | GQA-group decode attention (`LLAMA_ATTN_DECODE=group`) | Opt-in, value gates missed; candidate for long contexts | same, §7 |
 | W8A32 Q8 decode (`LLAMA_Q8_ACTIVATIONS=fp32`) | Opt-in | [kernels.md](kernels.md) |
-| Transparent huge pages for owned regions (`LLAMA_THP=on`) | Opt-in; measured neutral | [numa-placement.md](numa-placement.md) |
+| Transparent huge pages for owned regions (`LLAMA_THP=on`) | Opt-in; measured neutral | [numa-placement.md](results/numa-placement.md) |
 | Profile (`LLAMA_PROFILE=1`), JSON report (`--json`), `LLAMA_TP_CHECK=1` | Diagnostic | section 9 |
-| Head-major K/V cache (`LLAMA_KV_LAYOUT=head`) | Default since E5.4 (owner decision 2026-11-20); `rows` is opt-in and bitwise equal | [decode-attention-results.md](decode-attention-results.md) §8, §9: 1B decode at 32768 one socket 1.34x FP32, 1.65x W8A8 |
+| Head-major K/V cache (`LLAMA_KV_LAYOUT=head`) | Default since E5.4 (owner decision 2026-11-20); `rows` is opt-in and bitwise equal | [decode-attention-results.md](results/decode-attention.md) §8, §9: 1B decode at 32768 one socket 1.34x FP32, 1.65x W8A8 |
 | AMX flash attention (E3) | Not implemented (postponed; the `LLAMA_ATTN=amx` placeholder was removed in F5) | [E-followups](plans/E-followups/README.md) |
 
-Removed after measurement (setting their knobs is an error, see [audit-2026-11.md](audit-2026-11.md)): the packed4 FP32 decode
+Removed after measurement (setting their knobs is an error, see [audit-2026-11.md](history/audit-2026-11.md)): the packed4 FP32 decode
 layout, the unfused and two-barrier decode reductions, the counter team join, the reduction trace, the OpenMP backend
 (`LLAMA_BACKEND=omp`, the former OpenMP build), and the knobs of finished sweeps (GEMV schedule, attention row block, tiled queries
 and order, attention workspace, GEMM K block; F5).
 
 ### 2.1 How the defaults are resolved
 
-The defaults follow the decisions of the final campaign ([numa-tp-prefill-results.md](numa-tp-prefill-results.md) §7),
+The defaults follow the decisions of the final campaign ([numa-tp-prefill-results.md](results/numa-tp-prefill.md) §7),
 set on 20 November 2026. Each rule applies only while its own knob is unset, and the report records what was chosen.
 
 | Choice | Rule when unset |
@@ -68,7 +68,7 @@ set on 20 November 2026. Each rule applies only while its own knob is unset, and
 To reproduce a run made before these defaults, set `LLAMA_SOCKETS=1 LLAMA_PREFILL_BATCH=1 LLAMA_KERNELS=avx512` (and
 `LLAMA_ATTN=split` for runs before E4, `LLAMA_KV_LAYOUT=rows` for runs before E5.4; the layout changes speed, never results). The campaign scripts at tag `campaigns-2026-11` did this job-wide; `scripts/cresco8.sbatch` runs at the defaults. Runs made
 on OpenMP now run on worker teams of the same size: decode is 5-8% faster there and prefill within 2% (6.5% slower for 1B
-FP32), see [audit-2026-11.md](audit-2026-11.md) §6.
+FP32), see [audit-2026-11.md](history/audit-2026-11.md) §6.
 
 ## 3. Source map
 
@@ -143,7 +143,7 @@ straight into the cache, as before E5.4.
 | Batched | `forward_batch` | GEMM: FP32 `k_gemm_f32`, BF16/AMX `k_gemm_bf16`, Q8 `k_gemm_q8` (portable, VNNI, AMX-INT8); Wo/W2 `GEMM_ADD` on one socket, M x dim partials and a barrier reduction on two | `k_attention_batch_kv` | prompt microbatches with M > 1 (and M = 1 in BF16 mode) |
 
 Both paths are written once for both socket counts: one socket is S = 1 of the shard planner, where every shard is the
-whole tensor (F3 step 2, [audit-2026-11.md](audit-2026-11.md)).
+whole tensor (F3 step 2, [audit-2026-11.md](history/audit-2026-11.md)).
 
 The per-token path is also the numerical oracle: the batched reference path (scalar kernels) is bitwise identical to it,
 and every faster path is gated against it (section 9).
@@ -179,7 +179,7 @@ work and exchange regions fit `LLAMA_HBM_BUDGET_GIB` (56 GiB of the 64 GB per so
 ## 6. Maximizing HBM bandwidth (decode)
 
 Single-stream decode reads every weight once per token, so tokens/s is HBM bandwidth divided by model bytes. The machine
-ceilings ([hbm-roofline.md](hbm-roofline.md) §1): ~550-600 GB/s of local HBM read per socket with all 56 cores, ~1.1 TB/s
+ceilings ([hbm-roofline.md](research/hbm-roofline.md) §1): ~550-600 GB/s of local HBM read per socket with all 56 cores, ~1.1 TB/s
 for both sockets reading their own HBM, and only 50-110 GB/s when a socket reads the other socket's HBM. Every technique
 below follows from those three numbers.
 
@@ -192,7 +192,7 @@ below follows from those three numbers.
    *slower* (8.2 tok/s against 14.9 on one socket for 8B FP32) because half the reads go remote. Tensor parallelism gives
    each socket its own shards in its own HBM, so both sockets stream locally and the only cross-socket traffic is two
    `dim`-sized partial sums per layer (each socket reads 32 KiB from its peer per layer and token for 8B). Result: 8B FP32 30.6 tok/s against 16.4
-   (1.87x), about 980 GB/s of weights, 82% of the 2 x 600 GB/s stream ceiling ([tensor-parallel.md](tensor-parallel.md)).
+   (1.87x), about 980 GB/s of weights, 82% of the 2 x 600 GB/s stream ceiling ([tensor-parallel.md](results/tensor-parallel.md)).
 4. **GEMV kernels shaped for streaming.** Each worker takes one contiguous row range so the hardware prefetcher sees long
    sequential streams; four rows share every load of `x` and run independent FMA chains (`dots_f32_avx512`). Q8 kernels,
    which do more work per byte, add software prefetch at a measured distance (`q8_ahead`). QKV and W1/W3 run as one fused
@@ -206,7 +206,7 @@ below follows from those three numbers.
    line per member, and the two-socket Wo/W2 projection is fused with its reduction: every member flags its finished rows and
    adds its share of both sockets' partials as soon as those rows are ready, with no barrier. Together these took 8B Q8 two
    sockets from 87.3 to 95.5 tok/s; the reduce and wait time left is at most 0.022 ms per token
-   ([tensor-parallel.md](tensor-parallel.md)).
+   ([tensor-parallel.md](results/tensor-parallel.md)).
 7. **Pin each socket's leader to its own socket.** The thread that calls `team_run` is worker 0; `team_adopt_leader` pins
    the socket-1 coordinator to socket 1. Before this fix both leaders shared one CPU and two sockets were slower than one.
 8. **Give long-context attention contiguous K/V streams.** At long contexts the K/V cache, not the weights, dominates
@@ -214,7 +214,7 @@ below follows from those three numbers.
    `position x head_dim` floats, so a split-K chunk streams a dense range instead of one `head_dim` slice (256 or 512 bytes) per position
    strided by the whole row of KV heads. Same bytes and same cache size, bitwise equal results; 1.49-2.86x in the
    attention microbenchmark at 8192 and 32768 tokens, 1.34x (FP32) and 1.65x (W8A8) for 1B decode at 32768 on one socket
-   ([decode-attention-results.md](decode-attention-results.md) §8, §9).
+   ([decode-attention-results.md](results/decode-attention.md) §8, §9).
 
 The packed4 layout (four rows interleaved into one stream) reached 612 GB/s in a microbenchmark but only +3.2% end to end at
 context 512 for 14 GB more HBM per socket; it was removed.
@@ -229,7 +229,7 @@ bandwidth-bound to compute-bound. The precision ladder (user decision: each rung
 | AVX-512 FP32 GEMM | `k_gemm_f32`: register-blocked microkernel, K blocks of 1024 | `LLAMA_PREFILL_BATCH>1` on AVX-512 (`LLAMA_PREFILL_GEMM=auto`) |
 | AMX-BF16 | `k_gemm_bf16`: activations converted to BF16 (round to nearest even) into an aligned panel; weights pre-packed in VNNI pairs; FP32 sums | `LLAMA_PRECISION=bf16 LLAMA_KERNELS=amx` (`run`) |
 | AVX-512 VNNI Q8 | `k_gemm_q8` tiled VNNI, per-group int32 dots scaled into FP32 | `runq`, W8A8, `gs % 64 == 0` |
-| AMX-INT8 | `k_gemm_q8` on weights packed in VNNI quads: exact int32 group dots on tiles, same Q8_0 semantics; at `gs = 32` (the Q8_0 GGUF block) half-shape tiles (K-steps of 32 bytes, [gs32-amx.md](gs32-amx.md)) | `runq`, W8A8, `LLAMA_KERNELS=amx`, `gs % 64 == 0` or `gs = 32` |
+| AMX-INT8 | `k_gemm_q8` on weights packed in VNNI quads: exact int32 group dots on tiles, same Q8_0 semantics; at `gs = 32` (the Q8_0 GGUF block) half-shape tiles (K-steps of 32 bytes, [gs32-amx.md](results/gs32-amx.md)) | `runq`, W8A8, `LLAMA_KERNELS=amx`, `gs % 64 == 0` or `gs = 32` |
 
 AMX specifics (`gemm.c`): the tile-data permission is requested once with `arch_prctl(ARCH_REQ_XCOMP_PERM)` before any
 worker can execute a tile instruction; each thread configures its tiles (16 rows x 64 bytes) and releases them on exit.
@@ -244,7 +244,7 @@ Attention becomes the next cost at long prompts (41% of the 8B AMX forward at 20
 block, merging chunks with a stable log-sum-exp; it cut 8B 8192-token TTFT from 25.1 s to 16.2 s on AMX-BF16.
 
 Measured 8B prefill at a 2048-token prompt (time to first token): FP32 per token 121 s, AVX-512 GEMM 10.5 s, AMX-BF16 2.9 s on
-one socket and 1.6 s on two; Q8 per token 41 s, AMX-INT8 2.8 s and 1.6 s ([numa-tp-prefill-results.md](numa-tp-prefill-results.md)).
+one socket and 1.6 s on two; Q8 per token 41 s, AMX-INT8 2.8 s and 1.6 s ([numa-tp-prefill-results.md](results/numa-tp-prefill.md)).
 
 ## 8. Threads and scheduling
 

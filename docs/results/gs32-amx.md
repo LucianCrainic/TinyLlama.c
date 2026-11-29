@@ -97,7 +97,7 @@ gs32 runs at 0.60–0.67 of the gs64 rate on one socket. Each 16 x 32 block does
 rescales where gs64 does one, and the `tdpbssd` work per store halves. This is the same per-group epilogue cost that
 [gs64-gemm.md](gs64-gemm.md) §1 measured, now paid every 32 K instead of every 64 K.
 
-Against llama.cpp on the same Q8_0 weights (Flat HBM, [xengine-results.md](xengine-results.md), its `llama-bench` pp
+Against llama.cpp on the same Q8_0 weights (Flat HBM, [xengine-results.md](xengine-8b.md), its `llama-bench` pp
 rate), measured in each engine's own prefill tok/s:
 
 | Prompt | llama.cpp 1S | gs32 AMX 1S | llama.cpp 2S | gs32 AMX 2S |
@@ -105,7 +105,7 @@ rate), measured in each engine's own prefill tok/s:
 | 2048 | 448.9 | 1204 | 537.0 | 2199 |
 | 8192 | 274.7 | 975 | 381.9 | 1813 |
 
-The definitions differ ([xengine-results.md](xengine-results.md) note b), and the runs are from different jobs and
+The definitions differ ([xengine-results.md](xengine-8b.md) note b), and the runs are from different jobs and
 trees. The ratio (2.7–4.7x) is indicative, not a paired measurement.
 
 ## 5. Follow-ups
@@ -116,7 +116,7 @@ trees. The ratio (2.7–4.7x) is indicative, not a paired measurement.
 3. **The 70B comparison** repacks its Q8_0 GGUF to gs32 in the same way (the earlier 70B comparison work,
    [xengine-70b.md](xengine-70b.md); its llama3.x.c Q8 rows are marked STALE there). Its
    prefill runs should be rerun on this tree.
-4. **Correction to [xengine-results.md](xengine-results.md) §5 and [plans/xengine-comparison.md](plans/xengine-comparison.md).**
+4. **Correction to [xengine-results.md](xengine-8b.md) §5 and [plans/xengine-comparison.md](../plans/xengine-comparison.md).**
    Both say llama3.x.c's 8B file uses 32-element groups. `int8-v3.bin` uses 64, so the "218 M group accumulations per
    token" estimate should be 109 M (6.979e9 / 64).
 

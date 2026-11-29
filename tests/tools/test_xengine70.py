@@ -18,7 +18,7 @@ from fixtures import TP_CONFIG, create  # noqa: E402
 
 BUILD = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 and not sys.argv[1].startswith('-') else None
 PROMPTS = ROOT/'tools/xengine70/prompts'
-# docs/xengine-70b.md: the request token IDs of the comparison, 547 and 2,113 of them.
+# docs/results/xengine-70b.md: the request token IDs of the comparison, 547 and 2,113 of them.
 SHA256 = {'short': '48667d28324cb4927d4d2a6b5411d4c3a717b8a028c48e19645e6ec6748b3d24',
           'long': '412858a5ba9116f557bdafd6289c47cff874f4d0f400edce5724e6fe2c9a092d'}
 LENGTH = {'short': 547, 'long': 2113}
@@ -91,7 +91,7 @@ class SummarizeTests(unittest.TestCase):
 
 class DriverTests(unittest.TestCase):
     """The native driver on a tiny two-layer model: four requests per workload, the warm-up first, identical greedy output
-    in every repeat. The request ids are the whitespace-delimited form of the JSON files (docs/xengine-70b.md)."""
+    in every repeat. The request ids are the whitespace-delimited form of the JSON files (docs/results/xengine-70b.md)."""
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()

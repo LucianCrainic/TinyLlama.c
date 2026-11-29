@@ -42,7 +42,7 @@ Implementation notes:
 | `engine_forward` | `include/runtime.h:65-70`; `src/run.c:146`, `src/runq.c:223` | One token, one position, full logits |
 | Metrics | `include/runtime.h:116-125` (`prefill_s`, `ttft_s`, `forward_passes`) | Timing semantics documented in `docs/phase1.md` |
 | Probe | `tests/probe.c` | Logits output for C-vs-C comparison |
-| Classifier cost | `docs/hbm-roofline.md` §4 | 21% of 1B and 7% of 8B per-token weights. Skipping it is the first, trivial gain. |
+| Classifier cost | `docs/research/hbm-roofline.md` §4 | 21% of 1B and 7% of 8B per-token weights. Skipping it is the first, trivial gain. |
 
 ## 4. Changes
 

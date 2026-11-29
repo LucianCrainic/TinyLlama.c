@@ -1,6 +1,6 @@
 # Staggered Q8 decode GEMV: validation record
 
-Companion of [gemv-stagger.md](gemv-stagger.md). Jobs, commits, files and gates. No host names or cluster paths are given; a "results directory" is the per-job directory the
+Companion of [gemv-stagger.md](results/gemv-stagger.md). Jobs, commits, files and gates. No host names or cluster paths are given; a "results directory" is the per-job directory the
 job script creates on the cluster's results file system. All jobs ran `scripts/gemv-stagger.sbatch` exclusively on one Flat node of the HBM partition (the same node,
 "node A", for every job; the other node was used by other work), from a staged copy of the tracked files of the commit named (a `COMMIT` file in the staged tree holds the
 full hash; the job writes the sha256 of every source file into its results directory).
@@ -103,7 +103,7 @@ Repetitions on 4 KiB pages (`LLAMA_THP=never`, off / on):
 | 8B 2S gs32 | 71.18 71.25 70.89 71.08 71.35 | 71.09 71.06 71.53 70.99 71.46 |
 | 70B 2S gs32 | 10.01 9.99 9.97 9.98 9.98 | 9.94 9.97 9.96 9.98 9.98 |
 
-Medians, ranges and deltas in [gemv-stagger.md](gemv-stagger.md) section 4b are `tools/gemv_stagger_summary.py` over each cell's directory (the table of each run is its output; the deltas
+Medians, ranges and deltas in [gemv-stagger.md](results/gemv-stagger.md) section 4b are `tools/gemv_stagger_summary.py` over each cell's directory (the table of each run is its output; the deltas
 are median ratios). Decode profile of the 2 MiB cells (ms per token, one profiled run per cell, knob off / on): 8B 1S gs64 W1/W3 8.994 / 8.033, W2 4.301 / 3.917; 8B 1S gs32 W1/W3 9.782 / 8.946, W2 4.551 / 4.190;
 70B gs64 W1/W3 41.982 / 40.340, W2 25.911 / 20.698; 70B gs32 W1/W3 53.256 / 43.454, W2 26.444 / 22.196, forward 111.792 / 99.905. The 4 KiB profiles give the same phase times for knob off and on in every cell.
 

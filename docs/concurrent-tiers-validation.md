@@ -1,6 +1,6 @@
 # Concurrent HBM and DDR streaming of the decode weights: validation record
 
-Companion of [concurrent-tiers.md](concurrent-tiers.md). Jobs, commits, medians and gates. No host names or cluster paths are given:
+Companion of [concurrent-tiers.md](results/concurrent-tiers.md). Jobs, commits, medians and gates. No host names or cluster paths are given:
 a "results directory" is the per-job directory the job script creates (named `p3-20261125-<name>`), "the tree" a staged copy of the
 tracked files of the commit named (a `COMMIT` file holds the full hash). Every job ran `scripts/concurrent-tiers.sbatch`
 exclusively on one Flat node of the HBM partition (the same node for every job). Labels: **measured** (a job), **derived**
@@ -116,7 +116,7 @@ The rows cells move almost the same bytes as the serial one (the DDR share is th
 stream during every GEMV instead of one after the other.
 
 **Against the bandwidth model (modelled vs measured).** The modelled throughput of the P1 study for this shard
-(docs/concurrent-tier-bandwidth.md: serial reads each tier's bytes at that tier's rate, concurrent both at once)
+(docs/results/concurrent-tier-bandwidth.md: serial reads each tier's bytes at that tier's rate, concurrent both at once)
 is 4.67 serial and 5.52 concurrent; measured 4.834 (+3.5% against the model) and 5.370 (-2.7% against the model). The concurrent
 split reaches 97% of the model's concurrent rate and recovers +11.1% of the +18% the model gives.
 

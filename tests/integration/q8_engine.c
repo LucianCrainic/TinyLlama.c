@@ -144,7 +144,7 @@ int main(int argc, char **argv) {
     /* The AMX rescale (fma(dot * xs, ws, acc)) rounds differently from the portable one (acc += dot * ws * xs) by about
      * 1e-7; an activation within that of an int8 rounding boundary then quantizes one step apart in the next layer and
      * moves its position (and, through its K/V, later ones) by up to about 1e-2 on this fixture (positions 17-23; with
-     * the portable kernel switched to the AMX expression the two forwards are bitwise equal, docs/gs32-amx.md). So:
+     * the portable kernel switched to the AMX expression the two forwards are bitwise equal, docs/results/gs32-amx.md). So:
      * every position keeps its argmax and no logit moves by more than 5e-2. */
     double half_rel, half_abs = max_diff(&half_amx, &half_portable, &half_rel);
     int beyond = 0, argmax_ok = 1;

@@ -163,7 +163,7 @@ static void parse(int argc, char **argv) {
     if (options.generation_length < 0 && !steps_set)
       options.generation_length = 128;
   }
-  /* A node can stall every worker for several seconds once per process, early in its compute (docs/hbm-ddr-research.md,
+  /* A node can stall every worker for several seconds once per process, early in its compute (docs/results/hbm-ddr-70b.md,
    * "Startup pause"). This runs untimed forwards of the first prompt tokens until that much compute time has passed, so a
    * benchmark's timed prefill and decode are not the ones that meet the stall. 0 (default) is off. */
   const char *prewarm = getenv("LLAMA_BENCH_PREWARM_SECONDS");
@@ -192,7 +192,7 @@ static void parse(int argc, char **argv) {
     options.synthetic_kv_prime = (int)integer(prime, "LLAMA_SYNTHETIC_KV_PRIME", options.warm_context);
   }
   /* A node can stall every worker for about 12 to 14 s, starting roughly 8.6 s after the process's first forward pass
-   * (docs/hbm-ddr-research.md, "Startup pause"). A real warm-up of minutes absorbs it before the timed window; a
+   * (docs/results/hbm-ddr-70b.md, "Startup pause"). A real warm-up of minutes absorbs it before the timed window; a
    * synthetic fill takes seconds, so the stall would fall inside the measured decode. The primer therefore keeps
    * forwarding real positions until this much compute time has passed. 0 turns the minimum off. */
   options.synthetic_kv_min_s = 30.0;

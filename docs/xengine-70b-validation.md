@@ -1,6 +1,6 @@
 # 70B cross-engine comparison: validation record
 
-**Status: carried over; the llama3.x.c Q8 DDR rows were re-run on `70eb8b8` (jobs 5929406, 5929407) and HBM rows (job 5935580, a different configuration; see "Re-run on the current tree"), everything else is not re-run.** Provenance of [xengine-70b.md](xengine-70b.md) and of the harness ported with it (`tools/xengine70/`, `scripts/xengine70.sbatch`, the `xengine70-fp32` and `xengine70-q8` targets of the Makefile). The measurements were made on an older tree; the port ran no cluster job (0 node-hours).
+**Status: carried over; the llama3.x.c Q8 DDR rows were re-run on `70eb8b8` (jobs 5929406, 5929407) and HBM rows (job 5935580, a different configuration; see "Re-run on the current tree"), everything else is not re-run.** Provenance of [xengine-70b.md](results/xengine-70b.md) and of the harness ported with it (`tools/xengine70/`, `scripts/xengine70.sbatch`, the `xengine70-fp32` and `xengine70-q8` targets of the Makefile). The measurements were made on an older tree; the port ran no cluster job (0 node-hours).
 
 ## Provenance
 
@@ -41,7 +41,7 @@
 
 ## Staleness
 
-The llama3.x.c Q8_0 rows were replaced by the re-run above (the HBM rows with a different configuration). The superseded values (TTFT 84 s and 326-327 s, decode 4.5-5.3 tok/s) ran the portable group-32 kernels, before the gs32 AMX-INT8 prefill and VNNI decode work ([gs32-amx.md](gs32-amx.md): 8B decode 24.6 to 48.0 tok/s on one socket, prefill many times faster). The FP32 rows used the then-current kernels and are also older than the prefill and Wo/W2 work. The llama.cpp and vLLM rows do not depend on this tree.
+The llama3.x.c Q8_0 rows were replaced by the re-run above (the HBM rows with a different configuration). The superseded values (TTFT 84 s and 326-327 s, decode 4.5-5.3 tok/s) ran the portable group-32 kernels, before the gs32 AMX-INT8 prefill and VNNI decode work ([gs32-amx.md](results/gs32-amx.md): 8B decode 24.6 to 48.0 tok/s on one socket, prefill many times faster). The FP32 rows used the then-current kernels and are also older than the prefill and Wo/W2 work. The llama.cpp and vLLM rows do not depend on this tree.
 
 ## Checks made for the port (this tree, no cluster)
 

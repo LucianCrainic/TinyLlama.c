@@ -1516,7 +1516,7 @@ void k_gemm_q8_interleaved(const int8_t *xq, const float *xs, int m, int k, int 
 
 /* LLAMA_Q8_GEMM=skewed (the default: the tiled kernel with each half-step's tile store issued after the next
  * half-step's tile products) or chunk (the kernel on row-major activations). Both give bitwise the same results; chunk
- * is the way back (decision tables in docs/prefill-gap.md and docs/gs64-gemm.md). */
+ * is the way back (decision tables in docs/results/prefill-gap.md and docs/results/gs64-gemm.md). */
 void gemm_q8_init_env(void) {
   const char *order = getenv("LLAMA_Q8_KB_ORDER"); /* rows is the only order left; the name is still accepted */
   if (order && *order && strcmp(order, "rows")) {

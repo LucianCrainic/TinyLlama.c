@@ -13,10 +13,10 @@ result:
 
 Prefill and decode are always measured and reported separately.
 
-Status: **run on 17 November 2026 (jobs 5845031 and 5845032, commit 51fe649); every decision of section 7 recorded** in [`docs/numa-tp-prefill-results.md`](../../numa-tp-prefill-results.md). Branch: `feature/integ-d2-final-campaign` (scripts and results
+Status: **run on 17 November 2026 (jobs 5845031 and 5845032, commit 51fe649); every decision of section 7 recorded** in [`docs/results/numa-tp-prefill.md`](../../results/numa-tp-prefill.md). Branch: `feature/integ-d2-final-campaign` (scripts and results
 docs only).
 
-Results document skeleton (empty until the run): [`docs/numa-tp-prefill-results.md`](../../numa-tp-prefill-results.md) and its [validation record](../../numa-tp-prefill-results-validation.md).
+Results document skeleton (empty until the run): [`docs/results/numa-tp-prefill.md`](../../results/numa-tp-prefill.md) and its [validation record](../../numa-tp-prefill-results-validation.md).
 
 ## 2. Depends on / unblocks
 
@@ -35,7 +35,7 @@ Results document skeleton (empty until the run): [`docs/numa-tp-prefill-results.
 
 - A `PHASE=D2` matrix in `scripts/cresco8-prefill.sbatch`, which covers decode-only
   points too.
-- Results docs: `docs/numa-tp-prefill-results.md` and
+- Results docs: `docs/results/numa-tp-prefill.md` and
   `docs/numa-tp-prefill-results-validation.md`.
 - Updates to `docs/kernels.md` "Not in this change" and to the
   [plans README](../README.md) milestones.
@@ -69,7 +69,7 @@ the user's go-ahead to submit.
 4. **Placement evidence.** Region tables and verification coverage. THP backing.
 5. **Numerical evidence.** Every gate's observed error. The BF16 provisional gate is
    confirmed or revised.
-6. **Modeled vs measured.** The roofline (`docs/hbm-roofline.md` §3–4) and study §8.3
+6. **Modeled vs measured.** The roofline (`docs/research/hbm-roofline.md` §3–4) and study §8.3
    models against the measured results, with the gap explained.
 
 ### 4.3 Script (`phase_D2`, 2026-11-08)

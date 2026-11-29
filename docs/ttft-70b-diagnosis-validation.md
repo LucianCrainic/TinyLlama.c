@@ -1,6 +1,6 @@
 # 70B TTFT diagnosis: validation record
 
-Companion of [ttft-70b-diagnosis.md](ttft-70b-diagnosis.md). No host names or cluster paths: a "results directory" is the per-job directory the job script creates on the cluster's results file system.
+Companion of [ttft-70b-diagnosis.md](results/ttft-70b-diagnosis.md). No host names or cluster paths: a "results directory" is the per-job directory the job script creates on the cluster's results file system.
 Every figure of the main page is traced here to a job and a raw file, or marked derived with its formula.
 
 ## 1. Jobs and commits
@@ -17,7 +17,7 @@ the one added source file, `native_profile.c`, and the binaries have their sha25
 ## 2. Setup
 
 * Environment of each run (job script `engine_env`): `LLAMA_SOCKETS=2 LLAMA_THREADS=55 LLAMA_PREFILL_BATCH=B LLAMA_PLACEMENT=hybrid LLAMA_PLACEMENT_STRICT=1 LLAMA_VERIFY_SAMPLES=16384 LLAMA_HYBRID_WEIGHTS_HBM_LAYERS=N LLAMA_HYBRID_KV_HBM_LAYERS=N LLAMA_HYBRID_CLASSIFIER=hbm LLAMA_HYBRID_PACKED=hbm|ddr`
-  (N = 80 for the 70B, 32 for the 8B; no packed knob for the AVX-512 run, where the engine rejects it), the process pinned to cpus 0-54 and 56-110; the caller's other `LLAMA_*` cleared. Context 8192. Prompt fixtures `tools/xengine70/prompts/{short,long}.ids.json` (547 and 2113 ids; sha256 in [xengine-70b.md](xengine-70b.md)).
+  (N = 80 for the 70B, 32 for the 8B; no packed knob for the AVX-512 run, where the engine rejects it), the process pinned to cpus 0-54 and 56-110; the caller's other `LLAMA_*` cleared. Context 8192. Prompt fixtures `tools/xengine70/prompts/{short,long}.ids.json` (547 and 2113 ids; sha256 in [xengine-70b.md](results/xengine-70b.md)).
 * Checkpoints: the 70B and 8B gs64 `int8-v3.bin` of the campaign. Plain driver: `xengine70-q8` (`tools/xengine70/native_c.c`). Profiled driver: `native_profile.c`, one warm-up and three measured requests per prompt, 8 greedy tokens.
 * perf: `perf stat -a --per-socket -I 50 -x,`; events of the plain driver: DDR and HBM CAS read and write counts, UPI data flits (`perf_ok_mem=1`); of the profiled driver: `cycles,ref-cycles,instructions,EXE.AMX_BUSY` (`perf_ok_cmp=1`). CAS bytes: 64 (DDR) and 32 (HBM). `perf-t0` holds the epoch of the counters' start.
 * Window of a request: `[start_epoch_ns, start_epoch_ns + ttft_s]`; interval counts are prorated by overlap; window coverage 1.000 in every profiled window of the summary.
@@ -52,7 +52,7 @@ Median and range of the main page are over requests 1-3. The 13.005 s request is
 
 ## 5. Derived values and formulas
 
-* Ideal times: GEMM operations `2 x MACs per token and layer x layers x rows` = 289.3 TOP (2113 rows) and 74.9 TOP (547), attention `4 x (P^2/2) x heads x head_dim x layers` = 5.85 and 0.39 TOP ([plans/hybrid-limits.md](plans/hybrid-limits.md) section 5.1); divided by 450 TOP/s: 0.643 s and 0.013 s (2113), 0.166 s and 0.001 s (547).
+* Ideal times: GEMM operations `2 x MACs per token and layer x layers x rows` = 289.3 TOP (2113 rows) and 74.9 TOP (547), attention `4 x (P^2/2) x heads x head_dim x layers` = 5.85 and 0.39 TOP ([plans/hybrid-limits.md](research/hybrid-limits.md) section 5.1); divided by 450 TOP/s: 0.643 s and 0.013 s (2113), 0.166 s and 0.001 s (547).
   Per-matrix MACs per token and layer for the 70B: qkv 83.9 M, Wo 67.1 M, W1+W3 469.8 M, W2 234.9 M (sum 855.6 M, x 80 = 68.45 G).
 * GEMM rate per matrix = matrix operations of the prompt / profiled phase seconds; GEMM share = (qkv + Wo + W1/W3 + W2 + classifier) / TTFT of the profiled run; share of peak = rate / 450.
 * Measured / peak ceiling = plain-driver median TTFT / (0.656 or 0.167).

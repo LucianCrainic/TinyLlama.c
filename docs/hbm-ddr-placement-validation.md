@@ -1,6 +1,6 @@
 # Validation of the planned-placement merge (24 November 2026)
 
-Companion of `docs/hbm-ddr-placement.md`. Merge of `feature/hbm-ddr-placement` 94e33c7 into `develop` 63446d8 on
+Companion of `docs/results/hbm-ddr-placement.md`. Merge of `feature/hbm-ddr-placement` 94e33c7 into `develop` 63446d8 on
 `merge/hbm-ddr-placement`; final tree ce68416 (section 1 lists the three trees tested and why the ThreadSanitizer results of
 the middle one carry over). Numbers are measured unless labelled. Hardware: CRESCO8 Flat node (dual Xeon Max 9480, gcc 11.4, `-O3`), 8B checkpoints (int8 gs 64 `int8-v3`,
 FP32 `fp32-v3`, gs 32 `q8-gguf-8b-v3`, per-channel `int8-pc-v4`).
@@ -83,7 +83,7 @@ Benchmark (P2048 + 128 generated, int8, `runq`, 5 interleaved repeats, order alt
 | 1S (bound to socket 0, default placement) | 1.505 s [1.369, 1.522] | 1.386 s [1.358, 1.508] | 13.98 tok/s [13.97, 13.99] | 13.99 tok/s [13.96, 14.00] |
 | 2S | 0.753 s [0.742, 0.814] | 0.743 s [0.737, 0.754] | 89.56 tok/s [89.19, 90.23] | 90.13 tok/s [89.56, 90.37] |
 
-The TTFT spreads are the known bimodality of the prefill (`docs/bimodality.md`: 1S 1.36-1.38 against 1.50-1.52 s in both
+The TTFT spreads are the known bimodality of the prefill (`docs/results/bimodality.md`: 1S 1.36-1.38 against 1.50-1.52 s in both
 trees); the merged tree falls in both modes. Decode differs by less than the spread. No default changed.
 Raw: `bench/p2048-int8-s{1,2}-{dev,new}-{1..5}.json`, `bench/summary.txt`.
 

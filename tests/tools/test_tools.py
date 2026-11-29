@@ -261,24 +261,26 @@ class CampaignSummaryTests(unittest.TestCase):
         import campaign_tables as ct
         with tempfile.TemporaryDirectory() as temp:
             header = sc.summarize(Path(temp)).splitlines()[0]
-        names = ('numa-placement', 'tensor-parallel', 'batched-prefill', 'numa-tp-prefill-results')
+        names = ('numa-placement', 'tensor-parallel', 'batched-prefill', 'numa-tp-prefill')
+        validation_names = {'numa-tp-prefill': 'numa-tp-prefill-results'}   # the validation record keeps the old document name
         for name in names:
-            text = (ROOT/'docs'/f'{name}.md').read_text()
-            validation = (ROOT/'docs'/f'{name}-validation.md').read_text()
+            validation_name = validation_names.get(name, name)
+            text = (ROOT/'docs'/'results'/f'{name}.md').read_text()
+            validation = (ROOT/'docs'/f'{validation_name}-validation.md').read_text()
             # A skeleton says so; once the campaign has run the status line says when (and the tables hold numbers).
             for document in (text, validation):
                 self.assertTrue('**Status: not run.**' in document or '**Status: run' in document, name)
             self.assertIn(header, text, name)
-            self.assertIn(f'({name}-validation.md)', text)
+            self.assertIn(f'(../{validation_name}-validation.md)', text)
             for section in ('## Provenance', '## Gates', '## Deviations from the plan', '## Raw data'):
                 self.assertIn(section, validation, (name, section))
-        tp = (ROOT/'docs'/'tensor-parallel.md').read_text()
+        tp = (ROOT/'docs'/'results'/'tensor-parallel.md').read_text()
         self.assertIn('| ' + ' | '.join(ct.COLUMNS) + ' |', tp)
         self.assertIn('Gain 2x56 / 1x56 | Beyond variability | packed4 / rows', tp)
         self.assertIn('Revisit triggers', tp)
-        for name in ('batched-prefill', 'numa-tp-prefill-results'):
+        for name in ('batched-prefill', 'numa-tp-prefill'):
             self.assertIn('| Model | Precision | Prompt | Rung | M | Sockets | Prefill tok/s | TTFT s | Speedup vs 1-socket per-token '
-                          '| 2s wins |', (ROOT/'docs'/f'{name}.md').read_text())
+                          '| 2s wins |', (ROOT/'docs'/'results'/f'{name}.md').read_text())
 
     def test_campaign_runs_use_the_whole_context(self):
         """The engine's default of 4096 forward passes capped A6's 8192-token point; run_engine must pass -n 0."""
