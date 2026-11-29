@@ -292,7 +292,7 @@ bench_prewarm=${BENCH_PREWARM:-30}
   printf 'caller LLAMA_* (cleared before every cell): %s\n' "$(env | grep '^LLAMA_' | sort | tr '\n' ' ')"
   printf 'events=%s\n' "$events"
 } > "$OUT/environment.txt" 2>&1
-(cd "$ROOT" && find src tests bench tools scripts cmake CMakeLists.txt CMakePresets.json -type f ! -path '*/__pycache__/*' -print0 | sort -z |
+(cd "$ROOT" && find src tests tools scripts cmake CMakeLists.txt CMakePresets.json -type f ! -path '*/__pycache__/*' -print0 | sort -z |
   xargs -0 sha256sum) > "$OUT/source.sha256"
 
 # Every LLAMA_* variable of the caller is cleared, so a cell sees exactly the environment written down.

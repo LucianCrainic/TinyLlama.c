@@ -152,7 +152,7 @@ exec > >(tee "$OUT/job.stdout") 2> >(tee "$OUT/job.stderr" >&2)
   grep -E '^(Cpus|Mems)_allowed_list' /proc/self/status
   perf --version || true
 } > "$OUT/environment.txt"
-(cd "$ROOT" && find src tests bench tools scripts cmake CMakeLists.txt CMakePresets.json -type f ! -path '*/__pycache__/*' -print0 | sort -z |
+(cd "$ROOT" && find src tests tools scripts cmake CMakeLists.txt CMakePresets.json -type f ! -path '*/__pycache__/*' -print0 | sort -z |
   xargs -0 sha256sum) > "$OUT/source.sha256"
 
 # Every LLAMA_* variable of the caller is cleared, so a cell sees exactly the environment written down.

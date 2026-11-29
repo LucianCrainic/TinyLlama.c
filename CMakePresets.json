@@ -9,8 +9,7 @@
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "TINYLLAMA_BUILD_TESTS": "ON",
-        "TINYLLAMA_BUILD_BENCH": "ON"
+        "TINYLLAMA_BUILD_TESTS": "ON"
       }
     },
     {"name": "release", "inherits": "base", "displayName": "MODE=release (-O3, asserts on)",

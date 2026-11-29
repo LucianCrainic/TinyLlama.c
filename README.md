@@ -26,8 +26,7 @@ cmake --preset release && cmake --build --preset release -j8
 The build produces `build/release/run` for FP32 and `build/release/runq` for INT8.
 
 Run the tests with `ctest --preset quick` (about a minute), `ctest --preset full` (every suite) or `ctest --preset hw`
-(adds the real 8B Q8 shape, for hosts with AVX-512 and AMX). The benchmark programs of `bench/` are built with the rest
-(`-DTINYLLAMA_BUILD_BENCH=OFF` skips them).
+(adds the real 8B Q8 shape, for hosts with AVX-512 and AMX).
 
 ```sh
 ctest --preset quick      # or full, hw, reference
