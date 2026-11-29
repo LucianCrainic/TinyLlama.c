@@ -73,7 +73,7 @@ void build_tokenizer(Tokenizer *t, const char *tokenizer_path, int vocab_size) {
     if (!t->regex)
       fail("cannot compile tokenizer regex at %zu (error %d)", (size_t)offset, error);
 #else
-    fail("versioned tokenizers require a PCRE2=1 build");
+    fail("versioned tokenizers require a -DTINYLLAMA_PCRE2=ON build");
 #endif
   }
   for (int i = 0; i < vocab_size; i++) {
@@ -340,7 +340,7 @@ void encode(Tokenizer *t, const char *text, int8_t bos, int8_t eos, int *tokens,
     encode_ranked(t, text, bos, eos, tokens, n_tokens);
     return;
 #else
-    fail("versioned tokenizer requires PCRE2=1");
+    fail("versioned tokenizer requires -DTINYLLAMA_PCRE2=ON");
 #endif
   }
   if (t->sorted_vocab == NULL) {
