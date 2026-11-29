@@ -824,19 +824,11 @@ static void amx_q8_block_tiled(float *out, const int8_t *ap, const float *xs, si
 }
 #endif
 
-int k_gemm_kc(void) {
-#if GEMM_AVX512 && !defined(GEMM_EMULATE_AVX512)
-  if (kernels_avx512_active()) {
-    return DEFAULT_KC; /* the LLAMA_GEMM_KC sweep knob was removed (F5) */
-  }
-#endif
-  return 0; /* one block: ascending k, as the scalar GEMV sums */
-}
-
 void k_gemm_f32(const float *a, int lda, int m, int k, const GemmSegment *segments, int count) {
 #if GEMM_AVX512 && !defined(GEMM_EMULATE_AVX512)
   if (kernels_avx512_active()) {
-    gemm_run(a, lda, m, k, segments, count, k_gemm_kc(), micro_avx512);
+    /* fixed K block (the LLAMA_GEMM_KC sweep knob was removed in F5) */
+    gemm_run(a, lda, m, k, segments, count, DEFAULT_KC, micro_avx512);
     return;
   }
 #endif
