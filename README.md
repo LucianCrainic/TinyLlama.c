@@ -12,6 +12,27 @@
 
 TinyLlama.c is a CPU inference engine for Llama 3 text models, written in C11 and tuned for Intel Xeon Max.
 
+> [!CAUTION]
+> TinyLlama.c is an academic research project, still in development, and not a production inference engine. It was
+> written for one machine and tested on it only: the [Intel Xeon CPU Max 9480](https://www.intel.com/content/www/us/en/products/sku/232592/intel-xeon-cpu-max-9480-processor-112-5m-cache-1-90-ghz/specifications.html),
+> run in Flat memory mode. Other CPUs and memory modes may run far slower than the numbers in the documentation,
+> and nothing here is validated or supported outside that configuration (the scalar fallback kernels build elsewhere,
+> for development only).
+>
+> Every measurement was taken on the HBM nodes of the [CRESCO8](https://www.eneagrid.enea.it/Resources_en/CRESCO_documents/CRESCO/Sezione8.html)
+> cluster (ENEA, Portici), each configured as follows:
+>
+> | Item | Configuration |
+> | --- | --- |
+> | CPU | 2 sockets of Xeon Max 9480, 56 cores each (112 cores, 1 thread per core) |
+> | HBM | 64 GB of HBM2e per socket (128 GB per node) |
+> | DDR | about 1 TiB of DDR5 per node |
+> | Memory mode | Flat, so HBM is exposed as its own CPU-less NUMA nodes |
+> | NUMA nodes | 4: nodes 0 and 1 are DDR (socket 0 and 1, with the cores), nodes 2 and 3 are HBM (socket 0 and 1) |
+>
+> The engine reads this topology at run time and pins its threads and weights to it, so a different layout needs code
+> changes and new validation before any result can be trusted.
+
 The documentation (architecture, configuration, measurements and history) starts at [docs/README.md](docs/README.md).
 
 ## Build
