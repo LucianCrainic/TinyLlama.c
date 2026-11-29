@@ -1829,8 +1829,6 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
   int hybrid = !strcmp(plan->mode, "hybrid"), ddr = !strcmp(plan->mode, "ddr");
   plan->sockets = pool->teams;
   plan->simulated = topology->classification == CLASS_VIRTUAL;
-  if (setting("LLAMA_TOPOLOGY_ALLOW_FAR_HBM") && !strcmp(setting("LLAMA_TOPOLOGY_ALLOW_FAR_HBM"), "1"))
-    fail("planned placement requires socket-local NUMA nodes");
   if (!plan->simulated) {
     char err[512];
     if ((!ddr && numa_check_placement(topology, pool->teams, "hbm", err, sizeof(err))) ||
