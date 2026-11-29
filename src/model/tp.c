@@ -707,20 +707,23 @@ static void gemm_f32_or_bf16(const Tp *tp, TpSocket *sk, const float *a, int lda
   k_gemm_bf16(a, lda, tp->bcount, k, b, count, &sk->panel);
 }
 
-/* LLAMA_TP_BATCH_REDUCE: 0 barrier, 1 wo (Wo interleaved, W2 barrier), 2 interleaved (both). */
+/* LLAMA_TP_BATCH_REDUCE: 0 barrier, 1 interleaved (Wo and W2). */
 static int batch_reduce_mode(void) {
   static int mode = -1;
   if (mode < 0) {
     const char *value = getenv("LLAMA_TP_BATCH_REDUCE");
-    if (value && *value && strcmp(value, "interleaved") && strcmp(value, "wo") && strcmp(value, "barrier"))
-      fail("LLAMA_TP_BATCH_REDUCE must be interleaved, wo or barrier");
-    mode = !value || !*value || !strcmp(value, "interleaved") ? 2 : !strcmp(value, "wo") ? 1 : 0;
+    if (value && !strcmp(value, "wo"))
+      fail("LLAMA_TP_BATCH_REDUCE=wo is no longer supported: it was an intermediate step (Wo interleaved, W2 barrier); "
+           "interleaved does both, barrier is the way back");
+    if (value && *value && strcmp(value, "interleaved") && strcmp(value, "barrier"))
+      fail("LLAMA_TP_BATCH_REDUCE must be interleaved or barrier");
+    mode = !value || !*value || !strcmp(value, "interleaved") ? 1 : 0;
   }
   return mode;
 }
 
 const char *tp_batch_reduce_name(void) {
-  static const char *const names[] = {"barrier", "wo", "interleaved"};
+  static const char *const names[] = {"barrier", "interleaved"};
   return names[batch_reduce_mode()];
 }
 
@@ -868,7 +871,7 @@ static int project_batch_reduce(Tp *tp, TpSocket *sk, const float *a, int lda, c
                          .n = tp->c.dim,
                          .kind = kind};
     /* The interleaved reduction flags blocks of one GEMM; a row-split projection takes the barrier form (same result). */
-    if (!one && !w->ddr_rows && batch_reduce_mode() > (slot == TP_W2_MM)) {
+    if (!one && !w->ddr_rows && batch_reduce_mode()) {
       project_interleaved(tp, sk, aq, as, k, &seg, slot);
       return !workers_aborted();
     }
