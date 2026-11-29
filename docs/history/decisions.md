@@ -146,8 +146,9 @@ means the decision is stated in a plan file, now readable at `2c91b0c`. The orde
 
 - **Date.** 20 November 2026.
 - **Decision.** `LLAMA_KV_LAYOUT=head` the engine default; the one failing 512 cell waived.
-- **Evidence.** Bitwise equal to `rows` (48 of 48 logit comparisons); 1B 32768 one socket 1.34x FP32 and 1.65x W8A8;
-  1B W8A8 two-socket gain 1.87x; the 512 rule fails in 1 of 16 cells by 0.06%
+- **Evidence.** Bitwise equal to `rows` (48 of 48 logit comparisons); with `LLAMA_ATTN_DECODE=group`, `(head, group)` reaches 1.34x FP32 and
+  1.65x W8A8 of `(rows, split)` on 1B at 32768 one socket, and the 1B W8A8 two-socket gain at 32768 rises from 1.25x `(rows, split)` to 1.87x `(head, split)`;
+  with the default `split`, head alone gives 1.19x and 1.36x; the 512 rule fails in 1 of 16 cells by 0.06%
   ([decode-attention.md section 9](../results/decode-attention.md#9-the-head-major-kv-cache-in-the-engine-e54)).
 - **Who.** Owner (cell waived).
 - **Now.** Default; `LLAMA_KV_LAYOUT=rows` restores the old layout.

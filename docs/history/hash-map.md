@@ -24,7 +24,7 @@ On 2026-11-28 the history of this repository was rewritten, and every commit has
 | `15acaa1` | `f86afeb` | feat(attention): AMX-BF16 flash attention for batched prefill (LLAMA_ATTN=amx) |
 | `16b7332` | `857d96f` | chore: merge the -n 0 fix into develop |
 | `1bc9189` | `94e33c7` | Preserve legacy reports and honor pilot context capacity |
-| `1dc674c` | `e456335` | docs: brief for a specialist agent on the post-M5 follow-ups, attention kernel first |
+| `1dc674c` | `e456335` | docs: brief on the post-M5 follow-ups, attention kernel first (subject shortened) |
 | `1e8ba44` | `1042c61` | stream-bench research mode: data-content and shuffle options; analysis: time-based burst alignment, per-run CAS check, core clock from interior intervals |
 | `21de4c8` | `df19766` | docs: list the new synchronization knobs |
 | `23cac73` | `4d52514` | style: clang-format the prefill-gap changes |

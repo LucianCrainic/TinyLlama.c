@@ -641,7 +641,7 @@ Rows 4.01 to 4.14 list the same quantity with two or more values. Differences co
 
 | ID | Quantity | Value A (source, job, label) | Value B (source, job, label) | Note |
 | --- | --- | --- | --- | --- |
-| 4.01 | 8B, Flat HBM, 1S decode | 51.9 tok/s (xengine, 5892201, measured, tree a3402b6) | 51.18 tok/s (prefill-gap develop 684489b, 5892439, measured); status file repeats 51.2 | Same tier and workload label, different tree and job. Both are measured. |
+| 4.01 | 8B, Flat HBM, 1S decode | 51.9 tok/s (xengine, 5892201, measured, tree 4432ede) | 51.18 tok/s (prefill-gap develop 1c77c18, 5892439, measured); status file repeats 51.2 | Same tier and workload label, different tree and job. Both are measured. |
 | 4.02 | 8B, Flat HBM, 2S decode | 99.1 tok/s (xengine, 5892201, measured) | 97.71 tok/s (prefill-gap develop, 5892439, measured) | Different tree and job. |
 | 4.03 | 8B, Flat HBM, P TTFT 1S | 2.258 s (xengine, 5892201, measured) | 2.294 s (prefill-gap develop, 5892439, measured); 2.823 s (numa-tp AMX-INT8, 5845031 / 5845032, measured) | Three trees. The numa-tp value is the AMX-INT8 rung. |
 | 4.04 | 8B, Flat HBM, P TTFT 2S | 1.366 s (xengine, 5892201, measured) | 1.385 s (prefill-gap develop, 5892439); 1.623 s (numa-tp AMX-INT8, 5845031 / 5845032) | Three trees. |

@@ -45,8 +45,7 @@ Items cited at `2c91b0c` come from the status file of 22 November 2026 or the pl
   - exchange/compute overlap: peer wait > 10% of a token in any profiled two-socket run;
   - asymmetric FFN shards: per-socket imbalance > 5% of the token, beyond variability;
   - BF16 checkpoints: owner decision; load-time conversion cost or memory becomes the limit;
-  - K/V tiering from HBM to DDR: a target context whose K/V exceeds the per-socket HBM budget (now partly covered by the
-    planned placement, [hbm-ddr-placement.md](results/hbm-ddr-placement.md)).
+  - K/V tiering from HBM to DDR: a target context whose K/V exceeds the per-socket HBM budget.
 - **Hugging Face gate of the gs32 file**, on both paths; the weights are llama.cpp's, so it measures the GGUF quantization
   ([gs32-amx.md section 5](results/gs32-amx.md#5-follow-ups), item 2).
 
@@ -61,9 +60,7 @@ Items cited at `2c91b0c` come from the status file of 22 November 2026 or the pl
   ([hbm-ddr-design.md section 7](research/hbm-ddr-design.md#7-unresolved-research-questions)).
 - **What the limits page does not know**, and the three jobs it would run first: 70B 2S TTFT at both batches, 70B 1S
   hybrid decode at 4096 positions, the 70B 2S decode ladder on the current tree
-  ([hybrid-limits.md section 7](research/hybrid-limits.md#7-uncertainties-and-what-to-measure-first)). The 70B TTFT
-  question was then taken up by [ttft-70b-diagnosis.md](results/ttft-70b-diagnosis.md), and 70B on one socket was measured
-  in [hybrid-memory.md section 5](results/hybrid-memory.md#5-c6-and-c6b-70b-on-one-socket-the-weights-do-not-fit).
+  ([hybrid-limits.md section 7](research/hybrid-limits.md#7-uncertainties-and-what-to-measure-first)).
 - **The startup pause.** The source of the node-level runnable wait and the TTFT effect of the tier remain open
   ([hbm-ddr-70b.md, Decisions](results/hbm-ddr-70b.md#decisions) and
   [Startup pause](results/hbm-ddr-70b.md#startup-pause-and-proxy-rejection)).

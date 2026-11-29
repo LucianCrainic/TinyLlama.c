@@ -1,7 +1,7 @@
 # Configuration reference
 
-Command-line options select the request; environment variables select how the engine executes it. Every variable is
-validated at load (a bad value fails with a message), and every execution choice is recorded in the `--json` report. With
+Command-line options select the request; environment variables select how the engine executes it. Most variables are
+validated at load (a bad value fails with a message; `LLAMA_THP`, `LLAMA_VERIFY_SAMPLES` and `LLAMA_KV_VERIFY` accept any value), and every execution choice is recorded in the `--json` report. With
 no variable set, the engine runs the default path of [architecture.md](architecture.md) §2; the defaults that depend on
 the machine (sockets, placement, prefill batch, AMX) are resolved as in its §2.1.
 

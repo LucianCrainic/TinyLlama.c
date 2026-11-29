@@ -39,15 +39,15 @@ exists for tests and measurements only and is never a deployment setting.
 | AMX-BF16 prefill for FP32 (`LLAMA_PRECISION=bf16`, on AMX under `auto`) | Opt-in by user decision (BF16 never silent) | same, 3.6x the AVX-512 FP32 GEMM |
 | Engine-owned, verified placement (`LLAMA_PLACEMENT=hbm\|ddr`) | Opt-in on one socket; two sockets always own their shards, in HBM by default on an HBM node | [numa-placement.md](results/numa-placement.md) |
 | Two-socket tensor parallelism (`LLAMA_SOCKETS=2`) | Default on a node whose two sockets each have an HBM node | [tensor-parallel.md](results/tensor-parallel.md): 8B decode 1.87-1.99x one socket |
-| Fused tiled prefill attention (`LLAMA_ATTN=tiled`) | Default for batched prefill | [prefill-attention.md](results/prefill-attention.md): 1.55x TTFT at 8B/8192 |
+| Fused tiled prefill attention (`LLAMA_ATTN=tiled`) | Default for FP32 and BF16 batched prefill | [prefill-attention.md](results/prefill-attention.md): 1.55x TTFT at 8B/8192 |
 | Split-K prefill attention (`LLAMA_ATTN=split`) | Opt-in (reproduces runs before E4) | same |
 | Split-K decode attention (`LLAMA_ATTN_DECODE=split`) | Default | [decode-attention.md](results/decode-attention.md) |
 | GQA-group decode attention (`LLAMA_ATTN_DECODE=group`) | Opt-in, value gates missed; candidate for long contexts | same, §7 |
 | W8A32 Q8 decode (`LLAMA_Q8_ACTIVATIONS=fp32`) | Opt-in | [section 10](#10-kernels); [simd-kernels.md](results/simd-kernels.md) |
 | Transparent huge pages for owned regions (`LLAMA_THP=on`) | Opt-in; measured neutral | [numa-placement.md](results/numa-placement.md) |
 | Profile (`LLAMA_PROFILE=1`), JSON report (`--json`), `LLAMA_TP_CHECK=1` | Diagnostic | section 9 |
-| Head-major K/V cache (`LLAMA_KV_LAYOUT=head`) | Default since E5.4 (owner decision 2026-11-20); `rows` is opt-in and bitwise equal | [decode-attention.md](results/decode-attention.md) §8, §9: 1B decode at 32768 one socket 1.34x FP32, 1.65x W8A8 |
-| AMX flash attention (E3) | Not implemented (postponed; the `LLAMA_ATTN=amx` placeholder was removed in F5) | [timeline, M6](history/timeline.md#18-19-nov-m6-tiled-prefill-attention) |
+| Head-major K/V cache (`LLAMA_KV_LAYOUT=head`) | Default since E5.4 (owner decision 2026-11-20); `rows` is opt-in and bitwise equal | [decode-attention.md](results/decode-attention.md) §8, §9: 1B decode at 32768 one socket, head alone with the default `split` 1.19x FP32, 1.36x W8A8; `(head, group)` against `(rows, split)` 1.34x, 1.65x |
+| AMX prefill attention (`LLAMA_ATTN=amx`) | Default for W8A8 batched prefill (decision record 24); not bitwise equal to `tiled`, passes the W8A8 and Hugging Face gates | [prefill-gap.md](results/prefill-gap.md), [decisions.md](history/decisions.md) |
 
 Removed after measurement (setting their knobs is an error, see [audit-2026-11.md](history/audit-2026-11.md)): the packed4 FP32 decode
 layout, the unfused and two-barrier decode reductions, the counter team join, the reduction trace, the OpenMP backend
@@ -214,7 +214,8 @@ below follows from those three numbers.
    the bytes a decode token reads. In the head-major cache each KV head's positions are one contiguous run of
    `position x head_dim` floats, so a split-K chunk streams a dense range instead of one `head_dim` slice (256 or 512 bytes) per position
    strided by the whole row of KV heads. Same bytes and same cache size, bitwise equal results; 1.49-2.86x in the
-   attention microbenchmark at 8192 and 32768 tokens, 1.34x (FP32) and 1.65x (W8A8) for 1B decode at 32768 on one socket
+   attention microbenchmark at 8192 and 32768 tokens. For 1B decode at 32768 on one socket, `(head, group)` reaches 1.34x
+   (FP32) and 1.65x (W8A8) of `(rows, split)`; head alone with the default `split` gives 1.19x and 1.36x
    ([decode-attention.md](results/decode-attention.md) §8, §9).
 
 The packed4 layout (four rows interleaved into one stream) reached 612 GB/s in a microbenchmark but only +3.2% end to end at

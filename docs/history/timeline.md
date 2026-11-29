@@ -108,7 +108,7 @@ phase are in [phase-checks.md](../results/phase-checks.md).
 - **Merges and job.** Code `ffe3ed1` (7 November 2026); results `3249284` (16 November 2026); job 5713857.
 - **Plan:** `2c91b0c:docs/plans/C-batched-prefill/`.
 
-### 8-17 Nov: M3, two-socket decode
+### 7-17 Nov: M3, two-socket decode
 
 - **Goal.** One model instance as two socket-owned shards: half the heads, FFN channels and vocabulary rows per socket,
   two reductions per layer (phases B1-B7).
@@ -183,7 +183,9 @@ per unit of work, each with a correctness gate, a value gate and a go/no-go deci
 - **Numbers.** `LLAMA_ATTN_DECODE=group` is faster than `split` in 16 of 16 cells at 8192 and 32768 tokens but misses
   both value gates: 1B decode at 32768 on one socket 1.075x (FP32) and 1.103x (W8A8) against 1.3x
   ([decode-attention.md](../results/decode-attention.md)). The head-major layout (`LLAMA_KV_LAYOUT=head`) is bitwise equal
-  to `rows` and gives 1.34x FP32 and 1.65x W8A8 at 1B 32768 one socket, and a 1.87x two-socket W8A8 gain
+  to `rows`. With `LLAMA_ATTN_DECODE=group`, `(head, group)` reaches 1.34x FP32 and 1.65x W8A8 of `(rows, split)` on 1B at
+  32768 one socket, and the 1B W8A8 two-socket gain at 32768 rises from 1.25x `(rows, split)` to 1.87x `(head, split)`; with the default `split`, head alone
+  gives 1.19x and 1.36x
   ([decode-attention.md section 9](../results/decode-attention.md#9-the-head-major-kv-cache-in-the-engine-e54)).
 - **Decision.** Decode default stays `split`. The owner waived the one failing 512 cell (0.06%) and made `head` the engine
   default on 2026-11-20.

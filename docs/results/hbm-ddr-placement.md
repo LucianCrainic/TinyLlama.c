@@ -104,7 +104,7 @@ No `src/`, `include/` or `Makefile` change, so the ThreadSanitizer results of tr
 | 5916430 | node B | `p2-merge-ab` again | 63446d8, B | 122 PASS, 0 FAIL (plan-only included) |
 | 5916531 | node B | `p2-merge-gate`: `make test` on socket 0, ThreadSanitizer of `test_tp.py`, `test-q8`, `test-q8-emul`, plan-only of the three placements | B | `make test` rc 2: the one failure is `test_planned_split_kv_prefault_and_exchange`, whose guard list was stale after 4370b32 (fixed in ce68416; every other suite OK). TSAN: `test_tp.py` 47 tests, 1 failure (the same stale list), 0 ThreadSanitizer warnings; `test-q8` rc 0 (14678 s); `test-q8-emul` rc 124, **timed out at the 16200 s cap, not a pass**; files with race reports: 0; plan-only hbm-only, ddr, hybrid rc 0 |
 | 5923182 | node B | `p2-merge-final`: `make test` on socket 0, then the interleaved 5-repeat A/B with 1S on HBM and 2S at the defaults | 63446d8, C | `make test` rc 0 (3344 s); A/B 0 fails (section 4b) |
-| q8-emul TSAN, alone | - | `test-q8-emul` under ThreadSanitizer with a 20 h limit on `cresco8_cpu` | C | **not run**: the submission was refused by the permission system (it exceeds the 6 h and node B limits of the task) and needs the owner's decision |
+| q8-emul TSAN, alone | - | `test-q8-emul` under ThreadSanitizer with a 20 h limit on `cresco8_cpu` | C | **not run**: the job was not submitted because it exceeds the 6 h and node B limits set for the phase; it needs the owner's decision |
 
 Local (macOS arm64, software AVX-512 and AMX models, virtual topologies): `make test` rc 0 on ce68416
 (`test_runtime` 40 OK, `test_numa` 28 OK (4 skipped), `test_tp` 47 OK, `test_tools` 49 OK (1 skipped), `test_xengine` 28 OK; C tests 0

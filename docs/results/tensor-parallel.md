@@ -5,7 +5,7 @@
 **Status: run (2026-11-17, jobs 5839003 and 5839004, commit b09ecc9, node A).** The decode campaign of phase B7 ran to
 completion for the 1B and 8B models (FP32, W8A8 and W8A32) with 3 repeats: 8 of 8 correctness gates passed, and every profiled
 run is free of the revisit triggers. Provenance and gates: [the validation record](tensor-parallel.md#validation-record). Plan:
-[B7](../history/timeline.md#8-17-nov-m3-two-socket-decode). Branch: `feature/tp-b7-campaign` (scripts and results documents only).
+[B7](../history/timeline.md#7-17-nov-m3-two-socket-decode). Branch: `feature/tp-b7-campaign` (scripts and results documents only).
 The generated tables of the whole campaign (every run, profile and probe) are in [Generated summary tables](tensor-parallel.md#generated-summary-tables).
 
 Question: does splitting one model instance across both sockets (head and FFN-channel shards, socket-local KV, two cross-socket
