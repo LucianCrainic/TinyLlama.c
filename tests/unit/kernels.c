@@ -416,6 +416,31 @@ static int bitwise_expected(void) {
   return !strcmp(kernels_name(), "scalar");
 }
 
+static Team *test_team; /* the team main binds the kernels to, or NULL */
+
+typedef struct {
+  float *out;
+  const float *x, *w;
+  size_t ld;
+  int n, d, kind;
+  atomic_int claim; /* zero before the team starts: the rows a hybrid split claims */
+} F32LdJob;
+static void f32_ld_member(const void *p, int worker, int workers) {
+  const F32LdJob *j = p;
+  k_matmul_ld_worker(j->out, j->x, j->w, j->ld, j->n, j->d, j->kind, worker, workers, (atomic_int *)&j->claim, NULL,
+                     NULL);
+}
+/* An FP32 shard GEMV as one whole job of the bound team, through the per-member entry point the engine calls inside its
+ * team jobs (one member on this thread when no team is bound). */
+static void f32_ld(float *out, const float *x, const float *w, size_t ld, int n, int d, int kind) {
+  F32LdJob job = {.out = out, .x = x, .w = w, .ld = ld, .n = n, .d = d, .kind = kind};
+  atomic_init(&job.claim, 0);
+  if (test_team)
+    team_run(test_team, f32_ld_member, &job);
+  else
+    f32_ld_member(&job, 0, 1);
+}
+
 static void test_partial_f32(void) {
   const int shapes[][2] = {{64, 5}, {96, 9}, {200, 4}, {1024, 7}};
   for (size_t s = 0; s < sizeof(shapes) / sizeof(shapes[0]); s++) {
@@ -442,16 +467,16 @@ static void test_partial_f32(void) {
       }
       for (int i = 0; i < d; i++)
         p0[i] = p1[i] = 1e30f; /* PARTIAL overwrites, like STORE */
-      k_matmul_ld(p0, x, w0, ld, half, d, K_PARTIAL);
-      k_matmul_ld(p1, x + half, w1, ld, n - half, d, K_PARTIAL);
+      f32_ld(p0, x, w0, ld, half, d, K_PARTIAL);
+      f32_ld(p1, x + half, w1, ld, n - half, d, K_PARTIAL);
       for (int i = 0; i < d; i++)
         check("partial.sum", (double)p0[i] + (double)p1[i], ref[i], 2e-5 * mag[i] + 1e-6);
       /* Row slices of the full tensor: the shard's rows are the full product's rows. */
       k_matmul(full, x, w, n, d);
       int split = d / 2;
       memcpy(p0, base, d * sizeof(float));
-      k_matmul_ld(p0, x, w, (size_t)n, n, split, K_STORE);
-      k_matmul_ld(p0 + split, x, w + (size_t)split * n, (size_t)n, n, d - split, K_STORE);
+      f32_ld(p0, x, w, (size_t)n, n, split, K_STORE);
+      f32_ld(p0 + split, x, w + (size_t)split * n, (size_t)n, n, d - split, K_STORE);
       for (int i = 0; i < d; i++) {
         checks++;
         if (bitwise_expected() ? memcmp(&p0[i], &full[i], sizeof(float)) != 0
@@ -462,7 +487,7 @@ static void test_partial_f32(void) {
       }
       /* K_ADD with padded rows accumulates. */
       memcpy(p1, base, d * sizeof(float));
-      k_matmul_ld(p1, x, w0, ld, half, d, K_ADD);
+      f32_ld(p1, x, w0, ld, half, d, K_ADD);
       for (int i = 0; i < d; i++) {
         double ref0 = 0, mag0 = 0;
         for (int j = 0; j < half; j++) {
@@ -475,8 +500,6 @@ static void test_partial_f32(void) {
     }
   }
 }
-
-static Team *test_team; /* the team main binds the kernels to, or NULL */
 
 typedef struct {
   float *out;
