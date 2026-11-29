@@ -90,10 +90,15 @@ if(TINYLLAMA_PCRE2)
   # The flags are pkg-config's own output, as the Makefile's $(shell pkg-config ...). The PCRE2_* results of
   # pkg_check_modules are not: they are computed with PKG_CONFIG_ALLOW_SYSTEM_LIBS set (and, from CMake 4,
   # PKG_CONFIG_ALLOW_SYSTEM_CFLAGS), which adds the system directories plain pkg-config omits, e.g. -L/usr/lib64.
+  # TL_PC_*_TEXT is the output as make's $(shell) gives it (newlines become spaces, the final one is removed, any
+  # trailing space stays) for BUILD_FLAGS; TL_PC_* is the same split into arguments for the targets.
   foreach(_tl_kind cflags libs)
     execute_process(COMMAND "${PKG_CONFIG_EXECUTABLE}" --${_tl_kind} libpcre2-8
-                    OUTPUT_VARIABLE _tl_out OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+                    OUTPUT_VARIABLE _tl_out COMMAND_ERROR_IS_FATAL ANY)
+    string(REGEX REPLACE "\n+$" "" _tl_out "${_tl_out}")
+    string(REPLACE "\n" " " _tl_out "${_tl_out}")
     string(TOUPPER ${_tl_kind} _tl_var)
+    set(TL_PC_${_tl_var}_TEXT "${_tl_out}")
     separate_arguments(TL_PC_${_tl_var} UNIX_COMMAND "${_tl_out}")
   endforeach()
   foreach(_tl_flag IN LISTS TL_PC_CFLAGS)
@@ -120,11 +125,16 @@ target_link_libraries(tl_flags INTERFACE ${TL_LIBS})
 # and BUILD_DIR/config ("$(CC) <the same>"), which tests/test_runtime.py reads to see whether PCRE2 is on.
 list(TRANSFORM TL_DEFINES PREPEND "-D" OUTPUT_VARIABLE _tl_d)
 list(TRANSFORM TL_DEFINES_LATE PREPEND "-D" OUTPUT_VARIABLE _tl_d_late)
-string(JOIN " " _tl_cppflags ${_tl_d} -Iinclude ${_tl_d_late} ${TL_PC_CFLAGS})
+string(JOIN " " _tl_cppflags ${_tl_d} -Iinclude ${_tl_d_late})
 string(JOIN " " _tl_cflags ${CMAKE_C11_STANDARD_COMPILE_OPTION} ${TL_OPTIONS} ${CMAKE_C_FLAGS}
        ${CMAKE_C_FLAGS_${_tl_cfg}} ${TL_ARCH})
 string(JOIN " " _tl_ldflags ${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${_tl_cfg}})
-string(JOIN " " _tl_ldlibs -lm ${TL_LINK_OPTIONS} ${TL_PC_LIBS})
+string(JOIN " " _tl_ldlibs -lm ${TL_LINK_OPTIONS})
+if(TINYLLAMA_PCRE2)
+  # CPPFLAGS += -DLLAMA_PCRE2 $(shell ...) and LDLIBS += $(shell ...): the -DLLAMA_PCRE2 above is the last define.
+  string(APPEND _tl_cppflags " ${TL_PC_CFLAGS_TEXT}")
+  string(APPEND _tl_ldlibs " ${TL_PC_LIBS_TEXT}")
+endif()
 # One space between the four parts even when one is empty, as make expands them.
 set(TL_BUILD_FLAGS "${_tl_cppflags} ${_tl_cflags} ${_tl_ldflags} ${_tl_ldlibs}")
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/config" CONTENT "${CMAKE_C_COMPILER} ${TL_BUILD_FLAGS}\n" @ONLY)
