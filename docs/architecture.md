@@ -102,7 +102,7 @@ src/text/sampler.c             temperature / top-p sampling
 `src/` is the single include root (`-Isrc`). A public header is written `"module/name.h"` (for example
 `"core/runtime.h"`) and documents its contract; a private header (`kernels_internal.h`, `simd_exp.h`, the two emulation
 headers) is written bare and only from its own directory. `src/kernels/testing.h` declares the hooks only tests call
-(portable references, forced schedules, attention task hook).
+(portable references, forced schedules).
 
 ## 4. Execution paths
 

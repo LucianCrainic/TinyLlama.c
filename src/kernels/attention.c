@@ -756,15 +756,6 @@ void k_attention_merge_partials(const float *base, size_t slot, int chunks, int 
   merge_chunks(base, slot, chunks, head_dim, o);
 }
 
-/* Opt-in per-task timing for the attention benchmark (E0). Unset (the default), a task costs one atomic load. */
-static _Atomic(AttentionTaskHook) attention_task_hook;
-static void *attention_task_ctx;
-
-void k_attention_set_task_hook(AttentionTaskHook hook, void *ctx) {
-  attention_task_ctx = ctx;
-  atomic_store_explicit(&attention_task_hook, hook, memory_order_release);
-}
-
 #if HAVE_AVX512
 typedef struct {
   float *out;
@@ -798,27 +789,10 @@ static void attention_merge(const SplitKJob *j, int h) {
   merge_chunks(j->partial + h * j->head_stride, j->slot, j->chunks, j->head_dim, j->out + (size_t)h * j->head_dim);
 }
 
-/* The split-K task with the benchmark hook (see batch_run); a decode task is one row. */
-static void attention_run(const SplitKJob *j, int task, int worker) {
-  AttentionTaskHook hook = atomic_load_explicit(&attention_task_hook, memory_order_acquire);
-  if (!hook) {
-    attention_task(j, task);
-    return;
-  }
-  int c = task % j->chunks, t0 = (int)((long long)j->positions * c / j->chunks),
-      t1 = (int)((long long)j->positions * (c + 1) / j->chunks);
-  AttentionTaskInfo info = {.worker = worker, .task = task, .rows = 1, .span = t1 - t0,
-                            .positions = t1 - t0};
-  info.begin = monotonic_seconds();
-  attention_task(j, task);
-  info.end = monotonic_seconds();
-  hook(attention_task_ctx, &info);
-}
-
 static void attention_team(const void *p, int worker, int workers) {
   SplitKJob *j = (SplitKJob *)p;
   for (int task; (task = atomic_fetch_add_explicit(&j->next_task, 1, memory_order_relaxed)) < j->tasks;)
-    attention_run(j, task, worker);
+    attention_task(j, task);
   team_barrier(j->team); /* every chunk of every head is in `partial` before any head is merged */
   for (int h = (int)((long long)j->n_heads * worker / workers);
        h < (int)((long long)j->n_heads * (worker + 1) / workers); h++)
@@ -861,7 +835,7 @@ static void attention_decode_splitk(float *out, const float *q, const float *key
       return;
     }
     for (int task = 0; task < job.tasks; task++) /* no team (unit tests): serial */
-      attention_run(&job, task, 0);
+      attention_task(&job, task);
     for (int h = 0; h < n_heads; h++)
       attention_merge(&job, h);
     return;
@@ -984,36 +958,6 @@ static void batch_task(const BatchJob *j, int task) {
   }
 }
 
-/* What a task reads, for the hook: rows that take part, positions scored, and the K/V span the block streams (the rows'
- * chunks overlap, so the block pulls about min(t0)..max(t1) once). */
-static void batch_extent(const BatchJob *j, int task, AttentionTaskInfo *info) {
-  int g, c, first, last, lo = INT_MAX, hi = 0;
-  batch_split(j, task, &g, &c, &first, &last);
-  for (int rr = first; rr < last; rr++) {
-    int positions = j->pos0 + j->row0 + rr + 1, chunks = batch_row_chunks(j, j->row0 + rr);
-    if (c >= chunks)
-      continue;
-    int t0 = (int)((long long)positions * c / chunks), t1 = (int)((long long)positions * (c + 1) / chunks);
-    info->rows++, info->positions += t1 - t0;
-    lo = t0 < lo ? t0 : lo, hi = t1 > hi ? t1 : hi;
-  }
-  info->span = hi > lo ? hi - lo : 0;
-}
-
-static void batch_run(const BatchJob *j, int task, int worker) {
-  AttentionTaskHook hook = atomic_load_explicit(&attention_task_hook, memory_order_acquire);
-  if (!hook) {
-    batch_task(j, task);
-    return;
-  }
-  AttentionTaskInfo info = {.worker = worker, .wave = j->row0, .task = task};
-  batch_extent(j, task, &info);
-  info.begin = monotonic_seconds();
-  batch_task(j, task);
-  info.end = monotonic_seconds();
-  hook(attention_task_ctx, &info);
-}
-
 static void batch_merge(const BatchJob *j, int item) {
   int rr = item / j->n_heads, h = item % j->n_heads, row = j->row0 + rr;
   merge_chunks(j->partial + (size_t)rr * j->row_stride + (size_t)h * j->head_stride, j->slot, batch_row_chunks(j, row),
@@ -1023,7 +967,7 @@ static void batch_merge(const BatchJob *j, int item) {
 static void batch_team(const void *p, int worker, int workers) {
   BatchJob *j = (BatchJob *)p;
   for (int task; (task = atomic_fetch_add_explicit(&j->next_task, 1, memory_order_relaxed)) < j->tasks;)
-    batch_run(j, task, worker);
+    batch_task(j, task);
   team_barrier(j->team); /* every chunk of every row and head is in `partial` before any is merged */
   int items = j->rows * j->n_heads;
   for (int item = (int)((long long)items * worker / workers); item < (int)((long long)items * (worker + 1) / workers);
@@ -1074,7 +1018,7 @@ static void attention_batch_driver(float *out, const float *q, const float *key_
       team_run(current_team, batch_team, &job);
     } else { /* no team (unit tests): serial */
       for (int task = 0; task < job.tasks; task++)
-        batch_run(&job, task, 0);
+        batch_task(&job, task);
       for (int item = 0; item < job.rows * n_heads; item++)
         batch_merge(&job, item);
     }
@@ -1177,28 +1121,6 @@ static void tiled_task(const TiledJob *j, const TiledTask *t) {
                          j->row_stride, j->head_stride);
 }
 
-static void tiled_run(const TiledJob *j, int index, int worker) {
-  const TiledTask *t = &j->order[index];
-  AttentionTaskHook hook = atomic_load_explicit(&attention_task_hook, memory_order_acquire);
-  if (!hook) {
-    tiled_task(j, t);
-    return;
-  }
-  AttentionTaskInfo info = {.worker = worker, .wave = j->row0, .task = index};
-  int first, last, t0, t1;
-  tiled_extent(j, t, &first, &last, &t0, &t1);
-  for (int row = first; row < last; row++) {
-    int end = t1 < j->pos0 + row + 1 ? t1 : j->pos0 + row + 1;
-    if (end > t0)
-      info.rows++, info.positions += end - t0;
-  }
-  info.span = t1 > t0 ? t1 - t0 : 0;
-  info.begin = monotonic_seconds();
-  tiled_task(j, t);
-  info.end = monotonic_seconds();
-  hook(attention_task_ctx, &info);
-}
-
 static void tiled_merge(const TiledJob *j, int item) {
   int rr = item / j->n_heads, h = item % j->n_heads, row = j->row0 + rr, length, chunks;
   tiled_plan(j, row / j->rblock, &length, &chunks);
@@ -1209,7 +1131,7 @@ static void tiled_merge(const TiledJob *j, int item) {
 static void tiled_team(const void *p, int worker, int workers) {
   TiledJob *j = (TiledJob *)p;
   for (int task; (task = atomic_fetch_add_explicit(&j->next_task, 1, memory_order_relaxed)) < j->tasks;)
-    tiled_run(j, task, worker);
+    tiled_task(j, &j->order[task]);
   team_barrier(j->team); /* every chunk of every row and head is in `partial` before any is merged */
   int items = j->rows * j->n_heads;
   for (int item = (int)((long long)items * worker / workers); item < (int)((long long)items * (worker + 1) / workers);
@@ -1288,7 +1210,7 @@ static void attention_tiled_driver(float *out, const float *q, const float *key_
       team_run(current_team, tiled_team, &job);
     } else { /* no team (unit tests): serial */
       for (int task = 0; task < job.tasks; task++)
-        tiled_run(&job, task, 0);
+        tiled_task(&job, &job.order[task]);
       for (int item = 0; item < job.rows * n_heads; item++)
         tiled_merge(&job, item);
     }
