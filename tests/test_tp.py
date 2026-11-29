@@ -1243,7 +1243,7 @@ class TensorParallelTests(unittest.TestCase):
                     self.assertEqual(fused, self.probe('int8', fixture, 'batch', sockets, **split, **args))
                     self.assertEqual(fused, self.probe('int8', fixture, 'batch', sockets, LLAMA_Q8_GEMM='chunk',
                                                        **split, **args))
-        source = (Path(__file__).resolve().parent.parent/'src/tp.c').read_text()
+        source = (Path(__file__).resolve().parent.parent/'src/model/tp.c').read_text()
         body = source[source.index('static void forward_batch('):source.index('One slice of a region, zeroed')]
         self.assertEqual(body.count('norm_quantize_batch(tp, sk, s, norm_weight('), 2)  # attention and FFN norms
         self.assertIn('KvLayer cache = kv_layer(sk, l);', body)
@@ -1252,7 +1252,7 @@ class TensorParallelTests(unittest.TestCase):
         """Hazard 5: every K/V cache access goes through kv_layer(); the per-socket key/value pointers are gone, and
         the only place that turns a layer number into an offset is the table's construction."""
         import re
-        source = (Path(__file__).resolve().parent.parent/'src/tp.c').read_text()
+        source = (Path(__file__).resolve().parent.parent/'src/model/tp.c').read_text()
         self.assertEqual(re.findall(r'\b(?:key|value)_cache\b', source), [])
         self.assertEqual(len(re.findall(r'kv_layer\(sk, l\)', source)), 3)  # per-token fp32, per-token q8, batched
         lines = source.splitlines()
@@ -1285,7 +1285,7 @@ class TensorParallelTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         exchange = self.arenas(report, 'exchange')
         self.assertEqual([a['bytes'] for a in exchange], [3 * 32 * TP_WIDE_CONFIG[0] * 4] * 2)
-        source = (Path(__file__).resolve().parent.parent/'src/tp.c').read_text()
+        source = (Path(__file__).resolve().parent.parent/'src/model/tp.c').read_text()
         guards = [line.strip() for line in source.splitlines() if 'tp->plan.mode' in line]
         # setup_socket (legacy 2S work memset; BF16 copy carve; planned BF16 slots; planned KV spans),
         # work_bytes (the copy is counted in the work region only without a plan), CMD_SETUP (the plan's zeroing),

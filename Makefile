@@ -38,7 +38,7 @@ ifeq ($(PCRE2),1)
 CPPFLAGS += -DLLAMA_PCRE2 $(shell pkg-config --cflags libpcre2-8)
 LDLIBS += $(shell pkg-config --libs libpcre2-8)
 endif
-COMMON = src/core/runtime.c src/kernels/kernels.c src/kernels/kernels_simd.c src/kernels/gemv.c src/kernels/attention.c src/core/profile.c src/system/numa.c src/shards.c src/system/workers.c src/tp.c src/kernels/gemm.c src/loader.c src/prefill.c src/text/tokenizer.c src/text/sampler.c
+COMMON = src/core/runtime.c src/kernels/kernels.c src/kernels/kernels_simd.c src/kernels/gemv.c src/kernels/attention.c src/core/profile.c src/system/numa.c src/model/shards.c src/system/workers.c src/model/tp.c src/kernels/gemm.c src/model/loader.c src/model/prefill.c src/text/tokenizer.c src/text/sampler.c
 APP = src/app.c src/report.c
 HEADERS = include/runtime.h include/app.h include/kernels.h include/profile.h include/numa.h include/shards.h include/workers.h include/tp.h include/gemm.h include/loader.h include/prefill.h include/testing.h src/kernels/kernels_internal.h src/kernels/simd_exp.h
 # Regenerate the configuration stamp only when flags change; changing CC or MODE
@@ -50,14 +50,14 @@ $(BUILD_DIR):
 $(BUILD_DIR)/config: FORCE | $(BUILD_DIR)
 	@printf '%s\n' '$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(LDLIBS)' > $@.tmp
 	@cmp -s $@.tmp $@ && rm $@.tmp || mv $@.tmp $@
-$(BUILD_DIR)/run: src/run.c src/engine.c $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"$(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(LDLIBS)"' $(CFLAGS) src/run.c src/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/runq: src/runq.c src/engine.c $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"$(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(LDLIBS)"' $(CFLAGS) src/runq.c src/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/test-fp32: tests/unit.c src/run.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/unit.c src/run.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/test-int8: tests/unit.c src/runq.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/unit.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/run: src/model/format_fp32.c src/model/engine.c $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"$(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(LDLIBS)"' $(CFLAGS) src/model/format_fp32.c src/model/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/runq: src/model/format_q8.c src/model/engine.c $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"$(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(LDLIBS)"' $(CFLAGS) src/model/format_q8.c src/model/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/test-fp32: tests/unit.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/unit.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/test-int8: tests/unit.c src/model/format_q8.c src/model/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/unit.c src/model/format_q8.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/test-kernels: tests/kernels.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/kernels.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 # test-kernels with the AVX-512 kernels (src/kernels/kernels_simd.c, gemv.c, attention.c) on the scalar model of the intrinsics,
@@ -78,23 +78,23 @@ $(BUILD_DIR)/test-bf16: tests/bf16.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/bf16.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/test-bf16-emul: tests/bf16.c src/kernels/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) tests/bf16.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/test-bf16-engine: tests/bf16_engine.c src/run.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/bf16_engine.c src/run.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/test-bf16-engine-emul: tests/bf16_engine.c src/run.c src/engine.c src/kernels/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) tests/bf16_engine.c src/run.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/test-bf16-engine: tests/bf16_engine.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/bf16_engine.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/test-bf16-engine-emul: tests/bf16_engine.c src/model/format_fp32.c src/model/engine.c src/kernels/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) tests/bf16_engine.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 # The CLI with the AMX tile instructions on the software model, for the report, mode-guard and fixture tests.
-$(BUILD_DIR)/run-amx-emul: src/run.c src/engine.c src/kernels/amx_emul.h $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"emulated AMX"' $(CFLAGS) src/run.c src/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/run-amx-emul: src/model/format_fp32.c src/model/engine.c src/kernels/amx_emul.h $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"emulated AMX"' $(CFLAGS) src/model/format_fp32.c src/model/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/test-q8: tests/q8.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/q8.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/test-q8-emul: tests/q8.c src/kernels/amx_emul.h src/kernels/avx512_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX -DGEMM_EMULATE_AVX512 $(CFLAGS) tests/q8.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/test-q8-engine: tests/q8_engine.c src/runq.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/q8_engine.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/test-q8-engine-emul: tests/q8_engine.c src/runq.c src/engine.c src/kernels/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) tests/q8_engine.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/runq-amx-emul: src/runq.c src/engine.c src/kernels/amx_emul.h $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"emulated AMX"' $(CFLAGS) src/runq.c src/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/test-q8-engine: tests/q8_engine.c src/model/format_q8.c src/model/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/q8_engine.c src/model/format_q8.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/test-q8-engine-emul: tests/q8_engine.c src/model/format_q8.c src/model/engine.c src/kernels/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) tests/q8_engine.c src/model/format_q8.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/runq-amx-emul: src/model/format_q8.c src/model/engine.c src/kernels/amx_emul.h $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"emulated AMX"' $(CFLAGS) src/model/format_q8.c src/model/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/amx-bench: bench/amx_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) $(CFLAGS) bench/amx_bench.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/gemm-bench: bench/gemm_bench.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
@@ -121,22 +121,22 @@ $(BUILD_DIR)/test-regions: tests/regions.c $(COMMON) $(HEADERS) $(BUILD_DIR)/con
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/regions.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 $(BUILD_DIR)/numa_probe: tests/numa_probe.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/numa_probe.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/test-prefill-fp32: tests/prefill.c src/run.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/prefill.c src/run.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/test-prefill-int8: tests/prefill.c src/runq.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/prefill.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/test-prefill-fp32: tests/prefill.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/prefill.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/test-prefill-int8: tests/prefill.c src/model/format_q8.c src/model/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/prefill.c src/model/format_q8.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 TEST_BINS := $(BUILD_DIR)/test-fp32 $(BUILD_DIR)/test-int8 $(BUILD_DIR)/test-kernels $(BUILD_DIR)/test-kernels-emul $(BUILD_DIR)/test-gemm $(BUILD_DIR)/test-gemm-emul $(BUILD_DIR)/test-amx $(BUILD_DIR)/test-amx-emul $(BUILD_DIR)/test-bf16 $(BUILD_DIR)/test-bf16-emul $(BUILD_DIR)/test-q8 $(BUILD_DIR)/test-q8-emul $(BUILD_DIR)/test-q8-engine $(BUILD_DIR)/test-q8-engine-emul $(BUILD_DIR)/runq-amx-emul $(BUILD_DIR)/test-bf16-engine $(BUILD_DIR)/test-bf16-engine-emul $(BUILD_DIR)/run-amx-emul $(BUILD_DIR)/gemm-bench $(BUILD_DIR)/gemm-bench-emul $(BUILD_DIR)/amx-bench-emul $(BUILD_DIR)/attention-bench $(BUILD_DIR)/test-manifest $(BUILD_DIR)/test-shards $(BUILD_DIR)/numa_probe $(BUILD_DIR)/test-regions $(BUILD_DIR)/test-workers $(BUILD_DIR)/test-sizing $(BUILD_DIR)/test-prefill-fp32 $(BUILD_DIR)/test-prefill-int8 $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8 $(BUILD_DIR)/probe-fp32-amx-emul $(BUILD_DIR)/probe-int8-amx-emul $(BUILD_DIR)/probe-fp32-avx512-emul $(BUILD_DIR)/probe-int8-avx512-emul $(BUILD_DIR)/xengine70-fp32 $(BUILD_DIR)/xengine70-q8
 BENCH_BINS := $(BUILD_DIR)/amx-bench $(BUILD_DIR)/gemm-bench $(BUILD_DIR)/gemm-bench-emul $(BUILD_DIR)/amx-bench-emul $(BUILD_DIR)/attention-bench $(BUILD_DIR)/stream-bench $(BUILD_DIR)/reduce-bench
 # The SYNTHETIC_KV tests of tests/test_tp.py need the engine and the AMX-emulated probe built with the knob; the rest of
 # the suite runs on the normal build.
 SYNTHETIC_KV_DIR := $(BUILD_DIR)/synthetic-kv
 SYNTHETIC_KV_TESTS := TensorParallelTests.test_synthetic_kv_tracks_active_prefix_across_tiers TensorParallelTests.test_synthetic_kv_keeps_the_bf16_kv_copy_consistent
-$(SYNTHETIC_KV_DIR)/runq: src/runq.c src/engine.c $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
+$(SYNTHETIC_KV_DIR)/runq: src/model/format_q8.c src/model/engine.c $(COMMON) $(APP) $(HEADERS) $(BUILD_DIR)/config
 	mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) -DLLAMA_ENABLE_SYNTHETIC_KV -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"synthetic kv"' $(CFLAGS) src/runq.c src/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
-$(SYNTHETIC_KV_DIR)/probe-int8-amx-emul: tests/probe.c src/runq.c src/engine.c src/kernels/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DLLAMA_ENABLE_SYNTHETIC_KV -DBUILD_MODE='"$(MODE)"' -DBUILD_FLAGS='"synthetic kv"' $(CFLAGS) src/model/format_q8.c src/model/engine.c $(COMMON) $(APP) $(LDFLAGS) $(LDLIBS) -o $@
+$(SYNTHETIC_KV_DIR)/probe-int8-amx-emul: tests/probe.c src/model/format_q8.c src/model/engine.c src/kernels/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
 	mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) -DLLAMA_ENABLE_SYNTHETIC_KV -DGEMM_EMULATE_AMX $(CFLAGS) tests/probe.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) -DLLAMA_ENABLE_SYNTHETIC_KV -DGEMM_EMULATE_AMX $(CFLAGS) tests/probe.c src/model/format_q8.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 SYNTHETIC_KV_BINS := $(SYNTHETIC_KV_DIR)/runq $(SYNTHETIC_KV_DIR)/probe-int8-amx-emul
 
 test-bins: all $(TEST_BINS)
@@ -228,29 +228,29 @@ test-hw: test
 clean:
 	rm -rf build
 
-$(BUILD_DIR)/probe-fp32: tests/probe.c src/run.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/probe.c src/run.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/probe-int8: tests/probe.c src/runq.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/probe.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/probe-fp32: tests/probe.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/probe.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/probe-int8: tests/probe.c src/model/format_q8.c src/model/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/probe.c src/model/format_q8.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 .PHONY: test-reference
 # The probes with the AMX tile instructions on the software model: the two-socket packed rungs (D1) on any host.
-$(BUILD_DIR)/probe-fp32-amx-emul: tests/probe.c src/run.c src/engine.c src/kernels/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) tests/probe.c src/run.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/probe-int8-amx-emul: tests/probe.c src/runq.c src/engine.c src/kernels/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) tests/probe.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/probe-fp32-amx-emul: tests/probe.c src/model/format_fp32.c src/model/engine.c src/kernels/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) tests/probe.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/probe-int8-amx-emul: tests/probe.c src/model/format_q8.c src/model/engine.c src/kernels/amx_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DGEMM_EMULATE_AMX $(CFLAGS) tests/probe.c src/model/format_q8.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 # The probes with the AVX-512 kernels (src/kernels/kernels_simd.c, gemv.c, attention.c) on the scalar intrinsic model, so
 # LLAMA_KERNELS=avx512 LLAMA_ATTN=tiled runs inside the engine on any host (real rounding and speed need AVX-512).
-$(BUILD_DIR)/probe-fp32-avx512-emul: tests/probe.c src/run.c src/engine.c src/kernels/avx512_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DKERNELS_EMULATE_AVX512 -ffp-contract=off $(CFLAGS) tests/probe.c src/run.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/probe-int8-avx512-emul: tests/probe.c src/runq.c src/engine.c src/kernels/avx512_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) -DKERNELS_EMULATE_AVX512 -ffp-contract=off $(CFLAGS) tests/probe.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/probe-fp32-avx512-emul: tests/probe.c src/model/format_fp32.c src/model/engine.c src/kernels/avx512_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DKERNELS_EMULATE_AVX512 -ffp-contract=off $(CFLAGS) tests/probe.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/probe-int8-avx512-emul: tests/probe.c src/model/format_q8.c src/model/engine.c src/kernels/avx512_emul.h $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) -DKERNELS_EMULATE_AVX512 -ffp-contract=off $(CFLAGS) tests/probe.c src/model/format_q8.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 
 test-reference: all $(BUILD_DIR)/probe-fp32 $(BUILD_DIR)/probe-int8
 	$(if $(PYTHON),$(PYTHON),python3) tests/test_reference.py $(BUILD_DIR)
 
 # The native 70B drivers of the cross-engine comparison (tools/xengine70, scripts/xengine70.sbatch): one request per workload through the
 # public engine API, FP32 and Q8.
-$(BUILD_DIR)/xengine70-fp32: tools/xengine70/native_c.c tools/xengine70/bench.h src/run.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tools/xengine70/native_c.c src/run.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-$(BUILD_DIR)/xengine70-q8: tools/xengine70/native_c.c tools/xengine70/bench.h src/runq.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) tools/xengine70/native_c.c src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/xengine70-fp32: tools/xengine70/native_c.c tools/xengine70/bench.h src/model/format_fp32.c src/model/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) tools/xengine70/native_c.c src/model/format_fp32.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/xengine70-q8: tools/xengine70/native_c.c tools/xengine70/bench.h src/model/format_q8.c src/model/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) tools/xengine70/native_c.c src/model/format_q8.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@

@@ -141,11 +141,11 @@ file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/config" CONTENT "${CMAKE_C_COMPILER} 
 
 # ------------------------------------------------------------------------------------------------------- sources
 set(TL_SRC_common src/core/runtime.c src/kernels/kernels.c src/kernels/kernels_simd.c src/kernels/gemv.c
-    src/kernels/attention.c src/core/profile.c src/system/numa.c src/shards.c src/system/workers.c src/tp.c
-    src/kernels/gemm.c src/loader.c src/prefill.c src/text/tokenizer.c src/text/sampler.c)
-set(TL_SRC_engine src/engine.c)
-set(TL_SRC_fp32 src/run.c)
-set(TL_SRC_int8 src/runq.c)
+    src/kernels/attention.c src/core/profile.c src/system/numa.c src/model/shards.c src/system/workers.c src/model/tp.c
+    src/kernels/gemm.c src/model/loader.c src/model/prefill.c src/text/tokenizer.c src/text/sampler.c)
+set(TL_SRC_engine src/model/engine.c)
+set(TL_SRC_fp32 src/model/format_fp32.c)
+set(TL_SRC_int8 src/model/format_q8.c)
 set(TL_SRC_app src/app.c src/report.c)
 
 # tl_define_set(<set> [DEFINES <macro>...] [OPTIONS <flag>...] PARTS <part>... [BUILD_FLAGS <string>])

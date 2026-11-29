@@ -64,8 +64,8 @@ build="$OUT/bin"
 mkdir "$OUT/extra"
 cp "$ROOT/tools/xengine70/native_profile.c" "$OUT/extra/native_profile.c" 2> /dev/null || cp "${PROFILE_SRC:?native_profile.c not in the staged tree: set PROFILE_SRC}" "$OUT/extra/native_profile.c"
 cat > "$OUT/extra/profile.mk" << 'MK'
-$(BUILD_DIR)/xengine70-profile-q8: $(PROFILE_SRC) src/runq.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PROFILE_SRC) src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD_DIR)/xengine70-profile-q8: $(PROFILE_SRC) src/model/format_q8.c src/model/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PROFILE_SRC) src/model/format_q8.c src/model/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
 MK
 make -C "$ROOT" -f Makefile -f "$OUT/extra/profile.mk" -j 56 CC=gcc BUILD_DIR="$build" PROFILE_SRC="$OUT/extra/native_profile.c" \
   "$build/runq" "$build/xengine70-q8" "$build/xengine70-profile-q8" > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; exit 1; }
