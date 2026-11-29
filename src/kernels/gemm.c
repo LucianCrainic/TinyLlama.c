@@ -439,8 +439,8 @@ void aligned_buffer_free(AlignedBuffer *buffer) {
 
 static _Thread_local float *q8_kb_buffer; /* the K-blocked driver's accumulators (q8_gemm_blocks_kblocked) */
 static _Thread_local size_t q8_kb_floats;
-/* LLAMA_Q8_GEMM: the tiled kernel (skewed, the default, or pipelined) or the chunk kernel. Set by gemm_q8_init_env. */
-static int q8_pipelined = 1, q8_skewed = 1;
+/* LLAMA_Q8_GEMM: the tiled kernel (skewed, the default) or the chunk kernel. Set by gemm_q8_init_env. */
+static int q8_pipelined = 1;
 /* LLAMA_Q8_KB_ORDER: the order of a K-blocked piece's blocks within each K-block (q8_gemm_blocks_kblocked): rows (the
  * default, row block outer) or chunks (channel chunk outer). Set by gemm_q8_init_env. */
 static int q8_kb_rows = 1;
@@ -711,7 +711,7 @@ AMX_AVX_TARGET static inline void q8_tiled_rescale(float *o, const int32_t *d, c
 #endif
 }
 
-/* The pipelined block kernel (LLAMA_Q8_GEMM=pipelined): out[32 x 32] (stride 32, 64-byte aligned) = the Q8_0 sums of
+/* The tiled block kernel (LLAMA_Q8_GEMM=skewed): out[32 x 32] (stride 32, 64-byte aligned) = the Q8_0 sums of
  * the m <= 32 rows of one tile-ordered activation block `ap` (gemm.h) against the n <= 32 channels of one chunk of
  * packed weights `bp` (pack_s8_vnni) with transposed scales `wst` ([group][32]). The work is a sequence of half-steps
  * (group g, 16-row half rb); each computes its exact int32 group dots on one of two C tile pairs ({0,1} or {2,3}) into
@@ -750,65 +750,13 @@ AMX_AVX_TARGET static void amx_q8_block_tiled(float *out, const int8_t *ap, cons
     q8_tiled_rescale(out + 16 * 32, dots[1], xs + 16 * xs_ld, xs_ld, wst, m - 16, 1);
     return;
   }
-  if (q8_skewed) {
-    /* LLAMA_Q8_GEMM=skewed: half-step h's tile products are issued first (C pair {0,1} or {2,3}, A tile 4 or 5 by
-     * parity), then half-step h-1's pair is stored and rescaled, so a tile store never waits on the products just
-     * issued before it (prototype amx_q8_proto2 variant 5: 135 -> 104 cycles per half-step on one core, L2-resident;
-     * job 5910129). Same products, same rescale order: bitwise the pipelined kernel. */
-    for (int h = g0 * halves; h <= count; h++) {
-      if (h < count) {
-        const int g = h / halves, rb = h % halves;
-        if (h & 1) {
-          AMX_ZERO(2);
-          if (wide)
-            AMX_ZERO(3);
-        } else {
-          AMX_ZERO(0);
-          if (wide)
-            AMX_ZERO(1);
-        }
-        for (int t = 0; t < steps; t++) {
-          const size_t j = (size_t)g * (size_t)steps + (size_t)t;
-          if (rb == 0 || steps > 1) { /* one step per group: the second half reuses the group's weight tiles */
-            AMX_LOADD(6, bp + q8_b_step(j, half), 64);
-            if (wide)
-              AMX_LOADD(7, bp + tile + q8_b_step(j, half), 64);
-          }
-          if (h & 1) {
-            AMX_LOADD(5, ap + (size_t)rb * ksteps * 1024 + q8_a_step(j, half), 64);
-            AMX_DPBSSD(2, 5, 6);
-            if (wide)
-              AMX_DPBSSD(3, 5, 7);
-          } else {
-            AMX_LOADD(4, ap + (size_t)rb * ksteps * 1024 + q8_a_step(j, half), 64);
-            AMX_DPBSSD(0, 4, 6);
-            if (wide)
-              AMX_DPBSSD(1, 4, 7);
-          }
-        }
-      }
-      if (h > g0 * halves) { /* half-step p = h - 1: store its C pair, then rescale it */
-        const int p = h - 1, g = p / halves, rb = p % halves, rows = m - rb * 16 < 16 ? m - rb * 16 : 16;
-        int32_t *d = dots[p & 1];
-        if (p & 1) {
-          AMX_STORED(2, d, 32 * sizeof(int32_t));
-          if (wide)
-            AMX_STORED(3, d + 16, 32 * sizeof(int32_t));
-        } else {
-          AMX_STORED(0, d, 32 * sizeof(int32_t));
-          if (wide)
-            AMX_STORED(1, d + 16, 32 * sizeof(int32_t));
-        }
-        q8_tiled_rescale(out + rb * 16 * 32, d, xs + (size_t)rb * 16 * xs_ld + (size_t)g, xs_ld, wst + (size_t)g * 32,
-                         rows, wide);
-      }
-    }
-    return;
-  }
+  /* Half-step h's tile products are issued first (C pair {0,1} or {2,3}, A tile 4 or 5 by parity), then half-step
+   * h-1's pair is stored and rescaled, so a tile store never waits on the products just issued before it (prototype
+   * amx_q8_proto2 variant 5: 135 -> 104 cycles per half-step on one core, L2-resident; job 5910129). Same products,
+   * same rescale order: bitwise the store right after its own products (the retired LLAMA_Q8_GEMM=pipelined). */
   for (int h = g0 * halves; h <= count; h++) {
     if (h < count) {
       const int g = h / halves, rb = h % halves;
-      int32_t *d = dots[h & 1];
       if (h & 1) {
         AMX_ZERO(2);
         if (wide)
@@ -825,18 +773,23 @@ AMX_AVX_TARGET static void amx_q8_block_tiled(float *out, const int8_t *ap, cons
           if (wide)
             AMX_LOADD(7, bp + tile + q8_b_step(j, half), 64);
         }
-        AMX_LOADD(4, ap + (size_t)rb * ksteps * 1024 + q8_a_step(j, half), 64);
         if (h & 1) {
-          AMX_DPBSSD(2, 4, 6);
+          AMX_LOADD(5, ap + (size_t)rb * ksteps * 1024 + q8_a_step(j, half), 64);
+          AMX_DPBSSD(2, 5, 6);
           if (wide)
-            AMX_DPBSSD(3, 4, 7);
+            AMX_DPBSSD(3, 5, 7);
         } else {
+          AMX_LOADD(4, ap + (size_t)rb * ksteps * 1024 + q8_a_step(j, half), 64);
           AMX_DPBSSD(0, 4, 6);
           if (wide)
             AMX_DPBSSD(1, 4, 7);
         }
       }
-      if (h & 1) {
+    }
+    if (h > g0 * halves) { /* half-step p = h - 1: store its C pair, then rescale it */
+      const int p = h - 1, g = p / halves, rb = p % halves, rows = m - rb * 16 < 16 ? m - rb * 16 : 16;
+      int32_t *d = dots[p & 1];
+      if (p & 1) {
         AMX_STORED(2, d, 32 * sizeof(int32_t));
         if (wide)
           AMX_STORED(3, d + 16, 32 * sizeof(int32_t));
@@ -845,11 +798,8 @@ AMX_AVX_TARGET static void amx_q8_block_tiled(float *out, const int8_t *ap, cons
         if (wide)
           AMX_STORED(1, d + 16, 32 * sizeof(int32_t));
       }
-    }
-    if (h > g0 * halves) { /* the previous half-step's rescale */
-      const int p = h - 1, g = p / halves, rb = p % halves, rows = m - rb * 16 < 16 ? m - rb * 16 : 16;
-      q8_tiled_rescale(out + rb * 16 * 32, dots[p & 1], xs + (size_t)rb * 16 * xs_ld + (size_t)g, xs_ld,
-                       wst + (size_t)g * 32, rows, wide);
+      q8_tiled_rescale(out + rb * 16 * 32, d, xs + (size_t)rb * 16 * xs_ld + (size_t)g, xs_ld, wst + (size_t)g * 32,
+                       rows, wide);
     }
   }
 }
@@ -1567,10 +1517,9 @@ void k_gemm_q8_interleaved(const int8_t *xq, const float *xs, int m, int k, int 
   q8_gemm_run(k_gemm_q8_pick(gs, segment, 1), xq, xs, m, k, gs, segment, 1, tiled, hooks);
 }
 
-/* LLAMA_Q8_GEMM=skewed (the default: the pipelined kernel with each half-step's tile store issued after the next
- * half-step's tile products), pipelined (the store right after its own products) or chunk (the kernel on row-major
- * activations). All three give bitwise the same results; pipelined and chunk are the ways back (decision tables in
- * docs/prefill-gap.md and docs/gs64-gemm.md). */
+/* LLAMA_Q8_GEMM=skewed (the default: the tiled kernel with each half-step's tile store issued after the next
+ * half-step's tile products) or chunk (the kernel on row-major activations). Both give bitwise the same results; chunk
+ * is the way back (decision tables in docs/prefill-gap.md and docs/gs64-gemm.md). */
 void gemm_q8_init_env(void) {
   const char *order = getenv("LLAMA_Q8_KB_ORDER");
   q8_kb_rows = 1;
@@ -1581,24 +1530,21 @@ void gemm_q8_init_env(void) {
   }
   const char *mode = getenv("LLAMA_Q8_GEMM");
   q8_pipelined = 1;
-  q8_skewed = 1;
   if (!mode || !*mode || !strcmp(mode, "skewed"))
     return;
-  if (!strcmp(mode, "pipelined")) {
-    q8_skewed = 0;
-    return;
-  }
+  if (!strcmp(mode, "pipelined"))
+    fail("LLAMA_Q8_GEMM=pipelined is no longer supported: skewed is the same kernel with a later tile store, bitwise "
+         "equal and faster; chunk is the way back");
   if (strcmp(mode, "chunk"))
-    fail("LLAMA_Q8_GEMM must be skewed, pipelined or chunk");
+    fail("LLAMA_Q8_GEMM must be skewed or chunk");
   q8_pipelined = 0;
-  q8_skewed = 0;
 }
 
 const char *k_gemm_q8_kb_order_name(void) {
   return q8_kb_rows ? "rows" : "chunks";
 }
 const char *k_gemm_q8_mode_name(void) {
-  return !q8_pipelined ? "chunk" : q8_skewed ? "skewed" : "pipelined";
+  return q8_pipelined ? "skewed" : "chunk";
 }
 
 int k_gemm_q8_tiled_active(void) {

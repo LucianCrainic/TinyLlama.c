@@ -296,9 +296,9 @@ static void check_interleaved(const Case *c, const int8_t *xq, const float *xs, 
   free(want), free(got), free((void *)log.stored), free((void *)log.used);
 }
 
-/* The tiled kernels: the tile-order quantizer writes the same int8 values and scales as k_quantize_rows, the
- * transposed scales are the scales, and both tiled kernels (LLAMA_Q8_GEMM=skewed and =pipelined) in both K-block
- * orders (LLAMA_Q8_KB_ORDER=rows and =chunks) equal the AMX chunk kernel bit for bit, for every kind. */
+/* The tiled kernel: the tile-order quantizer writes the same int8 values and scales as k_quantize_rows, the
+ * transposed scales are the scales, and the tiled kernel (LLAMA_Q8_GEMM=skewed) in both K-block orders
+ * (LLAMA_Q8_KB_ORDER=rows and =chunks) equals the AMX chunk kernel bit for bit, for every kind. */
 static void check_tiled(const Case *c) {
   const int m = c->m, n = c->n, k = c->k, gs = c->gs, groups = k / gs, ldc = n + 3;
   const size_t rows = up((size_t)m, 32);
@@ -354,8 +354,8 @@ static void check_tiled(const Case *c) {
     base[i] = uniform() * 3;
   const GemmKind kinds[] = {GEMM_STORE, GEMM_ADD, GEMM_SWIGLU, GEMM_PARTIAL};
   gemm_amx_enable(1);
-  static const char *const modes[][2] = {{"skewed", "rows"}, {"pipelined", "rows"}, {"skewed", "chunks"}};
-  for (int mode = 0; mode < 3; mode++)
+  static const char *const modes[][2] = {{"skewed", "rows"}, {"skewed", "chunks"}};
+  for (size_t mode = 0; mode < sizeof(modes) / sizeof(*modes); mode++)
     for (int t = 0; t < 4; t++) {
       setenv("LLAMA_Q8_GEMM", modes[mode][0], 1);
       setenv("LLAMA_Q8_KB_ORDER", modes[mode][1], 1);
