@@ -34,10 +34,11 @@ ctest --preset quick      # or full, hw, reference
 The presets are `release`, `debug`, `profile`, `sanitize` and `tsan`, and each builds in `build/<preset>/`. `ctest` does
 not build, so build first, and select a tier with a preset or `-L`: a plain `ctest` runs every tier, `hw` and
 `reference` included. The options are `-DTINYLLAMA_NATIVE=ON` (compile with `-march=native`), `-DTINYLLAMA_PCRE2=OFF`
-(no regex pre-tokenizer) and `-DTINYLLAMA_SYNTHETIC_KV=ON` (the synthetic K/V fill, see
-[docs/configuration.md](docs/configuration.md)). `CFLAGS` and `LDFLAGS` from the environment are read only at the first
-configure and added to the flags of the preset. `QUICK_LIMIT` in the environment overrides the wall-time cap of each
-quick-tier command.
+(no regex pre-tokenizer), `-DTINYLLAMA_SYNTHETIC_KV=ON` (the synthetic K/V fill, see
+[docs/configuration.md](docs/configuration.md)) and `-DTINYLLAMA_BUILD_TESTS=OFF` (no test binaries). `CFLAGS` and
+`LDFLAGS` from the environment are read only at the first configure and added to the flags of the preset. `QUICK_LIMIT`
+in the environment overrides the wall-time cap of each quick-tier command. Presets, tiers, sanitizers and model conversion
+are described in [docs/building-and-testing.md](docs/building-and-testing.md).
 
 ## Supported models
 

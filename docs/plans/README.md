@@ -31,7 +31,7 @@ know it worked".
 ## 1. Why now
 
 All numbers below are **measured** on node A (Flat mode), Slurm job 5621182,
-reported in [`docs/kernels.md`](../kernels.md):
+reported in [`docs/results/simd-kernels.md`](../results/simd-kernels.md):
 
 | Configuration, 8B | FP32 tok/s | Q8_0 tok/s |
 | --- | ---: | ---: |

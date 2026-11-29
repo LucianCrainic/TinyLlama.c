@@ -276,7 +276,7 @@ python3 tools/plot_hbm_ddr.py frontier.jsonl --kind capacity --output docs/figur
 
 ## Validation record
 
-**Status: carried over, not re-run.** Provenance of [hbm-ddr-research.md](hbm-ddr-70b.md), and what was and was not checked when the earlier 70B comparison work was ported into this tree. Every measurement below was made on an older tree (before the prefill, Wo/W2 and gs32/gs64 kernel work); no cluster job was run for the port (0 node-hours). Raw data stays outside the repository.
+**Status: carried over, not re-run.** Provenance of [hbm-ddr-70b.md](hbm-ddr-70b.md), and what was and was not checked when the earlier 70B comparison work was ported into this tree. Every measurement below was made on an older tree (before the prefill, Wo/W2 and gs32/gs64 kernel work); no cluster job was run for the port (0 node-hours). Raw data stays outside the repository.
 
 ### Provenance
 

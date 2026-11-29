@@ -58,11 +58,11 @@ The tier rates under concurrency are the P1 E1 table (`E1` in the tool; section 
 | 70B gs64 DDR | 5929407 | same |
 | 70B 2S gs64 hybrid, warm 4096, stagger off/on, 2 MiB and 4 KiB pages | 5934864 | [gemv-stagger.md](../results/gemv-stagger.md) |
 | 8B gs64 and gs32 decode, 1S and 2S, workload D | 5913494 | [gs32-amx.md](../results/gs32-amx.md) section 6 |
-| 8B DDR decode, 1S and 2S (older tree) | 5892202 | [xengine-results.md](../results/xengine-8b.md) |
+| 8B DDR decode, 1S and 2S (older tree) | 5892202 | [xengine-8b.md](../results/xengine-8b.md) |
 | 8B TTFT P and L, gs64 | 5910223 | [gs64-gemm.md](../results/gs64-gemm.md) |
 | 8B TTFT and in-situ GEMM rates, gs32 and gs64 | 5913457 | [gs32-amx.md](../results/gs32-amx.md) sections 4 and 6 |
-| 70B older-tree deep-context decode (8192 to 130,944 positions), load time | 5904621, 5904761, 5904763, 5904765, 5904620 | [hbm-ddr-research.md](../results/hbm-ddr-70b.md), reference numbers of the campaign branch |
-| P1 | 5916195, 5916213, 5923181, 5924010, 5924011, 5925935 | [concurrent-tier-bandwidth-validation.md](../results/concurrent-tier-bandwidth.md#validation-record) |
+| 70B older-tree deep-context decode (8192 to 130,944 positions), load time | 5904621, 5904761, 5904763, 5904765, 5904620 | [hbm-ddr-70b.md](../results/hbm-ddr-70b.md), reference numbers of the campaign branch |
+| P1 | 5916195, 5916213, 5923181, 5924010, 5924011, 5925935 | [concurrent-tier-bandwidth.md, Validation record](../results/concurrent-tier-bandwidth.md#validation-record) |
 
 The xengine rows ran 55 threads per socket, the stagger job 56.
 
@@ -174,7 +174,7 @@ Bytes per socket per token at depth 611: weights 36.92 GB, K/V 0.200 GB (FP32). 
 * **Peak: 15.3 tok/s from HBM, 7.1 from DDR** (the brief's about 15 and about 7). The staggered lockstep read would allow 15.6; the datasheet DDR rate 8.3. No
   measured 70B decode reaches more than 76% of the raw HBM peak or 89% of the raw DDR peak (the 8B DDR decode reaches 91%; section 6).
 * **Calibrated: 11.6 and 6.2 tok/s** (anchors; the weight stream is 431 and 231 GB/s).
-* **The 40/80 serial split** (the pilot placement, 8.18 tok/s measured on the older tree, [hbm-ddr-research.md](../results/hbm-ddr-70b.md)): 9.73 peak, 8.13 calibrated. The
+* **The 40/80 serial split** (the pilot placement, 8.18 tok/s measured on the older tree, [hbm-ddr-70b.md](../results/hbm-ddr-70b.md)): 9.73 peak, 8.13 calibrated. The
   calibrated figure is within 0.6% of the pilot, although the pilot ran on a different tree.
 * The concurrent ceiling with no forced spill is HBM-only (15.3): in P1 no DDR cores ever helped the raw read. With half of the weights forced to DDR the best split is
   28 + 28 cores (11.90 peak, 10.46 calibrated), **22% below the all-HBM peak 15.33; read in turn the same half costs 37%** (derived: 50% of the bytes at each rate is
@@ -506,7 +506,7 @@ rows (the packed copy is in DDR in both). This is derived, from two prompt lengt
 | **Batch 256 against the 1024 the 8B was tuned at** | xengine rows ran 256 ([xengine-70b.md](../results/xengine-70b.md)); the 8B budget is at the engine default; at 256 the weights are passed 9 times for 2113 tokens against 3 times at 1024 | the same sweep as (a), plus the in-situ TOP/s per matrix in the profile |
 | **Attention** | 0.43 s (5%) at 2113 tokens, 0.03 s at 547; 6.4 s (22%) at 8192 (scaled). Not the residual at these lengths | profile phases at 70B; an 8192-token cell |
 | **Non-AMX phases and barriers** (norms, quantizers, RoPE, SwiGLU, K/V stores, Wo/W2 reductions) | 11% of the 8B forward (0.076 s of 0.703, 2S); scaled x 5 it is 0.39 s (5%); Wo at 2S moves least with the GEMM order (reduction-bound, [gs64-gemm.md](../results/gs64-gemm.md) 3.3) | the profile's per-phase times and barrier-wait counters at 70B, 2S against 1S (a one-socket 70B prefill cannot hold the model: use the 8B 1S/2S difference scaled) |
-| **Clock and power under AMX** | package power 339-366 W per active socket in the 8B cross-engine runs (prefill and decode, [xengine-results.md](../results/xengine-8b.md)); the 225 TOP/s peak is a micro-benchmark | core clock during prefill from `cycles/ref-cycles` (P1 method) against the micro-benchmark's |
+| **Clock and power under AMX** | package power 339-366 W per active socket in the 8B cross-engine runs (prefill and decode, [xengine-8b.md](../results/xengine-8b.md)); the 225 TOP/s peak is a micro-benchmark | core clock during prefill from `cycles/ref-cycles` (P1 method) against the micro-benchmark's |
 | **Slow mode** ([bimodality.md](../results/bimodality.md)) | the three-repeat ranges of the 70B rows are within 0.5% ([2.686-2.693] at 547), so no slow mode is visible | repeat counts in the next job |
 | **gs32 epilogue** (two tile stores per 64 K) | explains the gs32 / gs64 gap on the 8B (1.41 at 2S); the 70B ratio is 1.24-1.27 | in-situ rates per matrix at gs32 and gs64 on the 70B shapes |
 

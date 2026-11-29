@@ -259,7 +259,7 @@ bottleneck in long-context experiments.
 
 **Prefill attention, measured (E2, E4).** The fused register-tiled kernel (`LLAMA_ATTN=tiled`) reaches about 1.9-2.1 TFLOP/s on
 8B at 8192 and 2048 tokens (M 64-256, 56 threads), 22-24% of the 8800 GFLOP/s FP32 peak
-([attention-results.md](../results/prefill-attention.md) sections 1.3 and 1.5); it is limited by the instructions around the FMAs, not by HBM
+([prefill-attention.md](../results/prefill-attention.md) sections 1.3 and 1.5); it is limited by the instructions around the FMAs, not by HBM
 bandwidth. In the engine, 8B AMX-BF16 prefill on one socket spends 69% of the forward in attention at 8192 tokens with the split kernel
 and 55% with `tiled` (34% and 23% at 2048). On the AVX-512 FP32 rung the shares are 35% and 26% (M 64) at 8192 tokens. The
 effect on time to first token is 1.55x on AMX-BF16 at 8192 tokens (section 2).
@@ -285,7 +285,7 @@ W8A8. Q8_0 exists but needs 5.1's VNNI/W8A32 kernel and requalification on 8B.
 | 7 | GQA-aware split-K attention, BF16 KV, KV tiering HBM→DDR | Long context | Keeps decode bandwidth-bound past 8K |
 
 Measured outcome of E1, step 1's kernel and parts of steps 3, 4 and 7: see
-[kernels.md](../kernels.md#results-on-cresco8-flat-mode). At 56 threads the
+[simd-kernels.md, Results on CRESCO8 flat mode](../results/simd-kernels.md#results-on-cresco8-flat-mode). At 56 threads the
 scalar engine runs at the same speed on DDR and HBM (8B FP32: 6.9 / 7.5
 tok/s). The AVX-512 kernels reach 14.9 tok/s (447 GB/s) on HBM and 8.3 on DDR.
 8B Q8_0 reaches 47.9 tok/s (382 GB/s) after prefetch tuning.

@@ -1,6 +1,6 @@
 # One-socket placement: engine-owned memory against the staged baseline
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-8b.md, Validation record](xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
 
 **Status: run (9 November 2026); the long-context point is covered by the B7 campaign (17 November 2026).** Job 5713411 on the Flat-mode node, tree 9753611, 31 minutes, exit 0, 107 reports,
 no failed run. The sections below carry the measured numbers; the 8192-token point of this job is invalid (cut at 4096 tokens by the engine's default step
@@ -24,7 +24,7 @@ the curated views.
 ## Decode by placement (one socket, 56 threads)
 
 Median [range] of 3 interleaved repeats, tok/s, chat prompt of 86 tokens and 128 generated tokens. The earlier staged references are the **measured** values of
-`docs/kernels.md` (job 5621182, older tree): 8B FP32 14.90 tok/s on staged HBM and 8.31 on staged DDR; 8B Q8_0 44.49 and 28.51.
+`docs/results/simd-kernels.md` (job 5621182, older tree): 8B FP32 14.90 tok/s on staged HBM and 8.31 on staged DDR; 8B Q8_0 44.49 and 28.51.
 
 | Model | Precision | `file-shm-hbm` (teams) | `anon-ddr` | `anon-hbm` | `anon-hbm-thp` | `remote-hbm` (control) | `omp-file-shm-hbm` |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -74,7 +74,7 @@ and the remote control moves the same HBM volume across UPI (34,000 times the fl
 
 ## Modeled against measured
 
-One socket reads 447 of 552 GB/s for FP32 decode (**measured**, 81%, `docs/kernels.md`). `anon-hbm` 8B FP32 at 15.69 tok/s streams 15.69 x 32.1 GB = **504 GB/s**
+One socket reads 447 of 552 GB/s for FP32 decode (**measured**, 81%, `docs/results/simd-kernels.md`). `anon-hbm` 8B FP32 at 15.69 tok/s streams 15.69 x 32.1 GB = **504 GB/s**
 (91% of the 552 GB/s stream figure, 84% of the 600 GB/s that a pure stream reaches in `bench/stream_bench.c`); the staged copy reaches 16.07 tok/s = 516 GB/s.
 
 

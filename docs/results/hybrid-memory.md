@@ -1,7 +1,7 @@
 # Hybrid HBM/DDR memory: baseline campaign results (P4)
 
-Companion: [hybrid-memory-results-validation.md](hybrid-memory.md#validation-record) (every job, tree, elapsed time and result directory). Ceilings:
-[plans/hybrid-limits.md](../research/hybrid-limits.md) (`tools/hybrid_limits.py`). Every number is labelled **measured** (a job), **derived** (arithmetic on measured values) or
+Companion: [Validation record](hybrid-memory.md#validation-record) (every job, tree, elapsed time and result directory). Ceilings:
+[hybrid-limits.md](../research/hybrid-limits.md) (`tools/hybrid_limits.py`). Every number is labelled **measured** (a job), **derived** (arithmetic on measured values) or
 **modelled** (a ceiling of the limits model). Medians are over interleaved repetitions (3, or 5 for A/B pairs); a range is [min-max].
 
 ## 0. What was measured
@@ -441,7 +441,7 @@ campaign profiles only one cell per setting, and the grid job profiled only the 
 
 ## Validation record
 
-Companion of [hybrid-memory-results.md](hybrid-memory.md). Jobs, trees, elapsed times, node-hours, checks, and the way every median is re-derived. Result directories are given by
+Companion of [hybrid-memory.md](hybrid-memory.md). Jobs, trees, elapsed times, node-hours, checks, and the way every median is re-derived. Result directories are given by
 name only (each is the per-job directory the script creates). A "tree" is a staged copy of the tracked files of the commit named. Every job ran `scripts/hybrid-campaign.sbatch`
 exclusively on one Flat node of the HBM partition, one job per node at a time. Labels: **measured** (a job), **derived** (arithmetic on measured values), **modelled** (a limits-model ceiling).
 

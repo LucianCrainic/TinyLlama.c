@@ -283,7 +283,7 @@ HBM CAS calibration. `hbm_cas_rd` counts 32-byte units on this CPU; with 64 B th
 (`--calibrate`, repeat 1 of llama3.x.c, one socket, D: HBM 1.935-1.959x nominal at 64 B, 0.968-0.980x at 32 B; DDR 0.986-0.987x at 64 B). The
 other engines confirm it independently (section 2, 0.5-1.8%). **Side finding:** repository text written before this campaign that converts
 `hbm_cas_rd` counts with 64 B is 2x too high on HBM bytes: at least `attention-profile.md` (section 2: 60.6 million HBM CAS reads read as 3.9 GB, 1.9 GB at 32 B) and
-the "HBM read GB" columns of the earlier campaign tables (`numa-tp-prefill-results*.md`), whose derived decode GB/s (token rate x bytes) are unaffected. These documents were not
+the "HBM read GB" columns of the earlier campaign tables (`numa-tp-prefill.md` and its generated summary tables), whose derived decode GB/s (token rate x bytes) are unaffected. These documents were not
 edited and the other uses were not audited.
 
 ## 4. Q4: dual-socket scaling, UPI traffic and mechanism
@@ -568,7 +568,7 @@ on a repeated prompt) in every configuration. No engine produced garbage; the te
 
 ## Validation record
 
-**Status: run (2026-11-21).** Provenance, checks and the source of every number of [xengine-results.md](xengine-8b.md). Plan:
+**Status: run (2026-11-21).** Provenance, checks and the source of every number of [xengine-8b.md](xengine-8b.md). Plan:
 [plans/xengine-comparison.md](../plans/xengine-comparison.md). Raw data stays outside the repository in three campaign directories (small files only: JSON, CSV,
 text; 9.2, 9.3 and 5.2 MB); they are named below by role and time stamp, and files by their path inside the campaign directory.
 

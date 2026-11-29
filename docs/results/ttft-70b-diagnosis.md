@@ -1,7 +1,7 @@
 # 70B TTFT diagnosis: where the time goes at P = 2113 and 547
 
-Measurement only: no engine code or default was changed. Numbers are labelled measured (job id and raw file in [ttft-70b-diagnosis-validation.md](ttft-70b-diagnosis.md#validation-record)) or derived (formula given).
-Question from [plans/hybrid-limits.md](../research/hybrid-limits.md) sections 5.4-5.5 and 7: the 70B 2S hybrid 80/80 TTFT is 12-16 times the AMX-INT8 peak ceiling, with a residual of 0.16-0.20 s per prefill batch (M = 256).
+Measurement only: no engine code or default was changed. Numbers are labelled measured (job id and raw file in [Validation record](ttft-70b-diagnosis.md#validation-record)) or derived (formula given).
+Question from [hybrid-limits.md](../research/hybrid-limits.md) sections 5.4-5.5 and 7: the 70B 2S hybrid 80/80 TTFT is 12-16 times the AMX-INT8 peak ceiling, with a residual of 0.16-0.20 s per prefill batch (M = 256).
 Setup of every cell: two sockets of 55 threads, `LLAMA_PLACEMENT=hybrid` with weights and K/V in HBM and the AMX packed copy in DDR (`LLAMA_HYBRID_PACKED=ddr`), gs64 checkpoint, engine defaults otherwise
 (AMX-INT8 prefill, AMX attention), context 8192, develop cf26544; the same node (second Flat node) for everything, one job (5935864, 13 min).
 
@@ -124,7 +124,7 @@ Measured with the uncore CAS counters (DDR 64 B per CAS, HBM 32 B), plain driver
 * One node, one job; profile and CAS from one process per cell (three measured requests each). The 70B profiled M = 1024, 547-token cell has one measured request of 13.005 s among 1.578, 1.578 (the median is used; the plain driver's 1.599-1.614 s shows no such request); cause not examined.
 * The profile is of a warm process and the exact fixture ids; the profiled and plain TTFT agree to 0.4% (M = 256) and 3% (M = 1024); the slower W1/W3 rate at M = 256 is in the profile and in the plain TTFT.
 * Phase times are wall times of the calling thread; a phase ends at a team barrier, so waiting for the slowest worker is inside the phase (a late worker lowers the GEMM rate by that amount); the engine's per-worker busy time is not available without code changes.
-* The DDR read/write counts are uncore CAS counts at 64 B; the 32-byte HBM CAS and the read amplification are calibrated by [xengine-results.md](xengine-8b.md). The window edges are known to about one 50 ms interval (under 1% of a window).
+* The DDR read/write counts are uncore CAS counts at 64 B; the 32-byte HBM CAS and the read amplification are calibrated by [xengine-8b.md](xengine-8b.md). The window edges are known to about one 50 ms interval (under 1% of a window).
 * The 8B-scaled prediction and peak (225 TOP/s per socket at 56 cores) are the limits page's constants; the 55-thread engine peak is 2% lower.
 * gs32 was not measured here (gs32 cells would be 15-25% slower by the limits page); the 70B packed copy in HBM does not fit, so no direct HBM-packed 70B reference exists.
 * Not measured: M = 512; per-matrix DDR traffic (phases are 5-50 ms per layer, below the counter's resolution of a few intervals).
@@ -189,7 +189,7 @@ Median and range of the main page are over requests 1-3. The 13.005 s request is
 
 ### 5. Derived values and formulas
 
-* Ideal times: GEMM operations `2 x MACs per token and layer x layers x rows` = 289.3 TOP (2113 rows) and 74.9 TOP (547), attention `4 x (P^2/2) x heads x head_dim x layers` = 5.85 and 0.39 TOP ([plans/hybrid-limits.md](../research/hybrid-limits.md) section 5.1); divided by 450 TOP/s: 0.643 s and 0.013 s (2113), 0.166 s and 0.001 s (547).
+* Ideal times: GEMM operations `2 x MACs per token and layer x layers x rows` = 289.3 TOP (2113 rows) and 74.9 TOP (547), attention `4 x (P^2/2) x heads x head_dim x layers` = 5.85 and 0.39 TOP ([hybrid-limits.md](../research/hybrid-limits.md) section 5.1); divided by 450 TOP/s: 0.643 s and 0.013 s (2113), 0.166 s and 0.001 s (547).
   Per-matrix MACs per token and layer for the 70B: qkv 83.9 M, Wo 67.1 M, W1+W3 469.8 M, W2 234.9 M (sum 855.6 M, x 80 = 68.45 G).
 * GEMM rate per matrix = matrix operations of the prompt / profiled phase seconds; GEMM share = (qkv + Wo + W1/W3 + W2 + classifier) / TTFT of the profiled run; share of peak = rate / 450.
 * Measured / peak ceiling = plain-driver median TTFT / (0.656 or 0.167).

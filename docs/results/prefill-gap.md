@@ -48,7 +48,7 @@ One job on node B ran the three configurations interleaved within each of 5 repe
 - **final gs64**: tree 4d52514 with `int8-v3.bin` and the new defaults. Its engine sources equal the merged head.
 - **final per-channel**: the same tree with `int8-pc-v4.bin`.
 
-The vLLM column is from job 5892201 ([xengine-results.md](xengine-8b.md), section 1); its TTFT is client-side over HTTP.
+The vLLM column is from job 5892201 ([xengine-8b.md](xengine-8b.md), section 1); its TTFT is client-side over HTTP.
 
 | Workload | S | TTFT s develop | TTFT s final gs64 | TTFT s final per-channel | vLLM TTFT s |
 | --- | ---: | --- | --- | --- | ---: |
@@ -480,7 +480,7 @@ Hypothesis at the time: a per-run memory-side state (uncore/mesh clock or HBM) s
 | --- | --- |
 | Date | 2026-11-21 and 22. Jobs started between 16:22 (21st) and 01:05 (22nd) CET |
 | Nodes | node B runs the A/Bs, profiles, M sweep, CAS counts and the fix 9 A/B. Node A runs the gates, tests, the per-channel export and the W8A8 import. Both are Flat mode (DDR nodes 0 and 1, HBM nodes 2 and 3), exclusive, and only one job runs per node at a time |
-| Hardware | 2 × Intel Xeon Max 9480 (56 cores each), as in [xengine-results-validation.md](xengine-8b.md#validation-record) |
+| Hardware | 2 × Intel Xeon Max 9480 (56 cores each), as in [xengine-8b.md, Validation record](xengine-8b.md#validation-record) |
 | Compiler | gcc 11.4.1 20231218 (Red Hat 11.4.1-3), `make CC=gcc MODE=release` (`-O3`, no `-march`), built inside each job |
 | Trees | `git ls-files` copies of each commit, with the commit in a `COMMIT` file. `repo-684489b` (develop), `repo-f6713ca`, `repo-bbb1f26`, `repo-15acaa1`, `repo-86b151b`, `repo-9ca3e7e`, `repo-23cac73` (final engine sources), `repo-66d9d27`, `repo-c571ce5`, `repo-75daab3` and `repo-08d934c` (test and tool commits on the same engine sources; 9abb7bd is the rerun merge gate) and `repo-9bac1ab` (the merged head). `repo-f8a7wip` is 3d6b058 plus the uncommitted fix 7/8 variants (`LLAMA_ATTN_AMX_OPT`, `LLAMA_Q8_KBLOCK`, `LLAMA_Q8_PF`, `LLAMA_ATTN_PROF`); the variants that won were committed as 0f0cb44 and 82f3b90, bitwise to their wip runs |
 | Model files | `int8-v3.bin`: Q8_0 gs=64, 8,532,934,912 B, phase-2 artifact. `int8-pc-v4.bin`: RTN per-channel, 8,037,591,296 B, sha256 `64cd68ffa9bbbb4a115b97e9e64c92684db081ad572b51161c88076b39abffbc`, exported by job 5892395 with commit d8daa2d. `int8-rh-v4.bin`: RedHatAI W8A8 import, 8,037,591,296 B, sha256 `c213b9d118859dae72e37742d80f8bf1ca4992e848b41bcea838894205cf67a7`, exported by job 5892418 with commit 4d52514 (importer 8038f12). `int8-rh-v4b.bin`: the same import with -128 mapped to -127, 8,037,591,296 B, sha256 `e1c50e7879034ba18f3c7bddb5446042d6fe42cba5ab1420c69cdcb721061c36`, exported by job 5892438 with commit f30d00f |

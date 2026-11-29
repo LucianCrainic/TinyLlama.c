@@ -3,7 +3,7 @@
 Measurements on CRESCO8 Flat/Quadrant nodes (dual Xeon Max 9480; per socket 56 cores, 64 GB HBM = NUMA nodes 2 and 3,
 about 512 GB DDR5 = NUMA nodes 0 and 1). Program: `bench/stream_bench.c` in `--exp` mode; job script
 `scripts/concurrent-tier.sbatch`; analysis, tables and figure `tools/concurrent_tier.py`. Evidence, job ids and checks are in
-[concurrent-tier-bandwidth-validation.md](concurrent-tier-bandwidth.md#validation-record). GB/s means 1e9 bytes per second. Every
+[Validation record](concurrent-tier-bandwidth.md#validation-record). GB/s means 1e9 bytes per second. Every
 number is labelled **measured**, **derived** (arithmetic on measured numbers), **modelled** or **estimated**. "Median [min-max]" is over
 7 repetitions (the base sweep uses 3). The reference for every gain is the best timed HBM-only measurement made with the same kind of data
 (pseudo-random bytes).

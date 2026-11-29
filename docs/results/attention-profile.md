@@ -1,6 +1,6 @@
 # Attention profile (phase E0)
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-8b.md, Validation record](xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
 
 **Status: run (2026-11-18, job 5860637, commit a7c9506; one HBM node in Flat mode).** The attention microbenchmark
 (`bench/attention_bench.c`), the row-block sweep, the half-KV-head shapes, the decode bench and two `perf stat` runs ran on one
@@ -244,7 +244,7 @@ Source: `docs/plans/E-followups/README.md` at 2c91b0c.
 
 ## Validation record
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-8b.md, Validation record](xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
 
 **Status: run (2026-11-18).** Provenance, gates and gaps of phase E0. Results: [attention-profile.md](attention-profile.md).
 Evidence file names are relative to the job's results directory (`E0/` holds the phase's files; `phase-results.txt`, `environment.txt` and

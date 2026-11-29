@@ -1,12 +1,12 @@
 # NUMA placement, two-socket tensor parallelism and batched prefill: final results
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-8b.md, Validation record](xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
 
 **Status: run (2026-11-17, jobs 5845031 and 5845032, commit 51fe649, node A).** The headline points of every feature ran
 from one commit and one node state, 3 interleaved repeats, 288 reports (1B and 8B), all `completed`, placement verified in every
 report. Provenance and deviations: [the validation record](numa-tp-prefill.md#validation-record). Plan:
 [D2](../plans/D-integration/D2-final-campaign-and-decision.md). Branch: `feature/integ-d2-final-campaign` (scripts and results documents
-only). The generated tables of both campaign directories are in [numa-tp-prefill-results-summary-table.md](numa-tp-prefill.md#generated-summary-tables).
+only). The generated tables of both campaign directories are in [Generated summary tables](numa-tp-prefill.md#generated-summary-tables).
 
 Closes the plan (milestone M5): one controlled campaign over the whole feature set and a decision for each feature: a default, an
 option, or a documented capacity result. Prefill and decode are always measured and reported separately. Inputs: A6, B7, C7 and D1
@@ -30,7 +30,7 @@ the kernels and attention, not in synchronization.
 ## Full summary table
 
 `tools/summarize_campaign.py` writes this table to `summary.md` of each campaign directory; the complete tables of both jobs are in
-[numa-tp-prefill-results-summary-table.md](numa-tp-prefill.md#generated-summary-tables). Rows below: 1B and 8B, 2048-token prompt, one and two sockets.
+[Generated summary tables](numa-tp-prefill.md#generated-summary-tables). Rows below: 1B and 8B, 2048-token prompt, one and two sockets.
 
 | Configuration | Runs | Sockets | Placement | THP | M | Kernel | Precision | Prompt | Warm ctx | TTFT s | Prefill tok/s | Decode tok/s | Decode phases | Reduce+wait | HBM read GB | DDR read GB | UPI rx data flits (M) |
 | --- | ---: | ---: | --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | ---: | ---: |
@@ -147,7 +147,7 @@ RMSNorm/RoPE of D1, measured at +12-16% on one socket in job 5713378); the per-t
 ## 2. Decode
 
 From retained contexts of 512 and 8192 tokens (128 tokens timed, `--warm-context`), 56 threads per socket, FP32, W8A8 (`int8`) and W8A32.
-Compared with A6 (8B FP32 15.69 owned HBM and 16.07 staged at a short context; W8A8 50.76 and 50.91) and `docs/kernels.md` (14.90 and 44.49,
+Compared with A6 (8B FP32 15.69 owned HBM and 16.07 staged at a short context; W8A8 50.76 and 50.91) and `docs/results/simd-kernels.md` (14.90 and 44.49,
 the first campaign): the one-socket 8B figures at a context of 512 are 16.45 and 49.41, the difference to A6 being the retained context
 and later kernel work.
 
@@ -219,7 +219,7 @@ field while their regions are verified on nodes 2 and 3: the shard loader of `LL
 `thp_bytes` is 99.6-100% of the region size in every report; A6 found the explicit setting neutral). Memory traffic, 8B FP32 decode from a retained context of 512
 tokens (HBM read GB over the run, halved †): 4119 on one socket, 4110 on two, so the weights are read once in total and split between the sockets; DDR read
 33 and 51 GB (the embedding rows and the copy); UPI rx data flits 33 M on one socket and 2583 M on two, about 0.6% of the 456,259 M
-that 112 threads reading remote weights produced in `docs/kernels.md` (another context length), i.e. no weight traffic crosses the link (B7 measured 0.8-0.9% against its control).
+that 112 threads reading remote weights produced in `docs/results/simd-kernels.md` (another context length), i.e. no weight traffic crosses the link (B7 measured 0.8-0.9% against its control).
 
 ## 5. Numerical evidence
 
@@ -253,7 +253,7 @@ Decode, context 512 (tok/s, achieved / roofline at 550 GB/s per socket, 1100 GB/
 
 The study 8.3 model of two sockets (27.19 ms per token for 8B FP32, 36.8 tok/s) is reached to 83%: the measured 32.7 ms is in the phases (the FFN is
 22 of 32.5 ms in B7's profile), not in waiting: synchronization is under 0.1% of the token. FP32 sits near the roofline because its kernel streams at 81-90% of
-the HBM read rate; the Q8 kernels reach 64-75% of it (`docs/kernels.md` Q8_0 tuning) and 1B is limited by small matrices, 16 layers of 2048-wide GEMVs. At a context of 8192
+the HBM read rate; the Q8 kernels reach 64-75% of it (`docs/results/simd-kernels.md` Q8_0 tuning) and 1B is limited by small matrices, 16 layers of 2048-wide GEMVs. At a context of 8192
 the share falls (8B FP32 13.31 against 18.3, 25.29 against 36.6) because the roofline excludes the KV reads (B7: attention 9.8 of 39.3 ms at 8192).
 
 Prefill, 2048 tokens (tok/s, per-socket ceilings of the roofline section 4: 8B 370 / 1800 / 4600 and 1B 2200 / 10900 / 27700 for AVX-512 FP32 / AMX-BF16 / AMX-INT8):
@@ -288,15 +288,15 @@ Since 20 November 2026 the code follows this table: the recommended defaults are
 | AMX-INT8 for Q8 prefill | faster than AVX-512 Q8 batched, gate passing | 3.4x on one socket (754 against 223 tok/s, 8B 2048 tokens) and 3.1x on two (1332 against 434); faster in every one of the 12 cells (2 models x 3 prompts x 2 socket counts), 1.6-3.4x; W8A8 statistical gate passes, Hugging Face recorded (K1) | **Default for Q8 checkpoints when AMX is present** (`auto`), AVX-512 VNNI otherwise |
 | AMX-BF16 | never a silent default for FP32 checkpoints (user decision); recommended when faster within its gate | 3.6x the AVX-512 FP32 GEMM on one socket (722 against 199 tok/s) and 3.4x on two (1344 against 391); gate max 2.0 / rms 0.05 / argmax 0.97 met, Hugging Face 8B max 0.22 | **Opt-in** (`LLAMA_PRECISION=bf16`), recommended in the documentation for prefill-heavy use |
 | `LLAMA_FP32_LAYOUT=packed4` | bitwise equal and faster beyond the range (B7) | bitwise equal; +3.2% at context 512 only, a tie at 8192 and 32768, 14 GB more HBM per socket (B7) | **Not adopted**; stays an option |
-| Prefill attention (`LLAMA_ATTN`) | faster TTFT than `split` beyond variability on the rung, decode unchanged, gates passing, and the determinism comparison (job 5864239) passing | E4 (job 5864134, commit 0414151): `tiled` faster in 32 of 32 cells; 8B 8192 tokens one socket 1.55x on AMX-BF16 (16.2 against 25.1 s), 1.50x on AMX-INT8, 1.16-1.18x on AVX-512 FP32; 2048 tokens 1.04-1.32x; decode ratio 0.997; placement verified in 256 of 256 reports; 30 of 30 logit gates pass; determinism rerun (job 5864239) 12 of 12 identical ([attention-results.md](prefill-attention.md) section 2) | **Recommended `tiled` on every rung tested** (AMX-BF16, AMX-INT8, AVX-512 FP32; largest gain on the AMX rungs at long prompts). The determinism rerun passed and the owner switched the code default to `tiled` (2026-11-19); `LLAMA_ATTN=split` reproduces earlier runs. The two-socket gain at 8192 tokens falls from 2.0-2.13x to at most 1.95x on 8B |
-| Decode attention (`LLAMA_ATTN_DECODE`) | faster decode than `split` beyond variability, 512 not slower, gates passing | E5 (job 5870935, commit 84ce999): `group` faster in 16 of 16 cells at 8192 and 32768 tokens (1.007-1.371x); at 512 all 8 cells overlap `split`, 2 below the B7 range (8B one socket, loss in the weight phases); 25 of 25 correctness gates pass ([decode-attention-results.md](decode-attention.md)) | **Stays `split`** pending the 512 rerun and the owner's decision; `group` is a candidate for long contexts |
-| K/V cache layout (`LLAMA_KV_LAYOUT=rows\|head`, E5.4) | bitwise equal to `rows` on every path; decode and prefill not slower; the E5 value gates (1B 32768 one socket 1.3x with `group`, two-socket W8A8 1.5x) | Knob on `develop`, default `head` since the owner's decision of 2026-11-20 (`rows` before); rules and results in [decode-attention-results.md](decode-attention.md) section 9; E5.4 (jobs 5876167, 5876582, 5876584, 5876592): C1, C2 (bitwise, 48 of 48 logit comparisons, 16 of 16 generations), V1 (1.34x FP32, 1.65x W8A8), V2 (1.87x) and V4 pass; V3 fails in 1 of 16 cells (8B FP32 one socket `group` at 512, 0.01 tok/s) | **Adopted as the engine default** (owner decision 2026-11-20, V3 cell waived: it is the `group` effect at 512, and with the default `split` head is faster in that cell, 16.60 against 16.45 tok/s); campaigns pin `rows` so their numbers stay comparable with earlier ones; `LLAMA_KV_LAYOUT=rows` restores the old layout |
+| Prefill attention (`LLAMA_ATTN`) | faster TTFT than `split` beyond variability on the rung, decode unchanged, gates passing, and the determinism comparison (job 5864239) passing | E4 (job 5864134, commit 0414151): `tiled` faster in 32 of 32 cells; 8B 8192 tokens one socket 1.55x on AMX-BF16 (16.2 against 25.1 s), 1.50x on AMX-INT8, 1.16-1.18x on AVX-512 FP32; 2048 tokens 1.04-1.32x; decode ratio 0.997; placement verified in 256 of 256 reports; 30 of 30 logit gates pass; determinism rerun (job 5864239) 12 of 12 identical ([prefill-attention.md](prefill-attention.md) section 2) | **Recommended `tiled` on every rung tested** (AMX-BF16, AMX-INT8, AVX-512 FP32; largest gain on the AMX rungs at long prompts). The determinism rerun passed and the owner switched the code default to `tiled` (2026-11-19); `LLAMA_ATTN=split` reproduces earlier runs. The two-socket gain at 8192 tokens falls from 2.0-2.13x to at most 1.95x on 8B |
+| Decode attention (`LLAMA_ATTN_DECODE`) | faster decode than `split` beyond variability, 512 not slower, gates passing | E5 (job 5870935, commit 84ce999): `group` faster in 16 of 16 cells at 8192 and 32768 tokens (1.007-1.371x); at 512 all 8 cells overlap `split`, 2 below the B7 range (8B one socket, loss in the weight phases); 25 of 25 correctness gates pass ([decode-attention.md](decode-attention.md)) | **Stays `split`** pending the 512 rerun and the owner's decision; `group` is a candidate for long contexts |
+| K/V cache layout (`LLAMA_KV_LAYOUT=rows\|head`, E5.4) | bitwise equal to `rows` on every path; decode and prefill not slower; the E5 value gates (1B 32768 one socket 1.3x with `group`, two-socket W8A8 1.5x) | Knob on `develop`, default `head` since the owner's decision of 2026-11-20 (`rows` before); rules and results in [decode-attention.md](decode-attention.md) section 9; E5.4 (jobs 5876167, 5876582, 5876584, 5876592): C1, C2 (bitwise, 48 of 48 logit comparisons, 16 of 16 generations), V1 (1.34x FP32, 1.65x W8A8), V2 (1.87x) and V4 pass; V3 fails in 1 of 16 cells (8B FP32 one socket `group` at 512, 0.01 tok/s) | **Adopted as the engine default** (owner decision 2026-11-20, V3 cell waived: it is the `group` effect at 512, and with the default `split` head is faster in that cell, 16.60 against 16.45 tok/s); campaigns pin `rows` so their numbers stay comparable with earlier ones; `LLAMA_KV_LAYOUT=rows` restores the old layout |
 
 ## Exit criteria
 
 - [x] Every row of the decision table has a decision backed by D2 evidence: six of six rows above, each citing the D2 cells (placement also cites A6 for the staged comparison, which D2 does not rerun).
 - [x] The README milestones show M1 to M5 done: M1-M5 complete in the plans README (17 November 2026).
-- [x] `docs/kernels.md` "Not in this change" updated: the four items it listed now point at their results documents.
+- [x] `docs/results/simd-kernels.md` "Not in this change" updated: the four items it listed now point at their results documents.
 
 ## Follow-ups for a later plan
 
@@ -308,7 +308,7 @@ Since 20 November 2026 the code follows this table: the recommended defaults are
 ## Validation record
 
 **Status: run (2026-11-17).** Provenance, gates and deviations of phase D2. Results:
-[numa-tp-prefill-results.md](numa-tp-prefill.md).
+[numa-tp-prefill.md](numa-tp-prefill.md).
 
 ### Provenance
 
@@ -369,13 +369,13 @@ The matrix is `phase_D2` (144 launches per model; `DRY_RUN=1` prints it). The pl
 
 `D2/summary.md` and the JSON reports (`<label>-<rep>.json`) of both campaign directories, the `*.perf.csv` files (first repeat), `environment.txt`,
 `flat-mode.json`, `prompts.json`, `exit-status.txt` (`exit_code=0`), `no-hf-gate.txt`, `test-skipped.txt`. The generated tables of both jobs are kept in
-[numa-tp-prefill-results-summary-table.md](numa-tp-prefill.md#generated-summary-tables). The `.stdout` and `.stderr` files stay on the cluster.
+[Generated summary tables](numa-tp-prefill.md#generated-summary-tables). The `.stdout` and `.stderr` files stay on the cluster.
 
 ## Generated summary tables
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-8b.md#validation-record)). Affected figures below are halved and marked †. Values hand-scaled from the published tables; regenerating with the fixed tools/summarize_campaign.py from the raw campaign data gives the same values to rounding.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-8b.md, Validation record](xengine-8b.md#validation-record)). Affected figures below are halved and marked †. Values hand-scaled from the published tables; regenerating with the fixed tools/summarize_campaign.py from the raw campaign data gives the same values to rounding.
 
-Written by `tools/summarize_campaign.py` for the two D2 campaign directories (jobs 5845031 and 5845032, commit 51fe649). Curated views and the decisions: [numa-tp-prefill-results.md](numa-tp-prefill.md).
+Written by `tools/summarize_campaign.py` for the two D2 campaign directories (jobs 5845031 and 5845032, commit 51fe649). Curated views and the decisions: [numa-tp-prefill.md](numa-tp-prefill.md).
 
 ### 1B (job 5845031)
 

@@ -107,7 +107,7 @@ Flat-mode memory targets. [Intel memory modes](https://www.intel.com/content/www
 The current SIMD implementation has already addressed several earlier scalar
 bottlenecks. Treat [hbm-roofline.md](hbm-roofline.md) as historical analysis;
 its descriptions of scalar kernels and predicted speedups are not current
-measurements of the newer SIMD backend. [kernels.md](../kernels.md) describes the
+measurements of the newer SIMD backend. [architecture.md, Kernels](../architecture.md#10-kernels) describes the
 inspected kernel implementation.
 
 ## 4. Topology: establish what “local HBM” actually means

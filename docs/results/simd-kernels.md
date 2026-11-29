@@ -1,85 +1,12 @@
-# Compute kernels
+# SIMD kernels on CRESCO8: AVX-512 decode, Q8_0 tuning, decode profile (1 November 2026)
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](results/xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-8b.md, Validation record](xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
 
-The numerical hot paths of both engines live in
-[src/kernels/kernels_simd.c](../src/kernels/kernels_simd.c) (ISA selection, norm, RoPE),
-[src/kernels/gemv.c](../src/kernels/gemv.c) (GEMV, Q8 matmul, quantization) and
-[src/kernels/attention.c](../src/kernels/attention.c) (attention, K/V layout), declared in
-[src/kernels/kernels.h](../src/kernels/kernels.h); test-only hooks are in
-[src/kernels/testing.h](../src/kernels/testing.h). The engine (`src/model/engine.c`, for both
-formats) and its shard engine `src/model/tp.c` only lay out weights, caches and the order of operations. The motivation
-and the roofline behind each kernel are in [hbm-roofline.md](research/hbm-roofline.md).
-
-## Instruction set selection
-
-`kernels_init()` runs once at model load and selects:
-
-- `avx512`: AVX-512 F/BW/DQ/VL + VNNI + FMA, when CPU and OS support it
-  (Xeon Max 9480 / Sapphire Rapids and later).
-- `scalar`: the original loops with their original operation order. On CPUs
-  without AVX-512, results are bitwise identical to the previous engine.
-
-`LLAMA_KERNELS=auto|scalar|avx512` overrides the choice. Requesting `avx512` on a
-CPU without it fails rather than falling back silently. Reports record the active
-set as `build.kernels`. No compiler flag is required: AVX-512 functions use
-`target` attributes and are dispatched at runtime, so the default binary
-(`cmake --preset release` with GCC) is portable. The parallel drivers are plain C
-and call one ISA-specific function per row block.
-
-The measurements below (K campaign) ran on the OpenMP backend, which was later
-replaced by the engine's worker teams and then removed
-([audit-2026-11.md](history/audit-2026-11.md) F2); the kernels themselves are unchanged.
-
-SIMD reductions change FP32 summation order. Agreement with the scalar
-reference is therefore within tolerance, not bitwise. The exceptions are RoPE
-and activation quantization, which are bitwise identical by construction.
-
-## Kernels
-
-| Kernel | Scalar path | AVX-512 path |
-| --- | --- | --- |
-| FP32 GEMV `k_matmul*` | original row loop | 4 rows per pass sharing each `x` load, 8 independent zmm FMA chains, masked tails |
-| Fused GEMV variants | – | `_qkv` (Wq/Wk/Wv in one region), `_swiglu` (W1 and W3 with the SiLU gate as epilogue), `_add` (Wo/W2 accumulate into the residual) |
-| Q8_0 W8A8 `k_matmul_q8*` | original grouped int32 loop | VNNI `vpdpbusd` on \|x\| and sign-adjusted w; per-group FP32 scaling in register accumulators (group size multiple of 64); software prefetch of weights |
-| Q8_0 W8A32 | grouped FP32 loop | int8 widened in registers, two FMA chains per row against FP32 activations (group size multiple of 16); prefetch for short rows only |
-| Quantization `k_quantize` | original | vector max/divide/clamp; `roundf` reproduced exactly (bitwise equal) |
-| RMSNorm `k_rmsnorm` | `rmsnorm_eps` | 4 accumulators, masked tail |
-| RoPE `k_rope_table` + `k_rope_apply` | table, original arithmetic | pair swap with `vpermilps`, no FMA (bitwise equal) |
-| Attention `k_attention` | original per-head loop | GQA group per task; positions split into 32–256-position chunks merged with a stable softmax; vectorized `exp` |
-
-Work distribution: each GEMV gives every thread one contiguous, balanced row
-range. Each thread therefore streams weight rows sequentially, which keeps the
-hardware prefetchers effective. Fusion reduces OpenMP parallel regions per layer
-from 8 to 5.
-
-RoPE frequencies and `cosf`/`sinf` are computed once per position, not once per
-layer and head. For 8B, that replaces 65,536 `powf`+`cosf`+`sinf` evaluations
-per token with 64.
-
-Attention runs one task per (KV head, position chunk), so the 3–4 query heads of
-a group read K/V once, from L2. The number of tasks scales with the thread
-count instead of stopping at the head count.
-
-### W8A32 option
-
-`LLAMA_Q8_ACTIVATIONS=fp32` makes `runq` multiply dequantized weights by FP32
-activations instead of quantizing activations per matmul. The weight bytes
-streamed per token are the same; activation quantization error disappears. The
-report's `model.precision` becomes `int8_q8_0_w8a32`. The default remains the
-repository's W8A8 Q8_0 rule.
-
-## Validation
-
-`ctest --preset full` runs `tests/unit/kernels.c`. It checks every available
-instruction set against double-precision references:
-
-- matmul variants, Q8 (both modes, group sizes 4–128, ties for `roundf`, an
-  all-zero group), RMSNorm (including in place), RoPE (both scaling types),
-  attention up to 4,096 positions, GQA ratios 1–4 and head sizes 2–128
-- bitwise equality of RoPE and quantization between `scalar` and `avx512`
-
-The Phase 2 fixed-logit and CLI regressions also run with the selected kernels.
+The measurements of the first AVX-512 kernels (job 5621182 and the follow-up jobs below), with the Q8_0 tuning, the
+decode phase profile and the accuracy against Hugging Face FP32. The text is as it stood in `docs/kernels.md` at 2c91b0c;
+the kernels themselves are described in [architecture.md](../architecture.md#10-kernels). Commands are as run at the cited
+commits; [building-and-testing.md](../building-and-testing.md#commands-quoted-in-older-documents) maps them to the
+current build.
 
 ## Results on CRESCO8 flat mode
 
@@ -335,8 +262,8 @@ recorded with the budget unchanged.
 ## Not in this change
 
 The following items from the roofline analysis are not kernel work. The first three were built and measured afterwards, as the
-NUMA / tensor-parallel / batched-prefill plan (results in [numa-tp-prefill-results.md](results/numa-tp-prefill.md), with
-[numa-placement.md](results/numa-placement.md), [tensor-parallel.md](results/tensor-parallel.md) and [batched-prefill.md](results/batched-prefill.md)):
+NUMA / tensor-parallel / batched-prefill plan (results in [numa-tp-prefill.md](numa-tp-prefill.md), with
+[numa-placement.md](numa-placement.md), [tensor-parallel.md](tensor-parallel.md) and [batched-prefill.md](batched-prefill.md)):
 
 - explicit NUMA placement of weights (anonymous memory + `mbind`): done, an option (verified in every run; A6 within 2.4% of staged on 8B FP32)
 - two-socket tensor parallelism: done, 1.54-1.91x one-socket decode in every cell measured (8B FP32 30.6 against 16.5 tok/s at a context of 512)

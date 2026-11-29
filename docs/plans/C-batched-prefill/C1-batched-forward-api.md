@@ -18,7 +18,7 @@ Implementation notes:
   next) and calls the existing GEMV/attention kernels row by row. It lives in `run.c` and
   `runq.c` behind `engine_forward_batch`; `src/prefill.c` holds `LLAMA_PREFILL_BATCH` /
   `LLAMA_PREFILL_LOGITS` parsing and input validation. User documentation is
-  [`docs/prefill.md`](../../prefill.md) and local evidence
+  [`docs/configuration.md`](../../configuration.md#prefill) and local evidence
   [`docs/prefill-c1-validation.md`](../../results/phase-checks.md#c1-local-validation) (developed on
   the C1 batch-API branch, merged here).
 - Report schema v2: `prefill = {microbatches, tokens, seconds, logits_rows}` and

@@ -1,12 +1,12 @@
 # Two-socket tensor-parallel decode
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-8b.md, Validation record](xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
 
 **Status: run (2026-11-17, jobs 5839003 and 5839004, commit b09ecc9, node A).** The decode campaign of phase B7 ran to
 completion for the 1B and 8B models (FP32, W8A8 and W8A32) with 3 repeats: 8 of 8 correctness gates passed, and every profiled
 run is free of the revisit triggers. Provenance and gates: [the validation record](tensor-parallel.md#validation-record). Plan:
 [B7](../plans/B-tensor-parallel/B7-two-socket-decode-campaign.md). Branch: `feature/tp-b7-campaign` (scripts and results documents only).
-The generated tables of the whole campaign (every run, profile and probe) are in [tensor-parallel-summary-table.md](tensor-parallel.md#generated-summary-tables).
+The generated tables of the whole campaign (every run, profile and probe) are in [Generated summary tables](tensor-parallel.md#generated-summary-tables).
 
 Question: does splitting one model instance across both sockets (head and FFN-channel shards, socket-local KV, two cross-socket
 reductions per layer) beat the best one-socket configuration (A6) for single-request decode, and where does the time go. Judged
@@ -30,7 +30,7 @@ reproduces the old figures (8B FP32 8.24 against 8.17 tok/s).
 
 `tools/summarize_campaign.py` writes this table to `summary.md` in each campaign directory. Rows below: 8B, context 512, the headline
 configurations (one socket, two sockets in the rows layout, two sockets in packed4, and the 112-thread control without tensor parallelism).
-Every run is in [tensor-parallel-summary-table.md](tensor-parallel.md#generated-summary-tables).
+Every run is in [Generated summary tables](tensor-parallel.md#generated-summary-tables).
 
 | Configuration | Runs | Sockets | Placement | THP | M | Kernel | Precision | Prompt | Warm ctx | TTFT s | Prefill tok/s | Decode tok/s | Decode phases | Reduce+wait | HBM read GB | DDR read GB | UPI rx data flits (M) |
 | --- | ---: | ---: | --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | ---: | ---: |
@@ -301,13 +301,13 @@ limit.
 
 ### Raw data
 
-`B7/summary.md` (generated, kept in [tensor-parallel-summary-table.md](tensor-parallel.md#generated-summary-tables)), the JSON reports (`<label>-<rep>.json`),
+`B7/summary.md` (generated, kept in [Generated summary tables](tensor-parallel.md#generated-summary-tables)), the JSON reports (`<label>-<rep>.json`),
 the `.stderr` files of the profiled runs, `*.perf.csv`, `phase-results.txt`, `B7/compare-*.json` (the 8 gate reports), `exit-status.txt` (exit code
 0), `environment.txt`, `flat-mode.json`, `job.stdout`, `no-hf-gate.txt`, `test-skipped.txt`.
 
 ## Generated summary tables
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-8b.md#validation-record)). Affected figures below are halved and marked †. Values hand-scaled from the published tables; regenerating with the fixed tools/summarize_campaign.py from the raw campaign data gives the same values to rounding.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-8b.md, Validation record](xengine-8b.md#validation-record)). Affected figures below are halved and marked †. Values hand-scaled from the published tables; regenerating with the fixed tools/summarize_campaign.py from the raw campaign data gives the same values to rounding.
 
 Written by `tools/summarize_campaign.py` for the two B7 campaign directories (jobs 5839003 and 5839004, commit b09ecc9). Curated views and the analysis: [tensor-parallel.md](tensor-parallel.md).
 

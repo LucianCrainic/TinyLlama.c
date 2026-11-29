@@ -4,7 +4,7 @@
 against per-socket, per-tier budgets, reserves one bound arena per (socket, role, tier), and verifies the pages of each
 arena afterwards. The branch `feature/hbm-ddr-placement` added it at 60406b0; this document describes the merge into
 `develop` 63446d8, which had meanwhile added memory users the planner did not know. Results and job ids are in
-`docs/hbm-ddr-placement-validation.md`. The knobs are in `docs/configuration.md` (Planned placement). Numbers here are
+the [Validation record](#validation-record). The knobs are in `docs/configuration.md` (Planned placement). Numbers here are
 labelled measured, derived or modelled.
 
 ## 1. What the planner owns
