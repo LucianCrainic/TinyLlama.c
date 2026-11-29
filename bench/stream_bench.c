@@ -17,7 +17,7 @@
  * Without LLAMA_TOPOLOGY pointing at two real sockets the threads are unpinned and the memory is unbound (a laptop
  * run only checks that the program works).
  *
- * Concurrent-tier research mode (docs/concurrent-tier-bandwidth.md): stream-bench --exp LABEL --cfgs FILE ... runs
+ * Concurrent-tier research mode (docs/results/concurrent-tier-bandwidth.md): stream-bench --exp LABEL --cfgs FILE ... runs
  * windows in which a socket's cores read its HBM and its DDR at the same time (split teams, shared cores, page-interleaved
  * regions, or the engine's Q8 GEMV over a 70B shard split across the two tiers). It is selected by --exp and leaves the
  * experiments above untouched; its options are listed in the section "concurrent-tier research mode" below. */

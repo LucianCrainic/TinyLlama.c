@@ -1,7 +1,7 @@
 # Configuration reference
 
-Command-line options select the request; environment variables select how the engine executes it. Every variable is
-validated at load (a bad value fails with a message), and every execution choice is recorded in the `--json` report. With
+Command-line options select the request; environment variables select how the engine executes it. Most variables are
+validated at load (a bad value fails with a message; `LLAMA_THP`, `LLAMA_VERIFY_SAMPLES` and `LLAMA_KV_VERIFY` accept any value), and every execution choice is recorded in the `--json` report. With
 no variable set, the engine runs the default path of [architecture.md](architecture.md) §2; the defaults that depend on
 the machine (sockets, placement, prefill batch, AMX) are resolved as in its §2.1.
 
@@ -12,13 +12,41 @@ the machine (sockets, placement, prefill batch, AMX) are resolved as in its §2.
 | Option | Meaning |
 | --- | --- |
 | `-z PATH` | tokenizer (`tokenizer.bin` by default; must match the model) |
-| `-m generate\|chat`, `-i TEXT`, `--prompt-file PATH`, `-y TEXT`, `--chat-template` | mode and prompt |
-| `-t FLOAT`, `-p FLOAT`, `-s INT` | temperature (0 = greedy), top-p, seed |
+| `-m generate\|chat`, `-i\|--prompt TEXT`, `--prompt-file PATH`, `-y TEXT`, `--chat-template` | mode and prompt |
+| `-t FLOAT`, `-p FLOAT`, `-s\|--seed INT` | temperature (default 1; 0 = greedy), top-p (default 0.9; 0 or 1 disables), seed |
 | `--context-length INT` | KV-cache capacity (default min(model context, 4096)) |
 | `-n INT`, `--generation-length INT` | caps on forward passes and generated tokens |
 | `--benchmark`, `--no-text`, `--json PATH` | non-interactive run, silent output, performance report |
 | `--warm-context INT` | fill INT positions untimed before the prompt (measure decode at a long context) |
-| `--log-level LEVEL` | `error`, `warn`, `info`, `debug`, `trace` |
+| `--plan-only` | validate and print the placement plan without loading weights ([planned placement](#planned-placement)) |
+| `--log-level LEVEL` | `error`, `warn`, `info` (default), `debug`, `trace` |
+
+`-n` is a maximum number of **forward passes including prompt processing**, not an output length; 0 selects the
+checkpoint context length. A short `-n` may process only part of the prompt and produce no output. `--generation-length`
+caps non-stop output tokens separately; 0 tokenizes but executes no forward passes. Context and `-n` still take priority.
+The final prompt position can emit one output token even at the context limit.
+
+`--benchmark` is non-interactive, defaults to the prompt `Once upon a time`, seed 1 and 128 output tokens (unless an
+explicit `-n` or generation length overrides that default). It preserves EOS/EOT stopping and never pads a completed
+response. Temperature 0 gives greedy decoding. Nonzero temperatures are reproducible with the same
+seed/build/environment; cross-platform bitwise equality is not promised. Seed 0 maps to state 1 because xorshift cannot
+use an all-zero state.
+
+`--prompt-file` reads a whole file, including newlines; it cannot be combined with `-i`/`--prompt`. Embedded NUL bytes are
+rejected. `--no-text` suppresses stdout. Diagnostics and interactive labels go to stderr. Stdout contains the prompt echo
+and generated text in generate mode, and the response text in chat. The prompt echo is excluded from generated token
+counts.
+
+`--warm-context N` (generate mode) forwards N untimed tokens before the prompt, so that the timed prefill and decode start
+from a retained context of N positions: the prompt tokens repeated, in microbatches of `LLAMA_PREFILL_BATCH`, with no
+logits. The warm-up is outside `prefill`, `time_to_first_token`, `total_inference` and the profile; the report records
+`parameters.warm_context` and `timing_seconds.warm_context`, and `kv.after_prompt` counts the warm positions. N must be
+smaller than the context (`-n`, `--context-length`).
+
+Chat (`-m chat`) keeps the Llama 3 system/user/assistant token template and stops cleanly on EOF or `exit`. End-of-turn
+markers are cached between turns. Counts and timings aggregate turns; interactive wait time is excluded from
+`total_inference` but included in `end_to_end`. Use generate or benchmark mode for comparable latency experiments. The
+template and tokenizer formats are in [architecture.md, 11.4 Tokenizer and chat](architecture.md#114-tokenizer-and-chat).
 
 ## Execution knobs
 
@@ -29,12 +57,12 @@ the machine (sockets, placement, prefill batch, AMX) are resolved as in its §2.
 | `LLAMA_KERNELS` | `auto`, `scalar`, `avx512`, `amx` | instruction set; `auto` picks AVX-512 when available, and AMX for batched prefill where it can run: AMX-INT8 for `runq` W8A8, AMX-BF16 with `LLAMA_PRECISION=bf16` (never for plain FP32); `amx` keeps AVX-512 for everything but the prefill GEMMs |
 | `LLAMA_PRECISION` (`run` only) | `fp32`, `bf16` | `bf16` runs batched prefill on BF16-packed weights, on AMX where it can run (needs a batch of 2 or more, the default on AVX-512); decode stays FP32 |
 | `LLAMA_Q8_ACTIVATIONS` (`runq` only) | `int8`, `fp32` | W8A8 (Q8_0 rule) or W8A32; W8A32 never uses the batched GEMM |
-| `LLAMA_SWIGLU_EXP` (`runq` only) | `vector`, `libm` | exponential of the batched W8A8 GEMM's SwiGLU epilogue: `vector` (default) is the AVX-512 polynomial of the attention kernels (about 2 ulp; not bitwise against the per-token GEMV, judged by the W8A8 gate); `libm` is `expf` per element, the previous default and the way back ([prefill-gap.md](prefill-gap.md)) |
-| `LLAMA_Q8_GEMM` (`runq` only) | `skewed`, `chunk` | AMX-INT8 batched GEMM kernel: `skewed` (default) quantizes the activations straight into tile order, packs the weight scales transposed (6% more packed bytes), overlaps each group's FP32 rescale with the next tile instructions and issues each tile store after the next half-step's tile products. Bitwise equal to `chunk`, the previous kernel, kept as the way back (decision tables in [prefill-gap.md](prefill-gap.md) and [gs64-gemm.md](gs64-gemm.md)) |
-| `LLAMA_Q8_KB_ORDER` (`runq` only) | `rows` | Order of the blocks of the tiled AMX-INT8 GEMM within each K-block: `rows`, the only order, runs each row block over all the worker's channel chunks of the piece, so its activation slice stays in L2 ([gs64-gemm.md](gs64-gemm.md)) |
-| `LLAMA_GEMV_STAGGER` (`runq` only) | `1` | the only setting (default since 25 November 2026): team member w of the Q8 decode GEMV starts its row share at block w (4 rows) and wraps, so simultaneous members stream addresses that differ by w blocks instead of by multiples of 2 MiB (stripe aliasing of 2 MiB pages, [gemv-stagger.md](gemv-stagger.md)). Same blocks, same outputs, same order inside each row: bitwise equal |
-| `LLAMA_TP_BATCH_REDUCE` | `interleaved`, `barrier` | two-socket batched W8A8 prefill: `interleaved` adds each stored 32-row block of the Wo and W2 partial sums into the residual while the projection still runs; `barrier` reduces after the whole projection, the previous form. Bitwise the same residual and logits in both modes ([prefill-gap.md](prefill-gap.md) section 10) |
-| `LLAMA_ATTN` | `tiled`, `split`, `amx` | batched prefill attention; default `amx` for W8A8 (`runq`), `tiled` otherwise; `LLAMA_ATTN=tiled` is the way back for W8A8 (`tiled` falls back to `split` without AVX-512); `amx` is flash attention with AMX-BF16 tile products (Q, K, P, V in BF16, FP32 online softmax; not bitwise, judged by the W8A8 gate; falls back to `tiled` without AMX; each socket keeps a persistent BF16 copy of its K/V, packed once per position, in its work region: 2 x local KV heads x head_dim x 2 bytes per position and layer, half the FP32 cache (8B: 128 KiB per token on one socket, 64 KiB per token and socket on two); decode still reads the FP32 cache; [prefill-gap.md](prefill-gap.md)) |
+| `LLAMA_SWIGLU_EXP` (`runq` only) | `vector`, `libm` | exponential of the batched W8A8 GEMM's SwiGLU epilogue: `vector` (default) is the AVX-512 polynomial of the attention kernels (about 2 ulp; not bitwise against the per-token GEMV, judged by the W8A8 gate); `libm` is `expf` per element, the previous default and the way back ([prefill-gap.md](results/prefill-gap.md)) |
+| `LLAMA_Q8_GEMM` (`runq` only) | `skewed`, `chunk` | AMX-INT8 batched GEMM kernel: `skewed` (default) quantizes the activations straight into tile order, packs the weight scales transposed (6% more packed bytes), overlaps each group's FP32 rescale with the next tile instructions and issues each tile store after the next half-step's tile products. Bitwise equal to `chunk`, the previous kernel, kept as the way back (decision tables in [prefill-gap.md](results/prefill-gap.md) and [gs64-gemm.md](results/gs64-gemm.md)) |
+| `LLAMA_Q8_KB_ORDER` (`runq` only) | `rows` | Order of the blocks of the tiled AMX-INT8 GEMM within each K-block: `rows`, the only order, runs each row block over all the worker's channel chunks of the piece, so its activation slice stays in L2 ([gs64-gemm.md](results/gs64-gemm.md)) |
+| `LLAMA_GEMV_STAGGER` (`runq` only) | `1` | the only setting (default since 25 November 2026): team member w of the Q8 decode GEMV starts its row share at block w (4 rows) and wraps, so simultaneous members stream addresses that differ by w blocks instead of by multiples of 2 MiB (stripe aliasing of 2 MiB pages, [gemv-stagger.md](results/gemv-stagger.md)). Same blocks, same outputs, same order inside each row: bitwise equal |
+| `LLAMA_TP_BATCH_REDUCE` | `interleaved`, `barrier` | two-socket batched W8A8 prefill: `interleaved` adds each stored 32-row block of the Wo and W2 partial sums into the residual while the projection still runs; `barrier` reduces after the whole projection, the previous form. Bitwise the same residual and logits in both modes ([prefill-gap.md](results/prefill-gap.md) section 10) |
+| `LLAMA_ATTN` | `tiled`, `split`, `amx` | batched prefill attention; default `amx` for W8A8 (`runq`), `tiled` otherwise; `LLAMA_ATTN=tiled` is the way back for W8A8 (`tiled` falls back to `split` without AVX-512); `amx` is flash attention with AMX-BF16 tile products (Q, K, P, V in BF16, FP32 online softmax; not bitwise, judged by the W8A8 gate; falls back to `tiled` without AMX; each socket keeps a persistent BF16 copy of its K/V, packed once per position, in its work region: 2 x local KV heads x head_dim x 2 bytes per position and layer, half the FP32 cache (8B: 128 KiB per token on one socket, 64 KiB per token and socket on two); decode still reads the FP32 cache; [prefill-gap.md](results/prefill-gap.md)) |
 | `LLAMA_ATTN_DECODE` | `split`, `group` | decode attention |
 | `LLAMA_KV_LAYOUT` | `head`, `rows` | K/V cache layout: `head` is `[kv_head][position][head_dim]` per layer (default since E5.4), `rows` is `[position][kv_head][head_dim]`; results are bitwise equal, `head` is faster at long contexts |
 
@@ -46,11 +74,21 @@ the machine (sockets, placement, prefill batch, AMX) are resolved as in its §2.
 | `LLAMA_PREFILL_GEMM` | `auto`, `on`, `off` | batched GEMM (`auto`: on where AVX-512 or AMX runs) or the per-row reference |
 | `LLAMA_PREFILL_LOGITS` | `last`, `all` | logits of the last prompt row only, or every row (diagnostic) |
 
+Unset or empty values select the defaults; invalid nonempty values fail at model initialization. The batch also respects
+the remaining prompt and the `-n` limit. A truncated prompt produces no sampled output. The prompt echo emits the same
+bytes, but flushes after each microbatch. Decode and the chat EOT caching use single-token forward calls. Unused prompt
+classifiers are skipped (`last`); `all` restores the per-row classifier of the per-token path for timing comparisons,
+and the all-row logits are not emitted in the report.
+
+With `LLAMA_SOCKETS=2` the FP32 engine runs each microbatch through the two-socket batched forward when the GEMM is on,
+and so does the Q8 engine for W8A8 (W8A32 stays per token, as on one socket). `LLAMA_PRECISION=bf16` and AMX-INT8 also run
+on two sockets: each socket packs its own shards (a `packed` region per socket in the report).
+
 ### Threads, sockets and placement
 
 | Variable | Values | Meaning |
 | --- | --- | --- |
-| `LLAMA_BACKEND` | `teams` | the only backend: persistent pinned worker teams. Any other value is an error; the OpenMP backend (`omp`) was removed ([audit](audit-2026-11.md) F2) |
+| `LLAMA_BACKEND` | `teams` | the only backend: persistent pinned worker teams. Any other value is an error; the OpenMP backend (`omp`) was removed ([audit](history/audit-2026-11.md) F2) |
 | `LLAMA_THREADS` | N | team size (default: every allowed CPU for one team; each socket's allowed physical cores with two sockets) |
 | `LLAMA_TOPOLOGY` | `auto`, `virtual:SxT`, `explicit:C0/H0/D0,C1/H1/D1` | socket/NUMA map: discovered, S fake unpinned sockets of T threads (tests), or explicit package/HBM/DDR nodes |
 | `LLAMA_SOCKETS` | `2` on a dual-socket HBM node, else `1` | tensor parallelism over two sockets. Unset, 2 is chosen only on a discovered topology whose two sockets each have an allowed HBM node, with auto topology and `LLAMA_PLACEMENT` unset or `hbm` |
@@ -58,7 +96,7 @@ the machine (sockets, placement, prefill batch, AMX) are resolved as in its §2.
 | `LLAMA_PLACEMENT` | `file` (one socket), `hbm` (two sockets on an HBM node) | `file\|hbm\|ddr\|hbm-only\|hybrid`. See [planned placement](#planned-placement) for strict and mixed configurations. |
 | `LLAMA_PLACEMENT_STRICT` | `1` for explicit tier placement, else `0` | require page-placement verification. `hbm-only` and `hybrid` require strict placement. |
 | `LLAMA_HBM_BUDGET_GIB` | `56` | per-socket HBM budget checked before reserving |
-| `LLAMA_THP` | `off`, `on`, `never` | transparent huge pages for owned regions: `on` asks for them (`MADV_HUGEPAGE`, regions aligned to 2 MiB); `off` (default) leaves the system's choice (a node with THP `[always]` backs the weights with 2 MiB pages anyway: `thp_bytes` in the report); `never` forces 4 KiB pages (`MADV_NOHUGEPAGE`; [gemv-stagger.md](gemv-stagger.md)) |
+| `LLAMA_THP` | `off`, `on`, `never` | transparent huge pages for owned regions: `on` asks for them (`MADV_HUGEPAGE`, regions aligned to 2 MiB); `off` (default) leaves the system's choice (a node with THP `[always]` backs the weights with 2 MiB pages anyway: `thp_bytes` in the report); `never` forces 4 KiB pages (`MADV_NOHUGEPAGE`; [gemv-stagger.md](results/gemv-stagger.md)) |
 | `LLAMA_VERIFY_SAMPLES` | `0` (every page) or N | pages sampled per region by the placement check |
 | `LLAMA_KV_VERIFY` | `1`, `0` | verify KV-cache page placement in the report |
 
@@ -69,15 +107,15 @@ the machine (sockets, placement, prefill batch, AMX) are resolved as in its §2.
 | `LLAMA_PROFILE=1` | per-phase times (and per socket, with the exchange split) at log level `info` and in the report |
 | `LLAMA_TP_CHECK=1` | compare both sockets' residual copies after every layer (bitwise) |
 | `LLAMA_TOKENS_OUT=FILE` | write prompt and generated token ids as JSON (generate mode) |
-| `LLAMA_BENCH_PREWARM_SECONDS=S` | `0` (off). Only with `--benchmark`; S from 0 through 3600. Before the timed work, runs untimed forward passes of the first min(prompt, 1,024) tokens from position 0 until S seconds of compute have passed, so the once-per-process kernel-mode stall of the node (6 to 14 s, early in compute; [hbm-ddr-research.md](hbm-ddr-research.md#fidelity-correction-26-november-2026)) does not land in the timed prefill or decode. The timed run is unchanged (same token trace; position, caches and metrics start as without it). A TTFT measured with it is a warm-process TTFT; a cold first request in a fresh process can include the stall. S = 30 is a margin over the longest stall seen. The report has `parameters.bench_prewarm_seconds` and `timing_seconds.bench_prewarm` |
-| `LLAMA_SYNTHETIC_KV=1`, `LLAMA_SYNTHETIC_KV_PRIME=N` | only in a `-DTINYLLAMA_SYNTHETIC_KV=ON` build (the default build ignores them): fill the `--warm-context` prefix of every K/V cache with a fixed pattern instead of forwarding tokens, after N real primer positions (0 through the warm context). Needs `--benchmark`, a positive generation length and `LLAMA_KV_LAYOUT=head`; works with every placement and keeps the BF16 K/V copy of `LLAMA_ATTN=amx` consistent (repacked by the next batch). The report has `parameters.synthetic_kv`, the token trace `synthetic_kv`; `tools/compare_generation.py` refuses such traces. For decode measurements at depths a real warm-up cannot reach in a job. `LLAMA_SYNTHETIC_KV_MIN_SECONDS=S` (default 30, `0` off; the same builds only) keeps repeating the primer until S seconds of real compute have passed before the fill: a node-wide kernel-mode stall of about 1.5 s (8B) to 14 s (70B) starts about 8.6 s after the first forward pass, and a decode window that overlaps it loses up to 46% of its rate (job 5950121). The earlier "up to about 3% low" held only for windows that ended before the stall; short real runs can hit it too ([hbm-ddr-research.md](hbm-ddr-research.md#fidelity-correction-26-november-2026)). The report has `synthetic_primer_seconds` and `synthetic_slowest_decode_step_seconds` |
+| `LLAMA_BENCH_PREWARM_SECONDS=S` | `0` (off). Only with `--benchmark`; S from 0 through 3600. Before the timed work, runs untimed forward passes of the first min(prompt, 1,024) tokens from position 0 until S seconds of compute have passed, so the once-per-process kernel-mode stall of the node (6 to 14 s, early in compute; [hbm-ddr-70b.md, Fidelity correction](results/hbm-ddr-70b.md#fidelity-correction-26-november-2026)) does not land in the timed prefill or decode. The timed run is unchanged (same token trace; position, caches and metrics start as without it). A TTFT measured with it is a warm-process TTFT; a cold first request in a fresh process can include the stall. S = 30 is a margin over the longest stall seen. The report has `parameters.bench_prewarm_seconds` and `timing_seconds.bench_prewarm` |
+| `LLAMA_SYNTHETIC_KV=1`, `LLAMA_SYNTHETIC_KV_PRIME=N` | only in a `-DTINYLLAMA_SYNTHETIC_KV=ON` build (the default build ignores them): fill the `--warm-context` prefix of every K/V cache with a fixed pattern instead of forwarding tokens, after N real primer positions (0 through the warm context). Needs `--benchmark`, a positive generation length and `LLAMA_KV_LAYOUT=head`; works with every placement and keeps the BF16 K/V copy of `LLAMA_ATTN=amx` consistent (repacked by the next batch). The report has `parameters.synthetic_kv`, the token trace `synthetic_kv`; `tools/compare_generation.py` refuses such traces. For decode measurements at depths a real warm-up cannot reach in a job. `LLAMA_SYNTHETIC_KV_MIN_SECONDS=S` (default 30, `0` off; the same builds only) keeps repeating the primer until S seconds of real compute have passed before the fill: a node-wide kernel-mode stall of about 1.5 s (8B) to 14 s (70B) starts about 8.6 s after the first forward pass, and a decode window that overlaps it loses up to 46% of its rate (job 5950121). The earlier "up to about 3% low" held only for windows that ended before the stall; short real runs can hit it too ([hbm-ddr-70b.md, Fidelity correction](results/hbm-ddr-70b.md#fidelity-correction-26-november-2026)). The report has `synthetic_primer_seconds` and `synthetic_slowest_decode_step_seconds` |
 | `LLAMA_LOADER_CHUNK`, `LLAMA_LOADER_MAX_READ` | test-only: `pread` sizes of the owned loader, so the tests reach the multi-chunk and short-read paths on small fixtures |
 | `LLAMA_SYSFS_ROOT`, `LLAMA_NUMA_FAULT` | test-only: fake sysfs tree, injected syscall errors |
 
 ### Retired
 
 These selected experimental paths whose code was removed after measurement; setting any of them is an error, so an old
-script cannot silently measure the default path under an old label. See [audit-2026-11.md](audit-2026-11.md).
+script cannot silently measure the default path under an old label. See [audit-2026-11.md](history/audit-2026-11.md).
 
 | Variable | Why it was removed |
 | --- | --- |
@@ -89,11 +127,11 @@ script cannot silently measure the default path under an old label. See [audit-2
 | `LLAMA_GEMV_SCHED` | finished sweep: FP32 GEMV is hybrid on jobs of 96 MiB or more and static below, Q8 is static (F5) |
 | `LLAMA_ATTN_ROW_BLOCK`, `LLAMA_ATTN_TILED_QUERIES`, `LLAMA_ATTN_TILED_ORDER` | finished E0/E2 sweeps: 4 rows per split task, 16 query vectors per tiled task, plan order (F5) |
 | `LLAMA_ATTN_WORKSPACE_MIB`, `LLAMA_GEMM_KC` | fixed at 32 MiB and the 1024 K block (F5) |
-| `LLAMA_TOPOLOGY_ALLOW_FAR_HBM` | accepted an explicit map that points a socket at the other socket's HBM, for the A6 remote-HBM control only ([numa-placement-validation.md](numa-placement-validation.md)) |
-| `LLAMA_TP_BATCH_REDUCE=wo` | the intermediate step that interleaved the Wo reduction only; `interleaved` does Wo and W2, `barrier` stays the way back ([prefill-gap.md](prefill-gap.md) section 10) |
-| `LLAMA_GEMV_STAGGER=0` | the unstaggered Q8 decode GEMV: bitwise equal, and exposed to the HBM stripe aliasing of 2 MiB pages ([gemv-stagger.md](gemv-stagger.md)) |
-| `LLAMA_Q8_KB_ORDER=chunks` | channel chunk outer order: bitwise equal to `rows`, which keeps the activation slice in L2 instead of re-reading it from LLC for every chunk ([gs64-gemm.md](gs64-gemm.md)) |
-| `LLAMA_Q8_GEMM=pipelined` | the tiled kernel without the later tile store: bitwise equal to `skewed` and slower ([gs64-gemm.md](gs64-gemm.md)); `chunk` stays the way back |
+| `LLAMA_TOPOLOGY_ALLOW_FAR_HBM` | accepted an explicit map that points a socket at the other socket's HBM, for the A6 remote-HBM control only ([numa-placement.md, Validation record](results/numa-placement.md#validation-record)) |
+| `LLAMA_TP_BATCH_REDUCE=wo` | the intermediate step that interleaved the Wo reduction only; `interleaved` does Wo and W2, `barrier` stays the way back ([prefill-gap.md](results/prefill-gap.md) section 10) |
+| `LLAMA_GEMV_STAGGER=0` | the unstaggered Q8 decode GEMV: bitwise equal, and exposed to the HBM stripe aliasing of 2 MiB pages ([gemv-stagger.md](results/gemv-stagger.md)) |
+| `LLAMA_Q8_KB_ORDER=chunks` | channel chunk outer order: bitwise equal to `rows`, which keeps the activation slice in L2 instead of re-reading it from LLC for every chunk ([gs64-gemm.md](results/gs64-gemm.md)) |
+| `LLAMA_Q8_GEMM=pipelined` | the tiled kernel without the later tile store: bitwise equal to `skewed` and slower ([gs64-gemm.md](results/gs64-gemm.md)); `chunk` stays the way back |
 
 ## Planned placement
 
@@ -113,7 +151,7 @@ prefill weights to DDR. The two layer controls accept `auto` or an exact count o
 the classifier, original weights, and KV in that order. Each layer choice is symmetric across TP sockets.
 
 `LLAMA_HYBRID_SPLIT=layers|rows` (default `layers`, today's serial layer split) chooses what `hybrid` splits. With `rows`
-(Q8 checkpoints; [concurrent-tiers.md](concurrent-tiers.md)) every layer's weights are in HBM except the last rows of each
+(Q8 checkpoints; [concurrent-tiers.md](results/concurrent-tiers.md)) every layer's weights are in HBM except the last rows of each
 large matrix (Wq, Wk, Wv, Wo, W1, W3, W2), which sit in the socket's DDR arena, and the decode GEMV serves both tiers
 at once inside one team job. Output is bitwise that of the unsplit weights.
 
@@ -140,7 +178,7 @@ With `LLAMA_ATTN=amx` (the W8A8 default on AMX hosts) the persistent BF16 copy o
 and reported as `placement_plan.kv_bf16_layer_bytes` and `kv.bf16_copy`. `scripts/hbm-ddr.sbatch` applies the engine's own
 defaults; `KERNELS`, `PREFILL_BATCH`, `ATTN`, `ATTN_DECODE`, `KV_LAYOUT`, `PREFILL_LOGITS`, `THP` select a value and
 `LEGACY=1` restores the AVX-512, M = 64, tiled-attention settings of the first pilot. Design and checks:
-`docs/hbm-ddr-placement.md`.
+`docs/results/hbm-ddr-placement.md`.
 
 Planned execution requiring every prompt position's logits must set `LLAMA_PREFILL_LOGITS=all` so the planner can
 admit its output buffers and any BF16 classifier pack. An explicit `LLAMA_TOPOLOGY=virtual:2x3` can exercise the
@@ -149,3 +187,73 @@ same layouts and kernels without physical NUMA binding. Those reports carry `sim
 The generate-mode report includes `phase_epoch_ns` for aligning interval counters with prefill and decode. The
 prefill window starts after any retained-context warm-up and ends before the prompt's KV verification. The decode
 window begins just before the first decode forward and ends before final KV verification and teardown.
+
+## The `--json` report
+
+`--json PATH` writes a separate file (`src/app/report.c`). It must not alias the checkpoint, tokenizer or prompt file
+(hardlinks and symlinks included), and its parent directory must exist. The report is JSON with `schema_version` 2 and a
+UTC timestamp. Ordinary fatal errors produce `status: "error"` with the message when a usable `--json` path was given, and
+exit nonzero; signals, abrupt termination and failures writing the report cannot guarantee one. Unavailable or unmeasured
+values are `null`, never invented zeros or nonfinite numbers. UTF-8 is preserved, invalid bytes are escaped as U+00xx. The
+prompt is included for reproducibility. No checkpoint hash is computed (that would read every weight at startup).
+
+| Section | Content |
+| --- | --- |
+| `status`, `error`, `stop_reason` | `completed` or `error`; why generation stopped (`stop_token`, `generation_limit`, `step_limit`, `user_exit`, `plan_only`) |
+| `model` | checkpoint path, `precision` (`fp32`, `bf16_from_fp32`, `int8_q8_0`, `int8_q8_0_w8a32`), `checkpoint_format`, `quantization_group_size`, the header `configuration`, `name`, `parameter_count` (stored parameters, scales and legacy tables excluded, a tied classifier counted once) |
+| `system` | OS, host name, kernel, architecture, online CPUs, the reporting thread's affinity mask, online NUMA nodes |
+| `build` | compiler, `mode` (the preset), `flags`, `kernels`, `attention`, `attention_decode`, `kv_layout`, `q8_gemm`, `q8_kb_order`, `gemv_stagger`, `swiglu_exp`, `tp_batch_reduce`, `amx_permission` |
+| `parameters` | the request: mode, sampling, limits, prompt, `prefill_batch`, `prefill_logits`, `bench_prewarm_seconds`, `warm_context` (and the synthetic K/V fields in a synthetic build) |
+| `tokens` | `input_prompt`, `processed_prompt`, `generated_output`, `forward_passes`, `decode_steps`, `sampled`, `sampled_stop` |
+| `timing_seconds` | the boundaries below |
+| `throughput_tokens_per_second` | `prefill` = processed_prompt / prefill, `decode` = decode_steps / decode, `overall_forward` = forward_passes / total_inference, `output` = generated_output / total_inference; null unless both count and time are positive |
+| `profile_seconds` | with `LLAMA_PROFILE=1`, per stage (`prefill`, `decode`): forward time, forward pass count, wall time per forward-pass phase, and `other` (forward time outside every phase); otherwise null |
+| `runtime` | `backend` (`teams`), `sockets`, `placement`, `thp`, `precision_mode`, `prefill_batch`, `prefill_logits`, `kernels_prefill` |
+| `topology`, `topology_error` | per socket: package, CPUs, DDR and HBM node and whether each is allowed, classification; allowed memory nodes and CPUs |
+| `teams` | per team: threads, pinned CPUs, `affinity_verified` |
+| `regions` | every bound region: role, socket, node, bytes, THP requested and backed, verification (`full`, `sampled`, `unverified`) and page counts |
+| `kv` | reserved, resident and active bytes of the K/V caches, node, page verification, the BF16 copy if any, and the same at `after_prompt` |
+| `placement_plan` | the planned placement (null for the legacy modes) |
+| `phase_epoch_ns` | `prefill_start`, `prefill_end`, `decode_start`, `decode_end` on the monotonic clock, for aligning interval counters ([planned placement](#planned-placement)) |
+| `prefill` | `microbatches`, `tokens`, `seconds`, `logits_rows` |
+| `phase_seconds` | always null (a placeholder of schema 2) |
+| `memory_bytes` | file and mapping size, per-category allocation peaks (KV cache, activations, dequantized embedding, metadata, tokenizer, sampler, prompt buffers, owned weights, packed weights), `explicit_allocations_peak`, `peak_resident` |
+
+All durations use `CLOCK_MONOTONIC`. No warm-up pass is discarded (except the explicit `LLAMA_BENCH_PREWARM_SECONDS` and
+`--warm-context`, which are timed apart). Mapping is lazy: first-touch and page-fault cost belongs to the operation that
+incurs it.
+
+| Field under `timing_seconds` | Boundary |
+| --- | --- |
+| `checkpoint_load` | open, stat, read, validate and map, plus the construction of weight views (and owned placement) |
+| `tokenizer_init` | vocabulary file parsing and allocations, excluding lazy lookup sorting |
+| `runtime_init` | activation, KV and scratch allocation plus sampler initialization |
+| `prompt_tokenization` | token buffer allocation and encode, including first-use vocabulary sort; chat includes template assembly |
+| `prefill` | sum of the forward-call durations of the prompt microbatches, including the last prompt position |
+| `decode` | sum of the forward-call durations of previously sampled tokens; chat includes the stop-marker cache pass. Sampling and printing are excluded |
+| `total_inference` | from tokenization start through generation completion, including sampling and text output; chat sums active turns, excluding input waits |
+| `end_to_end` | main entry through final runtime cleanup before report serialization; includes file prompt reading and chat input waits |
+| `time_to_first_token` | tokenization start to the availability of the first non-stop output token, before printing it; null if none. Excludes model and tokenizer setup |
+| `average_time_per_generated_token` | total_inference / non-stop output count |
+| `average_decode_step` | decode / decode forward passes |
+| `bench_prewarm`, `warm_context` | the untimed prewarm and retained-context fill, when asked for |
+| `weight_pack`, `placement_populate`, `placement_verify` | BF16 or AMX-INT8 packing, and the copy into and verification of owned regions |
+
+Timing components are nested: do not add `total_inference` to its subcomponents, or `end_to_end` to anything. Token
+counts always satisfy `forward_passes = processed_prompt + decode_steps` and `sampled = generated_output + sampled_stop`.
+The first output uses the final prompt logits, so a three-token completion normally has two decode steps; stops are not
+output tokens. Decode throughput is based on executed passes, not the output count. `forward_passes` counts tokens, not
+calls; `prefill.microbatches` counts the calls.
+
+Memory category fields are simultaneous per-category allocation peaks; `explicit_allocations_peak` is the maximum
+simultaneous total, not the sum of category peaks. Allocator headers, libc, stdio, PCRE2 internals and stack memory are
+excluded. `peak_resident` is getrusage's process-wide high-water mark (bytes on macOS, KiB converted to bytes on Linux).
+Mapping size is not resident memory.
+
+A small report can be produced without a model download, from the synthetic fixtures of the tests:
+
+```sh
+python3 tests/support/fixtures.py build/fixtures
+build/release/run build/fixtures/fp32.bin -z build/fixtures/tokenizer.bin \
+  --benchmark -i A -t 0 --generation-length 3 --no-text --json build/fixtures/synthetic.json
+```

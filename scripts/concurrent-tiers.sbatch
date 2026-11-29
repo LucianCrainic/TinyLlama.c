@@ -7,7 +7,7 @@
 #SBATCH --mem=0
 #SBATCH --time=06:00:00
 
-# Concurrent placement of the decode GEMV weights (docs/concurrent-tiers.md): LLAMA_HYBRID_SPLIT=rows against hbm-only,
+# Concurrent placement of the decode GEMV weights (docs/results/concurrent-tiers.md): LLAMA_HYBRID_SPLIT=rows against hbm-only,
 # serial layer-hybrid and ddr. Submit to one Flat node with both HBM nodes allowed; the cells of one job share the node.
 # Required: ROOT (tree under test), OUT (new directory), STAGE, PYTHON.
 #   STAGE=check   build ROOT, run the full ctest tier, then the bitwise checks: the per-position logits (decode and

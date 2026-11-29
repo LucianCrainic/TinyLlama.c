@@ -1,4 +1,4 @@
-"""Tests of tools/hybrid_limits.py (the limits model of docs/plans/hybrid-limits.md): the arithmetic against numbers the sources
+"""Tests of tools/hybrid_limits.py (the limits model of docs/research/hybrid-limits.md): the arithmetic against numbers the sources
 state, the model's internal consistency, and that the generated tables of the document are the tool's current output. Stdlib only;
 no cluster, no engine."""
 import contextlib
@@ -11,13 +11,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools'))
 import hybrid_limits as hl  # noqa: E402
 
-DOC = ROOT/'docs'/'plans'/'hybrid-limits.md'
+DOC = ROOT/'docs'/'research'/'hybrid-limits.md'
 M70, M8 = hl.MODELS['70B'], hl.MODELS['8B']
 
 
 class SizeTests(unittest.TestCase):
     def test_70b_parameters_and_bytes(self):
-        # 69.5 G multiply-adds per decoded token; 73.85 GB at gs64 (docs/plans/hbm-capacity-study.md section 2), 36.9 GB per socket
+        # 69.5 G multiply-adds per decoded token; 73.85 GB at gs64 (docs/research/hbm-capacity-study.md section 2), 36.9 GB per socket
         self.assertAlmostEqual(M70.decode_params() / 1e9, 69.50, places=2)
         self.assertAlmostEqual(hl.weight_bytes(M70, 64, 1) / 1e9, 73.85, delta=0.01)
         self.assertAlmostEqual(hl.weight_bytes(M70, 64, 2) / 1e9, 36.92, delta=0.01)

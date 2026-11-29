@@ -1,4 +1,4 @@
-"""Synthetic sysfs trees shaped like /sys on CRESCO8 hbm14 (contents are made up)."""
+"""Synthetic sysfs trees shaped like /sys on CRESCO8 node A (contents are made up)."""
 from pathlib import Path
 
 GIB = 1024 * 1024
@@ -30,7 +30,7 @@ def build(root, *, packages=2, cores=56, smt=1, ddr_per_package=1, hbm=(2, 3), n
     """Package p owns cores [p*cores, (p+1)*cores) and, with smt=2, siblings offset by packages*cores.
 
     DDR nodes are numbered first (package-major), then the CPU-less `hbm` nodes. HBM node hbm[p] is
-    nearest to package p (distance 13 local, 23 remote, as on hbm14)."""
+    nearest to package p (distance 13 local, 23 remote, as on node A)."""
     root = Path(root)
     total_cores = packages * cores
     ncpu = total_cores * smt
@@ -88,7 +88,7 @@ def build(root, *, packages=2, cores=56, smt=1, ddr_per_package=1, hbm=(2, 3), n
 
 
 def flat(root, **kw):
-    """hbm14 in Flat mode: 4 nodes, 112 cores, DDR 0/1, HBM 2/3."""
+    """node A in Flat mode: 4 nodes, 112 cores, DDR 0/1, HBM 2/3."""
     return build(root, **kw)
 
 

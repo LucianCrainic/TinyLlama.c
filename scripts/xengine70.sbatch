@@ -7,7 +7,7 @@
 #SBATCH --mem=0
 #SBATCH --time=01:20:00
 
-# 70B cross-engine comparison (docs/xengine-70b.md). Usage: ROOT OUT SNAPSHOT CPP VLLM_IMAGE PROMPTS MODE
+# 70B cross-engine comparison (docs/results/xengine-70b.md). Usage: ROOT OUT SNAPSHOT CPP VLLM_IMAGE PROMPTS MODE
 # MODE: c-fp32, c-q8, c-q8-hbm, cpp-fp32, cpp-q8, cpp-q8-hbm, vllm-fp32. PROMPTS holds short.ids.txt and long.ids.txt (the
 # whitespace-delimited form of tools/xengine70/prompts/*.ids.json); the checkpoints are in ../models next to it.
 # The C engine's own defaults apply to everything this comparison does not fix: it sets the socket and thread counts, the
@@ -15,10 +15,10 @@
 # TOPOLOGY (LLAMA_TOPOLOGY; unset: discovered), KERNELS, ATTN, ATTN_DECODE, KV_LAYOUT, THP, Q8_ACTIVATIONS (each becomes the
 # LLAMA_* knob of the same name), and LEGACY=1 for the configuration of the earlier 70B comparison work (KERNELS=avx512
 # ATTN=tiled ATTN_DECODE=group KV_LAYOUT=head THP=off Q8_ACTIVATIONS=int8; any option set explicitly wins over it). The
-# Q8 rows of docs/xengine-70b.md were measured before the gs32 AMX and VNNI kernels existed; re-run the c-q8 modes to refresh.
+# Q8 rows of docs/results/xengine-70b.md were measured before the gs32 AMX and VNNI kernels existed; re-run the c-q8 modes to refresh.
 # C modes also take PLACEMENT (default ddr, or hbm-only for *-hbm) and HYBRID_WEIGHTS_HBM_LAYERS, HYBRID_KV_HBM_LAYERS,
 # HYBRID_PACKED (LLAMA_HYBRID_*). With the AMX packed copy, 70B hbm-only exceeds the HBM budget; the HBM rows of
-# docs/xengine-70b.md use PLACEMENT=hybrid HYBRID_WEIGHTS_HBM_LAYERS=80 HYBRID_KV_HBM_LAYERS=80 HYBRID_PACKED=ddr.
+# docs/results/xengine-70b.md use PLACEMENT=hybrid HYBRID_WEIGHTS_HBM_LAYERS=80 HYBRID_KV_HBM_LAYERS=80 HYBRID_PACKED=ddr.
 set -euo pipefail
 root=$(realpath "$1")
 out=$2

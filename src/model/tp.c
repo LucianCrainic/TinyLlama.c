@@ -915,7 +915,7 @@ static void quantize_batch(const Tp *tp, int8_t *q, float *scales, const float *
 }
 
 /* RMSNorm of the batch into xb, then (W8A8) its quantization for the next product. The tiled kernel takes both
- * in one pass over the rows (fix 5 of docs/prefill-gap.md; the same k_rmsnorm and k_quantize, so bitwise equal); its
+ * in one pass over the rows (fix 5 of docs/results/prefill-gap.md; the same k_rmsnorm and k_quantize, so bitwise equal); its
  * time is then counted as quantize. */
 static void norm_quantize_batch(Tp *tp, TpSocket *sk, int s, const float *weight) {
   int m = tp->bcount, dim = tp->c.dim;
@@ -1798,7 +1798,7 @@ static unsigned ddr_fraction_setting(const char *value) {
 /* The DDR fraction `auto` picks: the smallest one (to 0.1%) at which every socket's HBM charge fits its budget, found by
  * bisection (the charge falls monotonically as the fraction grows, including rounded arenas); when everything fits in
  * HBM already, AUTO_BALANCE_PPM, the share at which the engine's Q8 GEMV over the 70B shard measured fastest with 14 of 56
- * members on the DDR rows (docs/concurrent-tier-bandwidth.md E5, r = 0.2). If even MAX_DDR_PPM does not fit, that value
+ * members on the DDR rows (docs/results/concurrent-tier-bandwidth.md E5, r = 0.2). If even MAX_DDR_PPM does not fit, that value
  * is returned and the admission check reports the overflow. */
 static unsigned auto_ddr_ppm(Tp *tp) {
   PlacementPlan *plan = &tp->plan;

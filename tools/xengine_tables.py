@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Markdown tables of the cross-engine results (docs/xengine-results.md) from the runs.csv of tools/xengine_summary.py.
+"""Markdown tables of the cross-engine results (docs/results/xengine-8b.md) from the runs.csv of tools/xengine_summary.py.
 
     tools/xengine_tables.py runs.csv [--only T1a,T2,...]
 
@@ -15,7 +15,7 @@ import sys
 ENG = {'c': 'llama3.x.c', 'llamacpp': 'llama.cpp', 'vllm': 'vLLM'}
 TIER = {'A': 'HBM', 'B': 'DDR', 'cache': 'Cache'}
 JOB = {'A': '5892201', 'B': '5892202', 'cache': '5892196'}
-ROOF = {'hbm': 552.0, 'ddr': 262.0}  # GB/s per socket, docs/hbm-roofline.md (local reads)
+ROOF = {'hbm': 552.0, 'ddr': 262.0}  # GB/s per socket, docs/research/hbm-roofline.md (local reads)
 NOMINAL_GB = 7.97  # INT8 Q8_0 weights read per decoded token (7974764544 B)
 NOMINAL_VLLM_GB = 8.03  # 6.98 GB int8 layers + 1.05 GB bf16 lm_head (derived from the architecture)
 KV_ELEMS = 32 * 2 * 1024  # layers x (K,V) x kv dim: elements of KV per context position

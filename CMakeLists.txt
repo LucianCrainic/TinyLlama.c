@@ -49,7 +49,7 @@ separate_arguments(_tl_omp UNIX_COMMAND "${_tl_omp}")
 list(REMOVE_ITEM _tl_omp 0)
 if(NOT _tl_omp STREQUAL "")
   unset(OPENMP CACHE)
-  message(FATAL_ERROR " OPENMP is no longer supported: the OpenMP backend was removed (docs/audit-2026-11.md F2); every build runs on the worker teams")
+  message(FATAL_ERROR " OPENMP is no longer supported: the OpenMP backend was removed (docs/history/audit-2026-11.md F2); every build runs on the worker teams")
 endif()
 
 # ------------------------------------------------------------------------------------------------------- options

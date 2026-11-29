@@ -2,7 +2,7 @@
 from the schema-v2 reports and the .stderr files of a campaign directory. Called by summarize_campaign.py; every function
 returns Markdown lines and an empty list when the campaign has no data for it.
 
-Definitions (docs/plans/B-tensor-parallel/B7-two-socket-decode-campaign.md section 6, study 8.3 and 10.4):
+Definitions (the B7 findings in docs/results/phase-checks.md, study 8.3 and 10.4):
 
 * Per-socket phase table. A profiled two-socket run (LLAMA_PROFILE=1, log level info) logs one line per stage and socket
   ("tp decode socket S (N tokens, ms/token, ...): qkv=... x_add=..."). Columns are ms per token: qkv, attention, wo, ffn

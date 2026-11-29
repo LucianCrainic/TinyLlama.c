@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tables of one scripts/concurrent-tiers.sbatch STAGE=bench results directory (docs/concurrent-tiers-validation.md).
+"""Tables of one scripts/concurrent-tiers.sbatch STAGE=bench results directory (docs/results/concurrent-tiers.md, Validation record).
 
     tools/concurrent_tiers_summary.py DIR [--reference CELL] [--guard 0.05] [--json]
 

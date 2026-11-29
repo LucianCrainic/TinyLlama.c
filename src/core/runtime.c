@@ -109,7 +109,7 @@ void memory_free(void *pointer) {
   free(block);
 }
 
-/* Knobs that selected experimental paths the measurements did not adopt; their code is gone (docs/audit-2026-11.md). A
+/* Knobs that selected experimental paths the measurements did not adopt; their code is gone (docs/history/audit-2026-11.md). A
  * script that still sets one would silently measure the default path under the old label, so refuse to start instead. */
 void check_retired_knobs(void) {
   static const char *const retired[][2] = {

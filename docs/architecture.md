@@ -3,13 +3,14 @@
 This document describes the engine as it is in the tree: what it supports, how a token flows through it, where memory
 lives, and why each performance technique exists. Measured numbers are quoted with the results document they come from;
 everything here was measured on CRESCO8 Flat-mode nodes (2 x Xeon Max 9480, 56 cores and 64 GB HBM2e per socket, NUMA
-nodes 0/1 = DDR, 2/3 = HBM). The knob reference is [configuration.md](configuration.md); the cleanup audit that produced
-this document is [audit-2026-11.md](audit-2026-11.md).
+nodes 0/1 = DDR, 2/3 = HBM). The knob reference is [configuration.md](configuration.md); the cluster workflow is [cluster.md](cluster.md); the cleanup audit that produced
+this document is [audit-2026-11.md](history/audit-2026-11.md). How to build and test it is in
+[building-and-testing.md](building-and-testing.md).
 
 ## 1. What the engine is
 
-A dependency-free C11 inference engine for Llama 3.x text models (1B, 3B, 8B; GQA, RoPE scaling of 3.1/3.2, tied or untied
-embeddings), derived from llama2.c. It runs one request at a time (single-stream generate or chat) on CPUs, and is tuned for
+A dependency-free C11 inference engine for Llama 3.x text models (1B, 3B, 8B and 70B, see the
+[README](../README.md#supported-models); GQA, RoPE scaling of 3.1/3.2, tied or untied embeddings), derived from llama2.c. It runs one request at a time (single-stream generate or chat) on CPUs, and is tuned for
 dual-socket Sapphire Rapids with HBM in Flat mode. It builds and passes its tests on macOS (arm64, scalar kernels and
 emulated AVX-512/AMX) and on Linux x86-64.
 
@@ -20,8 +21,8 @@ Two executables share every source file except the forward pass:
 | `run` (`src/model/format_fp32.c`, `src/model/engine.c`) | FP32 v3 (`tools/export.py`) | FP32; optional BF16 packed copy for prefill | FP32 |
 | `runq` (`src/model/format_q8.c`, `src/model/engine.c`) | Q8_0 v3 | int8 with one FP32 scale per group of `gs` inputs | int8 per group (W8A8, default) or FP32 (W8A32) |
 
-The checkpoint format, tokenizer format and chat template are specified in [phase2.md](phase2.md); the build modes are
-the CMake presets described in the [README](../README.md).
+The checkpoint format, tokenizer format and chat template are specified in [section 11](#11-model-formats); the build
+modes are the CMake presets of [building-and-testing.md](building-and-testing.md).
 
 ## 2. Status of every feature
 
@@ -31,50 +32,50 @@ exists for tests and measurements only and is never a deployment setting.
 | Feature | Status | Evidence |
 | --- | --- | --- |
 | Scalar reference kernels (original llama2.c operation order) | Default where AVX-512 is absent | `tests/unit/kernels.c` (double-precision references) |
-| AVX-512 GEMV / attention / norm kernels | Default on AVX-512 + VNNI CPUs | [kernels.md](kernels.md) |
-| Persistent worker teams | The only backend | [F2](plans/00-foundations/F2-worker-teams.md): decode +4% to +11% against OpenMP; one-socket A/B in [audit-2026-11.md](audit-2026-11.md) §6 |
-| Batched prefill (`LLAMA_PREFILL_BATCH=M`) | Default where the batched GEMM runs (AVX-512, AMX): section 2.1 | [batched-prefill.md](batched-prefill.md): 8B 2048-token TTFT 121 s to 10.5 s |
-| AMX-INT8 prefill for Q8_0 (`LLAMA_KERNELS=amx`, `runq`) | Default for W8A8 batched prefill where AMX can run | [numa-tp-prefill-results.md](numa-tp-prefill-results.md) §7: 3.4x AVX-512 Q8 |
+| AVX-512 GEMV / attention / norm kernels | Default on AVX-512 + VNNI CPUs | [section 10](#10-kernels); measured in [simd-kernels.md](results/simd-kernels.md) |
+| Persistent worker teams | The only backend | [F2](results/phase-checks.md#f2-persistent-worker-teams): decode +4% to +11% against OpenMP; one-socket A/B in [audit-2026-11.md](history/audit-2026-11.md) §6 |
+| Batched prefill (`LLAMA_PREFILL_BATCH=M`) | Default where the batched GEMM runs (AVX-512, AMX): section 2.1 | [batched-prefill.md](results/batched-prefill.md): 8B 2048-token TTFT 121 s to 10.5 s |
+| AMX-INT8 prefill for Q8_0 (`LLAMA_KERNELS=amx`, `runq`) | Default for W8A8 batched prefill where AMX can run | [numa-tp-prefill.md](results/numa-tp-prefill.md) §7: 3.4x AVX-512 Q8 |
 | AMX-BF16 prefill for FP32 (`LLAMA_PRECISION=bf16`, on AMX under `auto`) | Opt-in by user decision (BF16 never silent) | same, 3.6x the AVX-512 FP32 GEMM |
-| Engine-owned, verified placement (`LLAMA_PLACEMENT=hbm\|ddr`) | Opt-in on one socket; two sockets always own their shards, in HBM by default on an HBM node | [numa-placement.md](numa-placement.md) |
-| Two-socket tensor parallelism (`LLAMA_SOCKETS=2`) | Default on a node whose two sockets each have an HBM node | [tensor-parallel.md](tensor-parallel.md): 8B decode 1.87-1.99x one socket |
-| Fused tiled prefill attention (`LLAMA_ATTN=tiled`) | Default for batched prefill | [attention-results.md](attention-results.md): 1.55x TTFT at 8B/8192 |
+| Engine-owned, verified placement (`LLAMA_PLACEMENT=hbm\|ddr`) | Opt-in on one socket; two sockets always own their shards, in HBM by default on an HBM node | [numa-placement.md](results/numa-placement.md) |
+| Two-socket tensor parallelism (`LLAMA_SOCKETS=2`) | Default on a node whose two sockets each have an HBM node | [tensor-parallel.md](results/tensor-parallel.md): 8B decode 1.87-1.99x one socket |
+| Fused tiled prefill attention (`LLAMA_ATTN=tiled`) | Default for FP32 and BF16 batched prefill | [prefill-attention.md](results/prefill-attention.md): 1.55x TTFT at 8B/8192 |
 | Split-K prefill attention (`LLAMA_ATTN=split`) | Opt-in (reproduces runs before E4) | same |
-| Split-K decode attention (`LLAMA_ATTN_DECODE=split`) | Default | [decode-attention-results.md](decode-attention-results.md) |
+| Split-K decode attention (`LLAMA_ATTN_DECODE=split`) | Default | [decode-attention.md](results/decode-attention.md) |
 | GQA-group decode attention (`LLAMA_ATTN_DECODE=group`) | Opt-in, value gates missed; candidate for long contexts | same, §7 |
-| W8A32 Q8 decode (`LLAMA_Q8_ACTIVATIONS=fp32`) | Opt-in | [kernels.md](kernels.md) |
-| Transparent huge pages for owned regions (`LLAMA_THP=on`) | Opt-in; measured neutral | [numa-placement.md](numa-placement.md) |
+| W8A32 Q8 decode (`LLAMA_Q8_ACTIVATIONS=fp32`) | Opt-in | [section 10](#10-kernels); [simd-kernels.md](results/simd-kernels.md) |
+| Transparent huge pages for owned regions (`LLAMA_THP=on`) | Opt-in; measured neutral | [numa-placement.md](results/numa-placement.md) |
 | Profile (`LLAMA_PROFILE=1`), JSON report (`--json`), `LLAMA_TP_CHECK=1` | Diagnostic | section 9 |
-| Head-major K/V cache (`LLAMA_KV_LAYOUT=head`) | Default since E5.4 (owner decision 2026-11-20); `rows` is opt-in and bitwise equal | [decode-attention-results.md](decode-attention-results.md) §8, §9: 1B decode at 32768 one socket 1.34x FP32, 1.65x W8A8 |
-| AMX flash attention (E3) | Not implemented (postponed; the `LLAMA_ATTN=amx` placeholder was removed in F5) | [E-followups](plans/E-followups/README.md) |
+| Head-major K/V cache (`LLAMA_KV_LAYOUT=head`) | Default since E5.4 (owner decision 2026-11-20); `rows` is opt-in and bitwise equal | [decode-attention.md](results/decode-attention.md) §8, §9: 1B decode at 32768 one socket, head alone with the default `split` 1.19x FP32, 1.36x W8A8; `(head, group)` against `(rows, split)` 1.34x, 1.65x |
+| AMX prefill attention (`LLAMA_ATTN=amx`) | Default for W8A8 batched prefill (decision record 24); not bitwise equal to `tiled`, passes the W8A8 and Hugging Face gates | [prefill-gap.md](results/prefill-gap.md), [decisions.md](history/decisions.md) |
 
-Removed after measurement (setting their knobs is an error, see [audit-2026-11.md](audit-2026-11.md)): the packed4 FP32 decode
+Removed after measurement (setting their knobs is an error, see [audit-2026-11.md](history/audit-2026-11.md)): the packed4 FP32 decode
 layout, the unfused and two-barrier decode reductions, the counter team join, the reduction trace, the OpenMP backend
 (`LLAMA_BACKEND=omp`, the former OpenMP build), and the knobs of finished sweeps (GEMV schedule, attention row block, tiled queries
 and order, attention workspace, GEMM K block; F5).
 
 ### 2.1 How the defaults are resolved
 
-The defaults follow the decisions of the final campaign ([numa-tp-prefill-results.md](numa-tp-prefill-results.md) §7),
+The defaults follow the decisions of the final campaign ([numa-tp-prefill.md](results/numa-tp-prefill.md) §7),
 set on 20 November 2026. Each rule applies only while its own knob is unset, and the report records what was chosen.
 
 | Choice | Rule when unset |
 | --- | --- |
 | Sockets | 2 when the discovered topology has two sockets with allowed CPUs, each with an HBM node in the job's allowed memory (Flat mode on a Xeon Max), and neither `LLAMA_TOPOLOGY` nor `LLAMA_PLACEMENT=file\|ddr` is set; else 1. A job bound to one socket (`numactl --cpunodebind`, a one-socket allocation) therefore keeps one |
 | Placement | `hbm` with two sockets on such a node (each socket's shards in its own HBM, verified), `file` otherwise |
-| Prefill batch | where the batched GEMM runs (AVX-512 or AMX, or `LLAMA_PREFILL_GEMM=on`): 128 rows for FP32 on one socket, 64 on two, 256 for W8A8 and AMX-BF16; 1 on the scalar kernels, with `LLAMA_PREFILL_GEMM=off`, and for W8A32 |
+| Prefill batch | where the batched GEMM runs (AVX-512 or AMX, or `LLAMA_PREFILL_GEMM=on`): 128 rows for FP32 on one socket, 64 on two, 1024 for W8A8 on AMX-INT8, 256 for the other W8A8 kernels and for AMX-BF16; 1 on the scalar kernels, with `LLAMA_PREFILL_GEMM=off`, and for W8A32 |
 | Kernels | `auto`: AVX-512 where available, scalar otherwise. Batched prefill then takes AMX where it can run: AMX-INT8 for `runq` W8A8 (group size a multiple of 64, or 32 when dim and hidden_dim are multiples of 128), AMX-BF16 when `LLAMA_PRECISION=bf16` was asked for. An FP32 checkpoint without it never gets AMX or asks for the tile permission (BF16 stays a user decision) |
 
 To reproduce a run made before these defaults, set `LLAMA_SOCKETS=1 LLAMA_PREFILL_BATCH=1 LLAMA_KERNELS=avx512` (and
 `LLAMA_ATTN=split` for runs before E4, `LLAMA_KV_LAYOUT=rows` for runs before E5.4; the layout changes speed, never results). The campaign scripts at tag `campaigns-2026-11` did this job-wide; `scripts/cresco8.sbatch` runs at the defaults. Runs made
 on OpenMP now run on worker teams of the same size: decode is 5-8% faster there and prefill within 2% (6.5% slower for 1B
-FP32), see [audit-2026-11.md](audit-2026-11.md) §6.
+FP32), see [audit-2026-11.md](history/audit-2026-11.md) §6.
 
 ## 3. Source map
 
 ```
 src/app/app.c                  CLI: options, prompt handling, prefill/decode loop, --warm-context, chat
-src/app/report.c               the schema-v1 JSON performance report (--json)
+src/app/report.c               the schema-v2 JSON performance report (--json)
 src/model/engine.c             the engine API of both formats: checkpoint mapping, the prefill policy of each format,
                                the per-token prefill loop; drives the shard engine
 src/model/format_fp32.c        the format of the FP32 executable (run): engine_q8 = 0
@@ -143,7 +144,7 @@ straight into the cache, as before E5.4.
 | Batched | `forward_batch` | GEMM: FP32 `k_gemm_f32`, BF16/AMX `k_gemm_bf16`, Q8 `k_gemm_q8` (portable, VNNI, AMX-INT8); Wo/W2 `GEMM_ADD` on one socket, M x dim partials and a barrier reduction on two | `k_attention_batch_kv` | prompt microbatches with M > 1 (and M = 1 in BF16 mode) |
 
 Both paths are written once for both socket counts: one socket is S = 1 of the shard planner, where every shard is the
-whole tensor (F3 step 2, [audit-2026-11.md](audit-2026-11.md)).
+whole tensor (F3 step 2, [audit-2026-11.md](history/audit-2026-11.md)).
 
 The per-token path is also the numerical oracle: the batched reference path (scalar kernels) is bitwise identical to it,
 and every faster path is gated against it (section 9).
@@ -179,7 +180,7 @@ work and exchange regions fit `LLAMA_HBM_BUDGET_GIB` (56 GiB of the 64 GB per so
 ## 6. Maximizing HBM bandwidth (decode)
 
 Single-stream decode reads every weight once per token, so tokens/s is HBM bandwidth divided by model bytes. The machine
-ceilings ([hbm-roofline.md](hbm-roofline.md) §1): ~550-600 GB/s of local HBM read per socket with all 56 cores, ~1.1 TB/s
+ceilings ([hbm-roofline.md](research/hbm-roofline.md) §1): ~550-600 GB/s of local HBM read per socket with all 56 cores, ~1.1 TB/s
 for both sockets reading their own HBM, and only 50-110 GB/s when a socket reads the other socket's HBM. Every technique
 below follows from those three numbers.
 
@@ -192,7 +193,7 @@ below follows from those three numbers.
    *slower* (8.2 tok/s against 14.9 on one socket for 8B FP32) because half the reads go remote. Tensor parallelism gives
    each socket its own shards in its own HBM, so both sockets stream locally and the only cross-socket traffic is two
    `dim`-sized partial sums per layer (each socket reads 32 KiB from its peer per layer and token for 8B). Result: 8B FP32 30.6 tok/s against 16.4
-   (1.87x), about 980 GB/s of weights, 82% of the 2 x 600 GB/s stream ceiling ([tensor-parallel.md](tensor-parallel.md)).
+   (1.87x), about 980 GB/s of weights, 82% of the 2 x 600 GB/s stream ceiling ([tensor-parallel.md](results/tensor-parallel.md)).
 4. **GEMV kernels shaped for streaming.** Each worker takes one contiguous row range so the hardware prefetcher sees long
    sequential streams; four rows share every load of `x` and run independent FMA chains (`dots_f32_avx512`). Q8 kernels,
    which do more work per byte, add software prefetch at a measured distance (`q8_ahead`). QKV and W1/W3 run as one fused
@@ -206,15 +207,16 @@ below follows from those three numbers.
    line per member, and the two-socket Wo/W2 projection is fused with its reduction: every member flags its finished rows and
    adds its share of both sockets' partials as soon as those rows are ready, with no barrier. Together these took 8B Q8 two
    sockets from 87.3 to 95.5 tok/s; the reduce and wait time left is at most 0.022 ms per token
-   ([tensor-parallel.md](tensor-parallel.md)).
+   ([tensor-parallel.md](results/tensor-parallel.md)).
 7. **Pin each socket's leader to its own socket.** The thread that calls `team_run` is worker 0; `team_adopt_leader` pins
    the socket-1 coordinator to socket 1. Before this fix both leaders shared one CPU and two sockets were slower than one.
 8. **Give long-context attention contiguous K/V streams.** At long contexts the K/V cache, not the weights, dominates
    the bytes a decode token reads. In the head-major cache each KV head's positions are one contiguous run of
    `position x head_dim` floats, so a split-K chunk streams a dense range instead of one `head_dim` slice (256 or 512 bytes) per position
    strided by the whole row of KV heads. Same bytes and same cache size, bitwise equal results; 1.49-2.86x in the
-   attention microbenchmark at 8192 and 32768 tokens, 1.34x (FP32) and 1.65x (W8A8) for 1B decode at 32768 on one socket
-   ([decode-attention-results.md](decode-attention-results.md) §8, §9).
+   attention microbenchmark at 8192 and 32768 tokens. For 1B decode at 32768 on one socket, `(head, group)` reaches 1.34x
+   (FP32) and 1.65x (W8A8) of `(rows, split)`; head alone with the default `split` gives 1.19x and 1.36x
+   ([decode-attention.md](results/decode-attention.md) §8, §9).
 
 The packed4 layout (four rows interleaved into one stream) reached 612 GB/s in a microbenchmark but only +3.2% end to end at
 context 512 for 14 GB more HBM per socket; it was removed.
@@ -229,7 +231,7 @@ bandwidth-bound to compute-bound. The precision ladder (user decision: each rung
 | AVX-512 FP32 GEMM | `k_gemm_f32`: register-blocked microkernel, K blocks of 1024 | `LLAMA_PREFILL_BATCH>1` on AVX-512 (`LLAMA_PREFILL_GEMM=auto`) |
 | AMX-BF16 | `k_gemm_bf16`: activations converted to BF16 (round to nearest even) into an aligned panel; weights pre-packed in VNNI pairs; FP32 sums | `LLAMA_PRECISION=bf16 LLAMA_KERNELS=amx` (`run`) |
 | AVX-512 VNNI Q8 | `k_gemm_q8` tiled VNNI, per-group int32 dots scaled into FP32 | `runq`, W8A8, `gs % 64 == 0` |
-| AMX-INT8 | `k_gemm_q8` on weights packed in VNNI quads: exact int32 group dots on tiles, same Q8_0 semantics; at `gs = 32` (the Q8_0 GGUF block) half-shape tiles (K-steps of 32 bytes, [gs32-amx.md](gs32-amx.md)) | `runq`, W8A8, `LLAMA_KERNELS=amx`, `gs % 64 == 0` or `gs = 32` |
+| AMX-INT8 | `k_gemm_q8` on weights packed in VNNI quads: exact int32 group dots on tiles, same Q8_0 semantics; at `gs = 32` (the Q8_0 GGUF block) half-shape tiles (K-steps of 32 bytes, [gs32-amx.md](results/gs32-amx.md)) | `runq`, W8A8, `LLAMA_KERNELS=amx`, `gs % 64 == 0` or `gs = 32` |
 
 AMX specifics (`gemm.c`): the tile-data permission is requested once with `arch_prctl(ARCH_REQ_XCOMP_PERM)` before any
 worker can execute a tile instruction; each thread configures its tiles (16 rows x 64 bytes) and releases them on exit.
@@ -244,7 +246,25 @@ Attention becomes the next cost at long prompts (41% of the 8B AMX forward at 20
 block, merging chunks with a stable log-sum-exp; it cut 8B 8192-token TTFT from 25.1 s to 16.2 s on AMX-BF16.
 
 Measured 8B prefill at a 2048-token prompt (time to first token): FP32 per token 121 s, AVX-512 GEMM 10.5 s, AMX-BF16 2.9 s on
-one socket and 1.6 s on two; Q8 per token 41 s, AMX-INT8 2.8 s and 1.6 s ([numa-tp-prefill-results.md](numa-tp-prefill-results.md)).
+one socket and 1.6 s on two; Q8 per token 41 s, AMX-INT8 2.8 s and 1.6 s ([numa-tp-prefill.md](results/numa-tp-prefill.md)).
+
+### 7.1 The batched forward C API
+
+`engine_forward_batch(model, tokens, count, pos0, want)` (`src/core/runtime.h`) appends `count` tokens at positions
+`pos0..pos0+count-1`. The caller must have populated the preceding KV prefix. All input tokens and the complete range are
+validated before any KV write; `count` may not exceed the model's maximum batch (`LLAMA_PREFILL_BATCH`, capped at the
+allocated context).
+
+| Request | Return |
+| --- | --- |
+| `LOGITS_NONE` | `NULL`; only activations and KV are updated |
+| `LOGITS_LAST` | One vocabulary-sized vector for the final row |
+| `LOGITS_ALL` | `count × vocab_size` floats in row order |
+
+Output storage is model-owned and must not be retained across another forward call. `LOGITS_ALL` can be requested
+irrespective of the environment setting. Activations and RoPE tables are allocated for M rows, while KV does not grow with
+M. All allocations use the tracked allocator and are released by `engine_free`. Planned placement admits the storage of
+every row's logits only with `LLAMA_PREFILL_LOGITS=all` ([configuration.md, Planned placement](configuration.md#planned-placement)).
 
 ## 8. Threads and scheduling
 
@@ -279,47 +299,174 @@ Every faster path is compared with a slower reference, and the gate depends on w
 | BF16 against FP32 per token | max 2.0, rms 0.05, argmax 0.97 |
 | W8A8 against W8A8 (any change of FP32 order requantizes) | statistical: rms 0.2, argmax 0.9, max 16 |
 
-The tests come in tiers, each a set of CTest labels selected by a test preset (`ctest` does not build: run
-`cmake --build --preset <mode>` first):
+The test tiers (`ctest --preset quick`, `full`, `hw`, `reference`), what each runs, the sanitizer builds and the reference
+and probe comparisons are in [building-and-testing.md](building-and-testing.md). The Python suites run the real
+executables on synthetic checkpoints (`tests/support/fixtures.py`) with virtual topologies (`LLAMA_TOPOLOGY=virtual:2xT`)
+and fake sysfs trees, so the two-socket and placement logic is exercised on any machine.
 
-| Preset | Runs | Use |
+## 10. Kernels
+
+The numerical hot paths of both executables live in [src/kernels/kernels_simd.c](../src/kernels/kernels_simd.c) (ISA
+selection, norm, RoPE), [src/kernels/gemv.c](../src/kernels/gemv.c) (GEMV, Q8 matmul, quantization),
+[src/kernels/attention.c](../src/kernels/attention.c) (attention, K/V layout) and [src/kernels/gemm.c](../src/kernels/gemm.c)
+(the batched GEMMs of section 7), declared in [src/kernels/kernels.h](../src/kernels/kernels.h) and
+[src/kernels/gemm.h](../src/kernels/gemm.h); test-only hooks are in [src/kernels/testing.h](../src/kernels/testing.h). The
+engine (`src/model/engine.c`) and its shard engine `src/model/tp.c` only lay out weights, caches and the order of
+operations. The roofline behind each kernel is in [hbm-roofline.md](research/hbm-roofline.md); the measurements of the
+first AVX-512 kernels, the Q8_0 tuning and the decode profile are in [simd-kernels.md](results/simd-kernels.md).
+
+### 10.1 Instruction set selection
+
+`kernels_init()` runs once at model load and selects:
+
+- `avx512`: AVX-512 F/BW/DQ/VL + VNNI + FMA, when CPU and OS support it (Xeon Max 9480 / Sapphire Rapids and later).
+- `scalar`: the original loops with their original operation order.
+- `amx`: AVX-512 for everything but the batched prefill GEMMs, which run on AMX tiles (section 7).
+
+`LLAMA_KERNELS=auto|scalar|avx512|amx` overrides the choice ([configuration.md, Kernels and precision](configuration.md#kernels-and-precision)).
+Requesting `avx512` or `amx` on a CPU without it fails rather than falling back silently. Reports record the active set as
+`build.kernels` and the prefill kernel as `runtime.kernels_prefill`. No compiler flag is required: AVX-512 functions use
+`target` attributes and are dispatched at run time, so the default binary is portable (`TINYLLAMA_NATIVE` only adds
+`-march=native`). The parallel drivers are plain C and call one ISA-specific function per row block.
+
+SIMD reductions change FP32 summation order. Agreement with the scalar reference is therefore within tolerance, not
+bitwise. The exceptions are RoPE and activation quantization, which are bitwise identical by construction.
+
+### 10.2 Decode kernels
+
+| Kernel | Scalar path | AVX-512 path |
 | --- | --- | --- |
-| `ctest --preset quick` | one lane per group of suites, in parallel (`-j4`), with `LLAMA_TEST_TEAMS=3` and `LLAMA_TEST_QUICK=1` (smaller team sets, lighter `test_tp.py` methods), each command capped at `QUICK_LIMIT` seconds (default 1800, 14400 under `sanitize` and `tsan`) by `tests/support/time_limit.py` | about a minute on a laptop, while editing |
-| `ctest --preset full` | everything below, serially, plus the synthetic K/V tests of `tests/integration/test_tp.py` on the `build/<mode>/synthetic-kv` binaries (built with `LLAMA_ENABLE_SYNTHETIC_KV` in every test build) | before a merge |
-| `ctest --preset hw` | the `full` tier, then `test-q8` on the real 8B W1 shape (`LLAMA_TEST_LARGE=1`) | hosts with AVX-512 and AMX (the cluster check stage) |
-| `ctest --preset reference` | comparison with Hugging Face | needs `torch` and a real model |
+| FP32 GEMV `k_matmul*` | original row loop | 4 rows per pass sharing each `x` load, 8 independent zmm FMA chains, masked tails |
+| Fused GEMV variants | – | `_qkv` (Wq/Wk/Wv in one region), `_swiglu` (W1 and W3 with the SiLU gate as epilogue), `_add` (Wo/W2 accumulate into the residual) |
+| Q8_0 W8A8 `k_matmul_q8*` | original grouped int32 loop | VNNI `vpdpbusd` on \|x\| and sign-adjusted w; per-group FP32 scaling in register accumulators (group size a multiple of 64, or 32 with the pair kernel of [gs32-amx.md](results/gs32-amx.md)); software prefetch of weights |
+| Q8_0 W8A32 | grouped FP32 loop | int8 widened in registers, two FMA chains per row against FP32 activations (group size multiple of 16); prefetch for short rows only |
+| Quantization `k_quantize` | original | vector max/divide/clamp; `roundf` reproduced exactly (bitwise equal) |
+| RMSNorm `k_rmsnorm` | `rmsnorm_eps` | 4 accumulators, masked tail |
+| RoPE `k_rope_table` + `k_rope_apply` | table, original arithmetic | pair swap with `vpermilps`, no FMA (bitwise equal) |
+| Attention `k_attention` | original per-head loop | GQA group per task; positions split into 32–256-position chunks merged with a stable softmax; vectorized `exp` |
 
-The benchmark programs of `bench/` are built with the rest (`TINYLLAMA_BUILD_BENCH`, on by default): measurements, not
-tests. The tests are defined in `cmake/TinyLlamaTests.cmake`. For a mode other than release, use
-`ctest --test-dir build/<mode> -L '^quick$' -j4`.
+Work distribution: each GEMV gives every team member one contiguous row range (section 6, items 4 and 5), so each member
+streams weight rows sequentially and the hardware prefetchers stay effective. QKV and W1/W3 run as one fused team job
+each.
 
-The `full` tier runs, on the engine and test binaries of the build: kernel tests against references (native and on emulated
-AVX-512), GEMM/AMX/BF16/Q8 tests (native and on the emulated tile model), manifest, shard, region, worker and sizing
-tests, and the Python suites `tests/integration/test_runtime.py`, `test_numa.py`, `test_tp.py` and
-`tests/tools/test_tools.py`, which run the real executables on synthetic checkpoints (`tests/support/fixtures.py`) with
-virtual topologies (`LLAMA_TOPOLOGY=virtual:2xT`) and fake sysfs trees, so the two-socket and placement logic is
-exercised on any machine. The `sanitize` and `tsan` presets build the same targets with sanitizers.
+RoPE frequencies and `cosf`/`sinf` are computed once per position, not once per layer and head. For 8B, that replaces
+65,536 `powf`+`cosf`+`sinf` evaluations per token with 64.
 
-## 10. Cluster workflow
+Attention runs one task per (KV head, position chunk), so the 3–4 query heads of a group read K/V once, from L2. The
+number of tasks scales with the thread count instead of stopping at the head count.
 
-`scripts/cresco8.sbatch` (with `scripts/lib/cresco8-common.sh`) is the one Slurm job for a Flat node, at the engine
-defaults unless engine knobs are exported job-wide:
+### 10.3 W8A32
 
-- `STAGE=check`: build, `ctest --preset hw`, and per model the logit gates of `tools/compare_engines.py` (one socket against two
-  per token; the defaults and the BF16 prefill against the one-socket per-token reference; W8A8 under its statistical
-  gate, W8A32 strict), the Hugging Face gate (`tools/validate.py`) and profiled smoke runs whose placement is checked.
-- `STAGE=bench`: model x checkpoint x sockets x prompt (time to first token) x retained context (decode), `REPEATS`
-  interleaved repeats plus one profiled run per cell; `tools/summarize_campaign.py` with `tools/campaign_tables.py` writes
-  the tables (decode by context and the two-socket gain, prefill by prompt, per-socket phases, modeled against measured).
+`LLAMA_Q8_ACTIVATIONS=fp32` makes `runq` multiply dequantized weights by FP32 activations instead of quantizing
+activations per matmul. The weight bytes streamed per token are the same; activation quantization error disappears. The
+report's `model.precision` becomes `int8_q8_0_w8a32`. The default remains the repository's W8A8 Q8_0 rule. W8A32 never
+uses the batched GEMM: its prefill runs per token.
 
-`DRY_RUN=1` prints the matrix without running anything; the header of the script lists its knobs.
-`tools/compare_generation.py` (greedy-text determinism), `tools/check_placement.py` and `tools/make_prompts.py` serve
-ad-hoc studies. The phase scripts and one-campaign summarizers of the finished tracks (A-E) are at tag `campaigns-2026-11`;
-each results document cites the commit, job IDs and node it was produced on, so an old campaign is reproduced from that
-commit.
-The P1 concurrent read-bandwidth study (`scripts/concurrent-tier.sbatch`, `tools/concurrent_tier.py`) is reproducible from merge
-`af75fac`; its successor, `scripts/concurrent-tiers.sbatch`, stays.
-The 70B time-to-first-token diagnosis (`scripts/ttft-diagnosis.sbatch`, `tools/ttft_diagnosis_summary.py`, `tools/xengine70/native_profile.c`
-and its `xengine70-profile-q8` target) is reproducible from merge `b3e2e9c`.
-The gemv-stagger campaign (`scripts/gemv-stagger.sbatch`, `tools/gemv_stagger_summary.py`) is finished; it is reproducible from `9f44895`.
-The B7 Wo/W2 reduction benchmark (`bench/reduce_bench.c`, `reduce-bench`) was removed with the test-only kernel entries; it is at `develop` `e4cd6f7`.
+### 10.4 Kernel tests
+
+`tests/unit/kernels.c` (`test-kernels`, and `test-kernels-emul` on the emulated AVX-512 and AMX) checks every available
+instruction set against double-precision references:
+
+- matmul variants, Q8 (both modes, group sizes 4–128, ties for `roundf`, an all-zero group), RMSNorm (including in
+  place), RoPE (both scaling types), attention up to 4,096 positions, GQA ratios 1–4 and head sizes 2–128
+- bitwise equality of RoPE and quantization between `scalar` and `avx512`
+
+## 11. Model formats
+
+### 11.1 Architecture and limits
+
+The FP32 and the repository's Q8_0 engines share validated metadata, RMSNorm epsilon and the RoPE implementation. Adjacent
+Q/K rotary pairs, causal attention, GQA, SwiGLU and the matrix operation order of llama2.c are preserved. Hugging Face Q/K
+projection rows are unpermuted separately using query and KV head counts. Tied embeddings are stored once; independent
+classifiers remain separate.
+
+Code paths supporting an architecture are distinct from validation of an actual released checkpoint (the checkpoints run
+so far are in the [README](../README.md#supported-models)). No vision, bias-bearing, partially rotary,
+independent-head-dimension, externally quantized or tool-calling architecture is certified. Unknown RoPE types and
+incompatible shapes fail.
+
+The runtime requires `hidden_size = num_attention_heads * head_dim`, an even head dimension, and a query head count
+divisible by the KV head count. Every extent is checked before weight views or activation allocation. The INT8 group size
+must divide both matrix input dimensions and keep scales aligned; this is the repository's weights-and-activations Q8_0
+implementation, not GGUF, GPTQ, AWQ or another framework's INT8 format.
+
+`--context-length N` controls KV capacity independently of the supported model context. The default capacity is
+min(model context, 4096); larger capacities must be requested explicitly and cannot exceed the metadata. The context does
+not change RoPE parameters.
+
+### 11.2 RoPE
+
+For pair dimension j and head size H, f = theta^(-j/H), wavelength w = 2*pi/f. Default scaling keeps f. Llama3 scaling uses
+the checkpoint's factor F, low/high factors L/U and original context C:
+
+- w < C/U: f is unchanged.
+- w > C/L: f becomes f/F.
+- Otherwise, s = (C/w - L)/(U-L), and f becomes (1-s)*f/F + s*f.
+
+The same angle position*f rotates Q and K. The scaling factor is read from metadata; it is not assumed to be 8 for every
+model. No dynamic context-dependent scaling or change to theta substitutes for this algorithm. Reference implementation:
+[Transformers v4.57.1 RoPE utilities](https://github.com/huggingface/transformers/blob/v4.57.1/src/transformers/modeling_rope_utils.py).
+
+### 11.3 Checkpoint v3 (little endian)
+
+The header is exactly 256 bytes. Integer/float fields are 32 bits unless noted; no C structure is dumped to disk. Payload
+size must match exactly, unlike legacy files, which tolerate trailing bytes with a warning.
+
+| Byte offset | Field |
+| --- | --- |
+| 0, 4 | magic 0x616b3432, version 3 |
+| 8..32 | dim, FFN dim, layers, query heads, KV heads, vocabulary, max context |
+| 36, 40, 44 | precision (0 FP32 / 1 Q8_0), shared classifier (0/1), group size (0 for FP32) |
+| 48, 52, 56 | RMSNorm epsilon, theta, RoPE type (0 default / 1 llama3) |
+| 60, 64, 68, 72 | factor, low factor, high factor, original context |
+| 76, 80 | max context repeated for consistency, head dimension |
+| 84, 88, 92, 96 | BOS, EOS, EOT, EOM IDs; optional EOT/EOM use -1 |
+| 100..227 | NUL-terminated model identifier, at most 127 UTF-8 bytes |
+| 228..255 | reserved zeros, rejected if nonzero |
+
+The FP32 payload follows v0 ordering: embedding; all attention norms; all Wq, Wk, Wv, Wo by tensor kind/layer; all FFN
+norms; all W1, W2, W3; final norm; optional classifier. The obsolete legacy frequency tables are omitted.
+
+The Q8_0 payload follows v2 ordering: attention norms, FFN norms, final norm in FP32; then embedding, Wq/Wk/Wv/Wo/W1/W2/W3
+by kind/layer, optional classifier. Each matrix stores flat int8 bytes followed by FP32 per-group scales, without padding.
+Zero groups use zero scales/values. Activations are quantized during inference. `tools/export.py --int8` writes groups of
+64.
+
+Version 4 is the v3 header for per-channel INT8 weights (precision 1, group size 0: one scale per output row), written by
+`tools/export.py --int8 --per-channel` or imported from a compressed-tensors W8A8 snapshot (`--hf-w8a8`); it runs only on
+`runq`. Legacy v0 FP32 and v2 Q8_0 files still load, with their historical theta, epsilon and special IDs.
+
+The format checks shape, header semantics, precision and total extent. It does not contain a payload checksum; arbitrary
+finite weight bit flips cannot be recognized solely from shape checks. Preserve hashes/manifests with artifacts and never
+change files while mapped.
+
+### 11.4 Tokenizer and chat
+
+Versioned tokenizers use the exact Llama 3 regex and smallest-rank adjacent byte pair merging, with leftmost tie breaking
+and no cross-piece merges. The regex pre-tokenizer needs PCRE2 (`TINYLLAMA_PCRE2`, on by default); a build without it
+rejects versioned tokenizers. Binary lengths support every byte, including zero. Decoded pieces are written with their
+lengths, preserving UTF-8 split across tokens. Prompt inputs must be valid UTF-8 without NUL. Literal special-token
+spellings in user text are ordinary bytes; only the chat formatter inserts special IDs.
+
+The Hugging Face tokenizer.json conversion (`tools/tokenizer.py`) reverses the ByteLevel alphabet and reads special IDs
+from added_tokens. Unsupported normalizers/pretokenizers and chat templates fail. A v3 model requires a matching versioned
+tokenizer; a legacy vocabulary with the same size cannot silently substitute for it.
+
+Tokenizer header: magic 0x336b6f74, version, vocabulary count, base rank count, max token byte length, BOS, EOS, EOT, EOM,
+start-header, end-header, and prefix length (12 little-endian 32-bit words). Version 2 adds the prefix UTF-8 bytes
+immediately after the header; version 1 is accepted with zero prefix length. Then each token in ID order stores an FP32
+rank equal to its ID, a uint32 byte length and the raw bytes. Base IDs are contiguous. Duplicate pieces or missing byte
+ranks fail. The unversioned tokenizer reader is retained only for old checkpoints.
+
+`--chat-template` provides one noninteractive instruct request, including in benchmark mode. `-m chat` supports
+interactive turns. Role names and separators are encoded with the selected vocabulary; special IDs come from its header.
+The converter renders the official Hugging Face template for a basic system/user exchange and stores its system prefix, so
+Llama 3.1/3.2 knowledge/date headers match that snapshot. For reproducibility, the exported date defaults to
+`26 Jul 2024`; `tools/tokenizer.py --chat-date` changes it, and the same date goes to `tools/validate.py --chat-date`. This
+is prompt data, not the runtime wall clock.
+
+Content is stripped according to Python's Unicode whitespace set. Empty system messages are omitted unless the exported
+template supplies a prefix. EOS/EOT/EOM terminate a response; interactive chat caches EOT before the next turn and exits on
+other stop markers. Tool execution and advanced chat schemas are excluded. Meta's
+[tokenizer reference](https://github.com/meta-llama/llama-models/blob/main/models/llama3/tokenizer.py) provides the base
+regex and message format; Hugging Face snapshot templates define the actual model-specific system prefix.

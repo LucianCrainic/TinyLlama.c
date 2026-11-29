@@ -57,7 +57,7 @@ class LogicalBytesTests(unittest.TestCase):
     def test_study_request_matches_the_documented_volumes(self):
         logical = results.logical_decode_bytes(logical_report())
         self.assertAlmostEqual(logical['mean_positions'], 611.0)
-        self.assertAlmostEqual(logical['weight_gb'], 73.856, places=2)  # docs/hbm-ddr-research.md, phase accounting
+        self.assertAlmostEqual(logical['weight_gb'], 73.856, places=2)  # docs/results/hbm-ddr-70b.md, phase accounting
         self.assertAlmostEqual(logical['kv_gb'], 0.400, places=3)
         self.assertAlmostEqual(logical['weight_gb'] + logical['kv_gb'], 74.257, places=2)
 

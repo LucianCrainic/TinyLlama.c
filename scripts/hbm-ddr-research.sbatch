@@ -6,7 +6,7 @@
 #SBATCH --exclusive
 #SBATCH --mem=0
 
-# Research campaigns of the 70B HBM and DDR study (docs/hbm-ddr-research.md). Submit on a dual-socket Flat/Quadrant node,
+# Research campaigns of the 70B HBM and DDR study (docs/results/hbm-ddr-70b.md). Submit on a dual-socket Flat/Quadrant node,
 # one campaign per job; each job writes a new run directory. Required: ROOT (staged source tree), OUT (new directory),
 # MODEL_DIR (holds int8-v3.bin, tokenizer-v2.bin and a non-empty q8-ready.txt), CAMPAIGN. Optional: COMMIT (recorded in the
 # environment file; default: ROOT/COMMIT or the HEAD of ROOT), SOCKETS=2, THREADS=56, HBM_BUDGET_GIB=56 (the study's
@@ -24,7 +24,7 @@
 # LLAMA_SYNTHETIC_KV=1 (primed by LLAMA_SYNTHETIC_KV_PRIME real positions). The packs, edge-* and stress cells that the study
 # ran with AMX-INT8 prefill check the report: they fail unless the engine selected the AMX kernels (set KERNELS=amx to force).
 # diagnostics: the serial/concurrent local-pair control of job 5904726 needed a stream-bench option that this tree does not
-# have (docs/concurrent-tier-bandwidth.md supersedes it); only the attention-bench half is run.
+# have (docs/results/concurrent-tier-bandwidth.md supersedes it); only the attention-bench half is run.
 set -euo pipefail
 
 : "${ROOT:?}" "${OUT:?}" "${MODEL_DIR:?}" "${CAMPAIGN:?}"
