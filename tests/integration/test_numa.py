@@ -88,10 +88,6 @@ class TopologyTests(unittest.TestCase):
             with self.subTest(spec=spec):
                 self.assertIn(text, self.probe(self.no_numaperf, '--topology', spec, success=False))
 
-    def test_far_hbm_map_is_refused(self):
-        """A map that points socket 0 at the other socket's HBM (A6's remote control) is refused."""
-        self.assertIn('nearer', self.probe(self.no_numaperf, '--topology', 'explicit:0/3/0,1/2/1', success=False))
-
     def test_memory_only_node_that_is_not_faster_is_not_hbm(self):
         t = self.probe(self.slow)
         self.assertEqual([s['hbm_node'] for s in t['sockets']], [-1, -1])

@@ -440,7 +440,7 @@ void aligned_buffer_free(AlignedBuffer *buffer) {
 static _Thread_local float *q8_kb_buffer; /* the K-blocked driver's accumulators (q8_gemm_blocks_kblocked) */
 static _Thread_local size_t q8_kb_floats;
 /* LLAMA_Q8_GEMM: the tiled kernel (skewed, the default) or the chunk kernel. Set by gemm_q8_init_env. */
-static int q8_pipelined = 1;
+static int q8_tiled = 1;
 
 #if GEMM_AMX
 /* Tiles 0-3 hold C (m block x n block), 4-5 the A blocks, 6-7 the B blocks. In the standard shape (K-steps of 64 bytes)
@@ -1213,7 +1213,7 @@ typedef struct {
   Q8GemmBackend backend;
   GemmQ8Segment segment[GEMM_MAX_SEGMENTS];
   int blocks[GEMM_MAX_SEGMENTS]; /* blocks of each segment: channel chunks x row blocks */
-  int tiled;                     /* xq in tile order: the pipelined AMX kernel */
+  int tiled;                     /* xq in tile order: the tiled AMX kernel */
   int kgroups;                   /* groups per K-block (tiled; = groups: one block) */
   GemmQ8Hooks *hooks;            /* interleaved work (one segment), or NULL */
 } Q8GemmJob;
@@ -1335,7 +1335,7 @@ static void q8_gemm_block(const Q8GemmJob *job, const GemmQ8Segment *seg, int n0
   q8_gemm_epilogue(seg, n0, nc, m0, mb, acc, gate);
 }
 
-/* The pipelined product runs in K-blocks of Q8_KBLOCK elements (prefill-gap fix 8: of 1024 and 2048, 2048 measured
+/* The tiled product runs in K-blocks of Q8_KBLOCK elements (prefill-gap fix 8: of 1024 and 2048, 2048 measured
  * fastest, P 2048 TTFT -1.7% on one socket and -2.5% on two, bitwise; software prefetch of the next tiles was slower),
  * and a worker holds the accumulators of up to Q8_KB_PIECE blocks across them. */
 enum { Q8_KBLOCK = 2048, Q8_KB_PIECE = 64 };
@@ -1526,7 +1526,7 @@ void gemm_q8_init_env(void) {
     fail("LLAMA_Q8_KB_ORDER must be rows");
   }
   const char *mode = getenv("LLAMA_Q8_GEMM");
-  q8_pipelined = 1;
+  q8_tiled = 1;
   if (!mode || !*mode || !strcmp(mode, "skewed"))
     return;
   if (!strcmp(mode, "pipelined"))
@@ -1534,18 +1534,18 @@ void gemm_q8_init_env(void) {
          "equal and faster; chunk is the way back");
   if (strcmp(mode, "chunk"))
     fail("LLAMA_Q8_GEMM must be skewed or chunk");
-  q8_pipelined = 0;
+  q8_tiled = 0;
 }
 
 const char *k_gemm_q8_kb_order_name(void) {
   return "rows";
 }
 const char *k_gemm_q8_mode_name(void) {
-  return q8_pipelined ? "skewed" : "chunk";
+  return q8_tiled ? "skewed" : "chunk";
 }
 
 int k_gemm_q8_tiled_active(void) {
-  return GEMM_AMX && q8_pipelined && gemm_amx_active();
+  return GEMM_AMX && q8_tiled && gemm_amx_active();
 }
 
 /* Test hook: one named backend. Returns 0 when it is not compiled in. The caller must know the CPU can run it. */

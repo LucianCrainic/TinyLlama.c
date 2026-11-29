@@ -733,30 +733,31 @@ static void test_gemv_rows(void) {
             if (memcmp(qkv, qkv_want, 3 * (size_t)d * sizeof(float)) && failures++ < 20)
               fprintf(stderr, "gemv rows [%s]: qkv d=%d split=%d gs=%d differs\n", current, d, h, gs);
             free(qkv), free(qkv_want);
-            for (int workers = 1; workers <= 9; workers += 2)
-              for (int cores = 0; cores <= 4; cores += 2) {
-                k_gemv_ddr_cores(cores);
-                float *serial = zeroed(d, sizeof(float));
-                int *seen = zeroed(d, sizeof(int));
-                for (int worker = 0; worker < workers; worker++)
-                  k_matmul_q8_ld_worker_rows(serial, &in, &rw[1], (size_t)n, n, d, gs, K_PARTIAL, worker, workers, NULL,
-                                             count_rows, seen);
-                checks++;
-                if (memcmp(serial, want[3], (size_t)d * sizeof(float)) && failures++ < 20)
-                  fprintf(stderr, "gemv rows [%s]: worker entry d=%d split=%d workers=%d cores=%d differs\n", current, d,
-                          h, workers, cores);
-                for (int i = 0; i < d; i++) {
-                  checks++;
-                  if (seen[i] != 1 && failures++ < 20)
-                    fprintf(stderr, "gemv rows [%s]: row %d reported %d times (d=%d split=%d workers=%d cores=%d)\n",
-                            current, i, seen[i], d, h, workers, cores);
-                }
-                free(serial), free(seen);
-              }
-            k_gemv_ddr_cores(0);
             for (int k = 0; k < 3; k++)
               free(got[k]);
           }
+          /* the per-member entry point does not use the bound team: once, after both team settings */
+          for (int workers = 1; workers <= 9; workers += 2)
+            for (int cores = 0; cores <= 4; cores += 2) {
+              k_gemv_ddr_cores(cores);
+              float *serial = zeroed(d, sizeof(float));
+              int *seen = zeroed(d, sizeof(int));
+              for (int worker = 0; worker < workers; worker++)
+                k_matmul_q8_ld_worker_rows(serial, &in, &rw[1], (size_t)n, n, d, gs, K_PARTIAL, worker, workers, NULL,
+                                           count_rows, seen);
+              checks++;
+              if (memcmp(serial, want[3], (size_t)d * sizeof(float)) && failures++ < 20)
+                fprintf(stderr, "gemv rows [%s]: worker entry d=%d split=%d workers=%d cores=%d differs\n", current, d,
+                        h, workers, cores);
+              for (int i = 0; i < d; i++) {
+                checks++;
+                if (seen[i] != 1 && failures++ < 20)
+                  fprintf(stderr, "gemv rows [%s]: row %d reported %d times (d=%d split=%d workers=%d cores=%d)\n",
+                          current, i, seen[i], d, h, workers, cores);
+              }
+              free(serial), free(seen);
+            }
+          k_gemv_ddr_cores(0);
           for (int m = 0; m < 2; m++)
             free(hq[m]), free(hs[m]);
         }

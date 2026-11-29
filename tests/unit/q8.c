@@ -354,35 +354,33 @@ static void check_tiled(const Case *c) {
     base[i] = uniform() * 3;
   const GemmKind kinds[] = {GEMM_STORE, GEMM_ADD, GEMM_SWIGLU, GEMM_PARTIAL};
   gemm_amx_enable(1);
-  static const char *const modes[][2] = {{"skewed", "rows"}};
-  for (size_t mode = 0; mode < sizeof(modes) / sizeof(*modes); mode++)
-    for (int t = 0; t < 4; t++) {
-      setenv("LLAMA_Q8_GEMM", modes[mode][0], 1);
-      setenv("LLAMA_Q8_KB_ORDER", modes[mode][1], 1);
-      gemm_q8_init_env();
-      GemmQ8Segment seg = {.ldc = ldc,
-                           .w = {c->wq, c->ws},
-                           .w3 = {c->wq3, c->ws3},
-                           .pw = c->packed,
-                           .pw3 = c->packed3,
-                           .pws = st,
-                           .pws3 = st3,
-                           .n = n,
-                           .kind = kinds[t]};
-      memcpy(want, base, (size_t)m * ldc * 4);
-      memcpy(got, base, (size_t)m * ldc * 4);
-      seg.c = want;
-      k_gemm_q8_backend_test(Q8_GEMM_AMX, c->xq, c->xs, m, k, gs, &seg, 1);
-      seg.c = got;
-      k_gemm_q8_tiled(tq, ts, m, k, gs, &seg, 1);
-      checks++;
-      if (memcmp(want, got, (size_t)m * ldc * 4)) {
-        char detail[160];
-        snprintf(detail, sizeof(detail), "m=%d n=%d k=%d gs=%d kind=%d: %s/%s differs from the chunk kernel", m, n, k,
-                 gs, kinds[t], modes[mode][0], modes[mode][1]);
-        bad("k_gemm_q8_tiled", detail);
-      }
+  setenv("LLAMA_Q8_GEMM", "skewed", 1); /* the defaults, set by name */
+  setenv("LLAMA_Q8_KB_ORDER", "rows", 1);
+  gemm_q8_init_env();
+  for (int t = 0; t < 4; t++) {
+    GemmQ8Segment seg = {.ldc = ldc,
+                         .w = {c->wq, c->ws},
+                         .w3 = {c->wq3, c->ws3},
+                         .pw = c->packed,
+                         .pw3 = c->packed3,
+                         .pws = st,
+                         .pws3 = st3,
+                         .n = n,
+                         .kind = kinds[t]};
+    memcpy(want, base, (size_t)m * ldc * 4);
+    memcpy(got, base, (size_t)m * ldc * 4);
+    seg.c = want;
+    k_gemm_q8_backend_test(Q8_GEMM_AMX, c->xq, c->xs, m, k, gs, &seg, 1);
+    seg.c = got;
+    k_gemm_q8_tiled(tq, ts, m, k, gs, &seg, 1);
+    checks++;
+    if (memcmp(want, got, (size_t)m * ldc * 4)) {
+      char detail[160];
+      snprintf(detail, sizeof(detail), "m=%d n=%d k=%d gs=%d kind=%d: skewed/rows differs from the chunk kernel", m, n,
+               k, gs, kinds[t]);
+      bad("k_gemm_q8_tiled", detail);
     }
+  }
   unsetenv("LLAMA_Q8_GEMM");
   unsetenv("LLAMA_Q8_KB_ORDER");
   gemm_q8_init_env();

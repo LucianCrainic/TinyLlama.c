@@ -393,15 +393,14 @@ static void fill_fn(const void *p, int worker, int workers) {
  * interleaved. One JSON line per window and socket. Idle gaps (--gap) separate the windows; the perf process started by
  * --perf-cmd prints interval counters, from which the P1 study's summarizer (merge af75fac) attributed each burst of
  * memory traffic to its window and converted CAS counts to bytes. Configuration keys (all optional except kind):
- * kind=split   ch cores read
- * HBM and cd cores read DDR at once (cores beyond ch+cd idle; alt=1 spreads the DDR cores) kind=shared  every core
- * reads both tiers in the byte ratio a:b, as chunks of `unit` lines (unit>=8) or, with unit=1, as two interleaved
- * streams (a lines of HBM, b lines of DDR) kind=inter   one region whose pages are placed HBM:DDR = a:b (per page,
- * set_mempolicy before first touch); all cores read kind=gemv    the Q8 decode GEMV over a 70B per-socket shard,
- * gs=32|64, a fraction r of the rows of every matrix in the DDR copy, cdw workers on DDR rows (gshared=1: every worker
- * does both parts, alternating the order) streams=1|2|4|8 pf=bytes hint=0|1|2 (T0, T1, NTA) nt=0|1 (non-temporal load)
- * probe=0|1|2 (pointer chase on the last core in HBM|DDR) volume=MiB (split: fixed volume per worker instead of fixed
- * time) warm seconds warm_passes passes */
+ * kind=split   ch cores read HBM and cd cores read DDR at once (cores beyond ch+cd idle; alt=1 spreads the DDR cores)
+ * kind=shared  every core reads both tiers in the byte ratio a:b, as chunks of `unit` lines (unit>=8) or, with unit=1,
+ * as two interleaved streams (a lines of HBM, b lines of DDR) kind=inter   one region whose pages are placed HBM:DDR =
+ * a:b (per page, set_mempolicy before first touch); all cores read kind=gemv    the Q8 decode GEMV over a 70B
+ * per-socket shard, gs=32|64, a fraction r of the rows of every matrix in the DDR copy, cdw workers on DDR rows
+ * (gshared=1: every worker does both parts, alternating the order) streams=1|2|4|8 pf=bytes hint=0|1|2 (T0, T1, NTA)
+ * nt=0|1 (non-temporal load) probe=0|1|2 (pointer chase on the last core in HBM|DDR) volume=MiB (split: fixed volume
+ * per worker instead of fixed time) warm seconds warm_passes passes */
 enum { CFG_SPLIT, CFG_SHARED, CFG_INTER, CFG_GEMV };
 typedef struct {
   char name[96];

@@ -651,7 +651,7 @@ if __name__ == "__main__":
         "--version", default=3, type=int, help="the version to export with"
     )
     parser.add_argument(
-        "--dtype", type=str, help="dtype of the model (fp16, fp32)", default="fp32"
+        "--dtype", type=str, help="dtype of the model: fp32 (the only dtype; kept for compatibility)", default="fp32"
     )
     parser.add_argument("--int8", action="store_true", help="Q8_0 payload for version 3")
     parser.add_argument("--per-channel", action="store_true",

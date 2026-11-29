@@ -765,7 +765,7 @@ class TensorParallelTests(unittest.TestCase):
         the per-token path on the same attention and SwiGLU exponential (LLAMA_ATTN=tiled, LLAMA_SWIGLU_EXP=libm: the
         W8A8 defaults round attention to BF16 in prefill only, moving this fixture by up to 0.31, hardware job
         5892453); two sockets agree with one within the W8A8 noise (each socket quantizes its own Wo/W2 input slice, as a
-        tensor-parallel rank does); on the AMX tile model the pipelined kernel (its full-K path) equals the chunk kernel
+        tensor-parallel rank does); on the AMX tile model the skewed kernel (its full-K path) equals the chunk kernel
         bitwise; the report names format 4 and group size 0."""
         tokens = [65 + (i * 7) % 20 for i in range(33)]
         all_logits = {'LLAMA_PREFILL_LOGITS': 'all', 'LLAMA_PREFILL_BATCH': '32', 'LLAMA_ATTN': 'tiled',
@@ -782,11 +782,11 @@ class TensorParallelTests(unittest.TestCase):
         self.need('probe-int8-amx-emul')
         amx = {'LLAMA_KERNELS': 'amx', **all_logits}
         for sockets in (1, 2):
-            with self.subTest(sockets=sockets, kernel='pipelined'):
+            with self.subTest(sockets=sockets, kernel='skewed'):
                 args = dict(tokens=tokens, binary='probe-int8-amx-emul', **amx)
                 chunk = self.logits('int8', 'wide-pc', 'batch', sockets, LLAMA_Q8_GEMM='chunk', **args)
-                pipelined = self.logits('int8', 'wide-pc', 'batch', sockets, **args)
-                self.assertEqual(chunk.tobytes(), pipelined.tobytes())
+                skewed = self.logits('int8', 'wide-pc', 'batch', sockets, **args)
+                self.assertEqual(chunk.tobytes(), skewed.tobytes())
                 self.assert_agree(batched[sockets], chunk, TP_WIDE_CONFIG[5], abs_tol=0.05, rel_tol=0.02)
             data = self.report('runq', 'int8.bin', sockets, fixture='wide-pc', binary='runq-amx-emul', full=True,
                                LLAMA_KERNELS='amx', LLAMA_PREFILL_BATCH='4')
@@ -1237,7 +1237,7 @@ class TensorParallelTests(unittest.TestCase):
 
     def test_fused_norm_quantizer_runs_with_a_split_kv_region(self):
         """Hazard 4: the fused RMSNorm + tile-order quantizer (develop) and the KV accessor (the branch) are both in the
-        batched prefill loop. With the caches split over two tiers the pipelined (fused) and chunk (unfused) kernels give
+        batched prefill loop. With the caches split over two tiers the skewed (fused) and chunk (unfused) kernels give
         the same logits bitwise, as the unplanned fused run does."""
         self.need('probe-int8-amx-emul')
         tokens = [65 + (i * 7) % 20 for i in range(33)]

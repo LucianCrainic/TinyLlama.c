@@ -322,3 +322,4 @@ The P1 concurrent read-bandwidth study (`scripts/concurrent-tier.sbatch`, `tools
 The 70B time-to-first-token diagnosis (`scripts/ttft-diagnosis.sbatch`, `tools/ttft_diagnosis_summary.py`, `tools/xengine70/native_profile.c`
 and its `xengine70-profile-q8` target) is reproducible from merge `b3e2e9c`.
 The gemv-stagger campaign (`scripts/gemv-stagger.sbatch`, `tools/gemv_stagger_summary.py`) is finished; it is reproducible from `9f44895`.
+The B7 Wo/W2 reduction benchmark (`bench/reduce_bench.c`, `reduce-bench`) was removed with the test-only kernel entries; it is at `develop` `e4cd6f7`.

@@ -645,7 +645,7 @@ static const float *packed_scales(const TpSocket *sk, int layer, int index) {
   return sk->pscales_at ? sk->pscales_at[(size_t)layer * 7 + (size_t)index] : NULL;
 }
 
-/* The W8A8 product on this batch's quantized activations: tile order for the pipelined kernel, else rows. */
+/* The W8A8 product on this batch's quantized activations: tile order for the tiled kernel, else rows. */
 static void gemm_q8(const Tp *tp, const int8_t *xq, const float *xs, int k, const GemmQ8Segment *seg, int count) {
   if (tp->tiled)
     k_gemm_q8_tiled(xq, xs, tp->bcount, k, tp_group(tp, k), seg, count);
@@ -914,7 +914,7 @@ static void quantize_batch(const Tp *tp, int8_t *q, float *scales, const float *
     k_quantize_rows(q, scales, x, ldx, tp->bcount, n, tp_group(tp, n));
 }
 
-/* RMSNorm of the batch into xb, then (W8A8) its quantization for the next product. The pipelined kernel takes both
+/* RMSNorm of the batch into xb, then (W8A8) its quantization for the next product. The tiled kernel takes both
  * in one pass over the rows (fix 5 of docs/prefill-gap.md; the same k_rmsnorm and k_quantize, so bitwise equal); its
  * time is then counted as quantize. */
 static void norm_quantize_batch(Tp *tp, TpSocket *sk, int s, const float *weight) {
