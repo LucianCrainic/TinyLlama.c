@@ -184,13 +184,14 @@ static void check_bitwise_with_gemv(const Case *c) {
     k_gemm_q8(c->xq, c->xs, m, c->k, c->gs, &seg, 1);
     for (int i = 0; i < m; i++) {
       K8Input in = {c->xq + (size_t)i * c->k, c->xs + (size_t)i * groups, NULL};
-      K8Weight w = {c->wq, c->ws}, w3 = {c->wq3, c->ws3};
+      K8Weight w = {c->wq, c->ws};
+      K8Rows w1 = {.lo = w, .split = n}, w3 = {.lo = {c->wq3, c->ws3}, .split = n}; /* every row in one place */
       if (t == 0)
         k_matmul_q8(want + (size_t)i * n, &in, w, c->k, n, c->gs);
       else if (t == 1)
-        k_matmul_q8_add(want + (size_t)i * n, &in, w, c->k, n, c->gs);
+        k_matmul_q8_add_rows(want + (size_t)i * n, &in, w1, c->k, n, c->gs);
       else
-        k_matmul_q8_swiglu(want + (size_t)i * n, &in, w, w3, c->k, n, c->gs);
+        k_matmul_q8_swiglu_rows(want + (size_t)i * n, &in, w1, w3, c->k, n, c->gs);
     }
     checks++;
     if (memcmp(got, want, (size_t)m * n * 4))

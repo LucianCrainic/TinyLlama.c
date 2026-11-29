@@ -86,8 +86,8 @@ void k_matmul_swiglu(float *out, const float *x, const float *w1, const float *w
  * not use K_ADD. K_SWIGLU is internal to the SwiGLU entry points. For Q8, ld must be a multiple of gs. */
 typedef enum { K_STORE, K_ADD, K_PARTIAL, K_SWIGLU } KernelEpilogue;
 void k_matmul_ld(float *out, const float *x, const float *w, size_t ld, int n, int d, int kind);
-/* The share of k_matmul_ld / k_matmul_q8_ld of member `worker` of `workers`, for a caller that is already inside a team
- * job (every member calls it; the union is the team-level result, bitwise). Teams backend only. `claim` is a counter
+/* The share of k_matmul_ld of member `worker` of `workers`, for a caller that is already inside a team job (every
+ * member calls it; the union is the team-level result, bitwise). Teams backend only. `claim` is a counter
  * shared by the members of this one job and zero before the team starts; a large FP32 job claims the last quarter of
  * its rows from it (the hybrid split). NULL means a static split; Q8 always splits statically and ignores it. */
 /* `done`, when not NULL, is called as done(done_ctx, r0, r1) by the member that computed output rows [r0, r1), after
@@ -123,6 +123,9 @@ void k_matmul_q8_add_rows(float *out, const K8Input *x, K8Rows w, int n, int d, 
 void k_matmul_q8_qkv_rows(float *q, float *k, float *v, const K8Input *x, K8Rows wq, K8Rows wk, K8Rows wv, int n,
                           int dq, int dkv, int gs);
 void k_matmul_q8_swiglu_rows(float *out, const K8Input *x, K8Rows w1, K8Rows w3, int n, int d, int gs);
+/* The Q8 shard entry for one member of a team job, like k_matmul_ld_worker. A column slice's activations are quantized
+ * from the owned slice only, at the original group boundaries (col0 % gs == 0), so W8A8 and W8A32 both see whole
+ * groups. */
 void k_matmul_q8_ld_worker_rows(float *out, const K8Input *x, const K8Rows *w, size_t ld, int n, int d, int gs, int kind,
                                 int worker, int workers, atomic_int *claim, RowsDoneFn done, void *done_ctx);
 /* LLAMA_HYBRID_DDR_CORES: the members of a team that serve the DDR rows of a split weight (0 = the default, 14 of 56 scaled to
@@ -132,15 +135,6 @@ void k_gemv_ddr_cores(int n);
 int k_gemv_ddr_workers(int workers);
 void k_quantize(int8_t *q, float *s, const float *x, int n, int gs);
 void k_matmul_q8(float *out, const K8Input *x, K8Weight w, int n, int d, int gs);
-void k_matmul_q8_add(float *out, const K8Input *x, K8Weight w, int n, int d, int gs);
-void k_matmul_q8_qkv(float *q, float *k, float *v, const K8Input *x, K8Weight wq, K8Weight wk, K8Weight wv, int n,
-                     int dq, int dkv, int gs);
-void k_matmul_q8_swiglu(float *out, const K8Input *x, K8Weight w1, K8Weight w3, int n, int d, int gs);
-/* Shard variants of the above. A column slice's activations are quantized from the owned slice only, at the original
- * group boundaries (col0 % gs == 0), so W8A8 and W8A32 both see whole groups. */
-void k_matmul_q8_ld(float *out, const K8Input *x, const K8Weight *w, size_t ld, int n, int d, int gs, int kind);
-void k_matmul_q8_ld_worker(float *out, const K8Input *x, const K8Weight *w, size_t ld, int n, int d, int gs, int kind,
-                           int worker, int workers, atomic_int *claim, RowsDoneFn done, void *done_ctx);
 
 /* Causal single-token attention over a layer's cache rows [position][kv_dim].
  * The AVX-512 path processes each GQA group together and splits positions into

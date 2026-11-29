@@ -817,8 +817,9 @@ static void gemv_part(const Cfg *c, Sock *s, int m, int layer, int tier, int gi,
   size_t n = (size_t)shard[m].n, lay = (size_t)layer * layer_stride + c->off + (size_t)gi * c->skew;
   K8Weight wt = {(const int8_t *)(s->base[tier] + lay + mat_q_off[m]) + (size_t)first * n,
                  (const float *)(s->base[tier] + lay + mat_s_off[m]) + (size_t)first * (n / (size_t)c->gs)};
+  K8Rows wr = {.lo = wt, .split = rows}; /* every row in one place */
   K8Input x = {s->xq, s->xs, NULL};
-  k_matmul_q8_ld_worker(s->out[m] + first, &x, &wt, n, (int)n, rows, c->gs, K_STORE, gi, gn, NULL, NULL, NULL);
+  k_matmul_q8_ld_worker_rows(s->out[m] + first, &x, &wr, n, (int)n, rows, c->gs, K_STORE, gi, gn, NULL, NULL, NULL);
 }
 
 static void gemv_worker(const void *p, int w, int workers) {

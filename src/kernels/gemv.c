@@ -651,18 +651,8 @@ void k_matmul_q8_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int 
   Q8Job job = {x, n, gs, STORE, 1, {q8_seg_rows(out, w, (K8Rows){0}, d)}, 0, NULL, NULL};
   q8_run(&job);
 }
-void k_matmul_q8_add(float *out, const K8Input *x, K8Weight w, int n, int d, int gs) {
-  Q8Job job = {x, n, gs, ADD, 1, {q8_seg(out, w, (K8Weight){0}, d)}, 0, NULL, NULL};
-  q8_run(&job);
-}
 void k_matmul_q8_add_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int gs) {
   Q8Job job = {x, n, gs, ADD, 1, {q8_seg_rows(out, w, (K8Rows){0}, d)}, 0, NULL, NULL};
-  q8_run(&job);
-}
-void k_matmul_q8_qkv(float *q, float *k, float *v, const K8Input *x, K8Weight wq, K8Weight wk, K8Weight wv, int n,
-                     int dq, int dkv, int gs) {
-  Q8Job job = {x, n, gs, STORE, 3, {q8_seg(q, wq, (K8Weight){0}, dq), q8_seg(k, wk, (K8Weight){0}, dkv),
-                                    q8_seg(v, wv, (K8Weight){0}, dkv)}, 0, NULL, NULL};
   q8_run(&job);
 }
 void k_matmul_q8_qkv_rows(float *q, float *k, float *v, const K8Input *x, K8Rows wq, K8Rows wk, K8Rows wv, int n,
@@ -670,10 +660,6 @@ void k_matmul_q8_qkv_rows(float *q, float *k, float *v, const K8Input *x, K8Rows
   K8Rows none = {0};
   Q8Job job = {x, n, gs, STORE, 3, {q8_seg_rows(q, wq, none, dq), q8_seg_rows(k, wk, none, dkv),
                                     q8_seg_rows(v, wv, none, dkv)}, 0, NULL, NULL};
-  q8_run(&job);
-}
-void k_matmul_q8_swiglu(float *out, const K8Input *x, K8Weight w1, K8Weight w3, int n, int d, int gs) {
-  Q8Job job = {x, n, gs, SWIGLU, 1, {q8_seg(out, w1, w3, d)}, 0, NULL, NULL};
   q8_run(&job);
 }
 void k_matmul_q8_swiglu_rows(float *out, const K8Input *x, K8Rows w1, K8Rows w3, int n, int d, int gs) {
@@ -710,30 +696,15 @@ void k_matmul_ld_worker(float *out, const float *x, const float *w, size_t ld, i
   else
     f32_team_static(&job, worker, workers);
 }
-void k_matmul_q8_ld(float *out, const K8Input *x, const K8Weight *w, size_t ld, int n, int d, int gs, int kind) {
-  check_epilogue(kind, "k_matmul_q8_ld");
-  if (ld < (size_t)n || ld % (size_t)gs)
-    fail("k_matmul_q8_ld: row stride %zu must be at least %d and a multiple of the group size %d", ld, n, gs);
-  Q8Job job = {x, n, gs, kind, 1, {q8_seg(out, *w, (K8Weight){0}, d)}, ld, NULL, NULL};
-  q8_run(&job);
-}
-void k_matmul_q8_ld_worker(float *out, const K8Input *x, const K8Weight *w, size_t ld, int n, int d, int gs, int kind,
-                           int worker, int workers, atomic_int *claim, RowsDoneFn done, void *done_ctx) {
-  check_epilogue(kind, "k_matmul_q8_ld_worker");
-  if (ld < (size_t)n || ld % (size_t)gs)
-    fail("k_matmul_q8_ld_worker: row stride %zu must be at least %d and a multiple of the group size %d", ld, n, gs);
-  Q8Job job = {x, n, gs, kind, 1, {q8_seg(out, *w, (K8Weight){0}, d)}, ld, done, done_ctx};
-  (void)claim; /* Q8 always splits statically (see GemvSched) */
-  q8_team_static(&job, worker, workers);
-}
-/* The same for a weight whose rows live in two places (LLAMA_HYBRID_SPLIT=rows): the members serving each place's rows. */
+/* The Q8 form, for a weight whose rows may live in two places (LLAMA_HYBRID_SPLIT=rows): the members serving each
+ * place's rows. */
 void k_matmul_q8_ld_worker_rows(float *out, const K8Input *x, const K8Rows *w, size_t ld, int n, int d, int gs, int kind,
                                 int worker, int workers, atomic_int *claim, RowsDoneFn done, void *done_ctx) {
   check_epilogue(kind, "k_matmul_q8_ld_worker_rows");
   if (ld < (size_t)n || ld % (size_t)gs)
     fail("k_matmul_q8_ld_worker_rows: row stride %zu must be at least %d and a multiple of the group size %d", ld, n, gs);
   Q8Job job = {x, n, gs, kind, 1, {q8_seg_rows(out, *w, (K8Rows){0}, d)}, ld, done, done_ctx};
-  (void)claim;
+  (void)claim; /* Q8 always splits statically (see GemvSched) */
   q8_team_static(&job, worker, workers);
 }
 

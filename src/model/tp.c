@@ -398,8 +398,8 @@ static K8Rows q8_rows(const Shard *sh) {
   } while (0)
 
 /* Wo or W2 for one token, out += W x into the residual: on one socket the one-socket kernel itself (k_matmul_add,
- * k_matmul_q8_add); on two, this socket's column share into the exchange, reduced into both residuals. FP32 reads x,
- * Q8 the prepared input `in`. Returns 0 when the workers aborted. */
+ * k_matmul_q8_add_rows); on two, this socket's column share into the exchange, reduced into both residuals. FP32 reads
+ * x, Q8 the prepared input `in`. Returns 0 when the workers aborted. */
 static int project_residual(Tp *tp, int s, Phase phase, int slot, const Shard *w, const float *x, const K8Input *in,
                             int n) {
   TpSocket *sk = &tp->s[s];

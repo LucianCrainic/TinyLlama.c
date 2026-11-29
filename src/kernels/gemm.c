@@ -1689,13 +1689,6 @@ PackBf16 pack_bf16_job_from_shard(uint16_t *dst, const Shard *shard) {
   return (PackBf16){dst, shard->q, shard->rows, shard->cols, shard->ld};
 }
 
-PackS8 pack_s8_job_from_shard(int8_t *dst, const Shard *shard) {
-  check_packable(shard, DT_Q8, "pack_s8_job_from_shard");
-  if (shard->ddr_rows)
-    fail("pack_s8_job_from_shard: the shard is row-split, use pack_s8_jobs_from_shard");
-  return (PackS8){.dst = dst, .w = shard->q, .rows = shard->rows, .cols = shard->cols, .ld = shard->ld};
-}
-
 int pack_s8_jobs_from_shard(int8_t *dst, const Shard *shard, PackS8 jobs[2]) {
   check_packable(shard, DT_Q8, "pack_s8_jobs_from_shard");
   int first = shard->rows - shard->ddr_rows;

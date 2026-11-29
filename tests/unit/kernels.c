@@ -44,6 +44,10 @@ static void check(const char *what, double got, double expected, double toleranc
 static double silu(double v) {
   return v / (1.0 + exp(-v));
 }
+/* A Q8 weight in the row-split form the engine passes, with every row in one place (split == d). */
+static K8Rows one_place(K8Weight w, int d) {
+  return (K8Rows){.lo = w, .split = d};
+}
 
 static void test_f32(void) {
   const int shapes[][2] = {{4, 4}, {17, 5}, {64, 13}, {100, 3}, {1000, 9}, {4096, 6}, {48, 1}};
@@ -159,16 +163,16 @@ static void test_q8(int8_t *quantized_out, float *scales_out) {
       for (int i = 0; i < d; i++)
         check(name, out[i], ref[i], 2e-5 * mag[i] + 1e-6);
       memcpy(out, base, d * sizeof(float));
-      k_matmul_q8_add(out, &in, w, n, d, gs);
+      k_matmul_q8_add_rows(out, &in, one_place(w, d), n, d, gs);
       for (int i = 0; i < d; i++)
         check(name, out[i], base[i] + ref[i], 2e-5 * (mag[i] + fabs(base[i])) + 1e-6);
-      k_matmul_q8_swiglu(out, &in, w, w3, n, d, gs);
+      k_matmul_q8_swiglu_rows(out, &in, one_place(w, d), one_place(w3, d), n, d, gs);
       for (int i = 0; i < d; i++) {
         double tolerance = 2e-5 * (mag[i] * (fabs(ref3[i]) + 1) + mag3[i] * (fabs(ref[i]) + 1)) + 1e-6;
         check(name, out[i], silu(ref[i]) * ref3[i], tolerance);
       }
       float *q = zeroed(d, sizeof(float)), *k = zeroed(1, sizeof(float)), *v = zeroed(1, sizeof(float));
-      k_matmul_q8_qkv(q, k, v, &in, w, w3, w, n, d, 1, gs);
+      k_matmul_q8_qkv_rows(q, k, v, &in, one_place(w, d), one_place(w3, 1), one_place(w, 1), n, d, 1, gs);
       for (int i = 0; i < d; i++)
         check(name, q[i], ref[i], 2e-5 * mag[i] + 1e-6);
       check(name, k[0], ref3[0], 2e-5 * mag3[0] + 1e-6);
@@ -472,6 +476,29 @@ static void test_partial_f32(void) {
   }
 }
 
+static Team *test_team; /* the team main binds the kernels to, or NULL */
+
+typedef struct {
+  float *out;
+  const K8Input *x;
+  K8Rows w;
+  size_t ld;
+  int n, d, gs, kind;
+} Q8LdJob;
+static void q8_ld_member(const void *p, int worker, int workers) {
+  const Q8LdJob *j = p;
+  k_matmul_q8_ld_worker_rows(j->out, j->x, &j->w, j->ld, j->n, j->d, j->gs, j->kind, worker, workers, NULL, NULL, NULL);
+}
+/* A Q8 shard GEMV as one whole job of the bound team, through the per-member entry point the engine calls inside its
+ * team jobs (one member on this thread when no team is bound). */
+static void q8_ld(float *out, const K8Input *x, K8Weight w, size_t ld, int n, int d, int gs, int kind) {
+  Q8LdJob job = {out, x, one_place(w, d), ld, n, d, gs, kind};
+  if (test_team)
+    team_run(test_team, q8_ld_member, &job);
+  else
+    q8_ld_member(&job, 0, 1);
+}
+
 static void test_partial_q8(void) {
   const int gss[] = {4, 16, 32, 64, 128};
   const int n = 512, d = 7, half = n / 2;
@@ -530,8 +557,8 @@ static void test_partial_q8(void) {
         float *p0 = zeroed(d, sizeof(float)), *p1 = zeroed(d, sizeof(float)), *both = zeroed(d, sizeof(float));
         for (int i = 0; i < d; i++)
           p0[i] = p1[i] = 1e30f;
-        k_matmul_q8_ld(p0, &in0, &a, ld, half, d, gs, K_PARTIAL);
-        k_matmul_q8_ld(p1, &in1, &b, ld, half, d, gs, K_PARTIAL);
+        q8_ld(p0, &in0, a, ld, half, d, gs, K_PARTIAL);
+        q8_ld(p1, &in1, b, ld, half, d, gs, K_PARTIAL);
         const char *name = mode ? "q8_partial_w8a32" : "q8_partial_w8a8";
         for (int i = 0; i < d; i++)
           check(name, (double)p0[i] + (double)p1[i], ref[i], 2e-5 * mag[i] + 1e-6);
@@ -544,7 +571,7 @@ static void test_partial_q8(void) {
         float *add = zeroed(d, sizeof(float));
         for (int i = 0; i < d; i++)
           add[i] = 0.5f;
-        k_matmul_q8_ld(add, &in0, &a, ld, half, d, gs, K_ADD);
+        q8_ld(add, &in0, a, ld, half, d, gs, K_ADD);
         for (int i = 0; i < d; i++) {
           checks++;
           if (fabsf(add[i] - 0.5f - p0[i]) > 1e-4f * (fabsf(p0[i]) + 1) && failures++ < 20)
@@ -594,10 +621,11 @@ static void test_gemv_stagger(void) {
               out[on][k][i] = 0.25f * (float)(i % 7);
           }
           k_matmul_q8(out[on][0], &in, w[0], n, d, gs);
-          k_matmul_q8_add(out[on][1], &in, w[1], n, d, gs);
-          k_matmul_q8_qkv(out[on][2], out[on][2] + d, out[on][2] + 2 * d, &in, w[0], w[1], w[2], n, d, d, gs);
-          k_matmul_q8_swiglu(out[on][3], &in, w[0], w[1], n, d, gs);
-          k_matmul_q8_ld(out[on][4], &in, &w[2], (size_t)n, n, d, gs, K_PARTIAL);
+          k_matmul_q8_add_rows(out[on][1], &in, one_place(w[1], d), n, d, gs);
+          k_matmul_q8_qkv_rows(out[on][2], out[on][2] + d, out[on][2] + 2 * d, &in, one_place(w[0], d),
+                               one_place(w[1], d), one_place(w[2], d), n, d, d, gs);
+          k_matmul_q8_swiglu_rows(out[on][3], &in, one_place(w[0], d), one_place(w[1], d), n, d, gs);
+          q8_ld(out[on][4], &in, w[2], (size_t)n, n, d, gs, K_PARTIAL);
         }
         k_gemv_stagger(previous);
         for (int k = 0; k < 5; k++) {
@@ -610,9 +638,10 @@ static void test_gemv_stagger(void) {
           float *serial = zeroed(d, sizeof(float));
           int *seen = zeroed(d, sizeof(int));
           k_gemv_stagger(1);
+          K8Rows w2 = one_place(w[2], d);
           for (int worker = 0; worker < workers; worker++)
-            k_matmul_q8_ld_worker(serial, &in, &w[2], (size_t)n, n, d, gs, K_PARTIAL, worker, workers, NULL, count_rows,
-                                  seen);
+            k_matmul_q8_ld_worker_rows(serial, &in, &w2, (size_t)n, n, d, gs, K_PARTIAL, worker, workers, NULL,
+                                       count_rows, seen);
           k_gemv_stagger(previous);
           checks++;
           if (memcmp(serial, out[0][4], d * sizeof(float)) && failures++ < 20)
@@ -660,9 +689,9 @@ static void test_gemv_rows(void) {
             want[k][i] = 0.25f * (float)(i % 7);
         }
         k_matmul_q8(want[0], &in, whole[0], n, d, gs);
-        k_matmul_q8_add(want[1], &in, whole[0], n, d, gs);
-        k_matmul_q8_swiglu(want[2], &in, whole[0], whole[1], n, d, gs);
-        k_matmul_q8_ld(want[3], &in, &whole[1], (size_t)n, n, d, gs, K_PARTIAL);
+        k_matmul_q8_add_rows(want[1], &in, one_place(whole[0], d), n, d, gs);
+        k_matmul_q8_swiglu_rows(want[2], &in, one_place(whole[0], d), one_place(whole[1], d), n, d, gs);
+        q8_ld(want[3], &in, whole[1], (size_t)n, n, d, gs, K_PARTIAL);
         int splits[] = {0, 32, d / 2 / 32 * 32, d - 32, d};
         for (size_t si = 0; si < sizeof(splits) / sizeof(*splits); si++) {
           const int h = splits[si];
@@ -697,7 +726,8 @@ static void test_gemv_rows(void) {
             /* qkv: three projections of one input, each split at its own place */
             float *qkv = zeroed(3 * (size_t)d, sizeof(float)), *qkv_want = zeroed(3 * (size_t)d, sizeof(float));
             k_matmul_q8_qkv_rows(qkv, qkv + d, qkv + 2 * d, &in, rw[0], rw[1], rw[0], n, d, d, gs);
-            k_matmul_q8_qkv(qkv_want, qkv_want + d, qkv_want + 2 * d, &in, whole[0], whole[1], whole[0], n, d, d, gs);
+            k_matmul_q8_qkv_rows(qkv_want, qkv_want + d, qkv_want + 2 * d, &in, one_place(whole[0], d),
+                                 one_place(whole[1], d), one_place(whole[0], d), n, d, d, gs);
             checks++;
             if (memcmp(qkv, qkv_want, 3 * (size_t)d * sizeof(float)) && failures++ < 20)
               fprintf(stderr, "gemv rows [%s]: qkv d=%d split=%d gs=%d differs\n", current, d, h, gs);
@@ -1878,6 +1908,7 @@ int main(int argc, char **argv) {
       PoolConfig config = {.teams = 1, .threads = {team_sizes[t], 0}, .cpus = {NULL, NULL}};
       pool_start(&config);
       kernels_set_team(pool_team(0));
+      test_team = pool_team(0);
       snprintf(label, sizeof(label), "%s teams:%d", kernels_name(), team_sizes[t]);
       current = label;
       int before = failures;
@@ -1901,6 +1932,7 @@ int main(int argc, char **argv) {
       k_gemv_force_hybrid(0);
       printf("kernels: %s %s\n", current, failures == before ? "ok" : "FAILED");
       kernels_set_team(NULL);
+      test_team = NULL;
       pool_stop();
     }
   }
