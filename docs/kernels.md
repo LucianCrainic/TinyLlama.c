@@ -23,9 +23,9 @@ and the roofline behind each kernel are in [hbm-roofline.md](hbm-roofline.md).
 `LLAMA_KERNELS=auto|scalar|avx512` overrides the choice. Requesting `avx512` on a
 CPU without it fails rather than falling back silently. Reports record the active
 set as `build.kernels`. No compiler flag is required: AVX-512 functions use
-`target` attributes and are dispatched at runtime, so the default
-`make CC=gcc` binary is portable. The parallel drivers are plain C and call one
-ISA-specific function per row block.
+`target` attributes and are dispatched at runtime, so the default binary
+(`cmake --preset release` with GCC) is portable. The parallel drivers are plain C
+and call one ISA-specific function per row block.
 
 The measurements below (K campaign) ran on the OpenMP backend, which was later
 replaced by the engine's worker teams and then removed
@@ -71,7 +71,7 @@ repository's W8A8 Q8_0 rule.
 
 ## Validation
 
-`make test` builds and runs `tests/unit/kernels.c`. It checks every available
+`ctest --preset full` runs `tests/unit/kernels.c`. It checks every available
 instruction set against double-precision references:
 
 - matmul variants, Q8 (both modes, group sizes 4–128, ties for `roundf`, an
@@ -84,7 +84,7 @@ The Phase 2 fixed-logit and CLI regressions also run with the selected kernels.
 ## Results on CRESCO8 flat mode
 
 Measured on 2026-11-01 on cresco8-hbm14 (Xeon Max 9480, flat mode, GCC 11.4.1,
-`make CC=gcc OPENMP=1`) with
+OpenMP build of that date) with
 `scripts/cresco8-kernels.sbatch` (at tag `campaigns-2026-11`), Slurm job
 5621182. Each run generates 128 tokens after an 86-token prompt. Weights are
 staged into `/dev/shm` with `numactl --membind=2` (HBM) or `--membind=0` (DDR),

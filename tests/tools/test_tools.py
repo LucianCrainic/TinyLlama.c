@@ -358,7 +358,7 @@ class CampaignSummaryTests(unittest.TestCase):
         self.assertIn('- 8b fp32 exit=0', table)
 
 
-@unittest.skipUnless(BUILD and (BUILD/'probe-int8').exists(), 'needs BUILD_DIR with probe-fp32/probe-int8 (make test)')
+@unittest.skipUnless(BUILD and (BUILD/'probe-int8').exists(), 'needs BUILD_DIR with probe-fp32/probe-int8 (cmake --build --preset release)')
 class CompareEnginesTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -603,7 +603,7 @@ class GenerationMathTests(unittest.TestCase):
 
 
 @unittest.skipUnless(BUILD and (BUILD/'probe-fp32').exists() and (BUILD/'run').exists(),
-                     'needs BUILD_DIR with run and probe-fp32 (make test)')
+                     'needs BUILD_DIR with run and probe-fp32 (cmake --build --preset release)')
 class CompareGenerationTests(unittest.TestCase):
     STUB = ('#!{python}\n'
             'import json, os\n'
@@ -695,7 +695,7 @@ class CompareGenerationTests(unittest.TestCase):
         self.assertIsNone(data)
 
 
-@unittest.skipUnless(BUILD and (BUILD/'probe-fp32').exists(), 'needs BUILD_DIR with probe-fp32 (make test)')
+@unittest.skipUnless(BUILD and (BUILD/'probe-fp32').exists(), 'needs BUILD_DIR with probe-fp32 (cmake --build --preset release)')
 class MakePromptsTests(unittest.TestCase):
     def build(self, out, lengths):
         from fixtures import create

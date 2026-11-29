@@ -9,7 +9,7 @@
 #include <stddef.h>
 
 #if defined(KERNELS_EMULATE_AVX512)
-/* Test builds (make test-kernels-emul): the AVX-512 kernels of this file run on a scalar model of the intrinsics, so their
+/* Test builds (test-kernels-emul): the AVX-512 kernels of this file run on a scalar model of the intrinsics, so their
  * code, masks and tails are exercised on any host. Only speed and the hardware's exact rounding stay with real AVX-512. */
 #define HAVE_AVX512 1
 #include "avx512_emul.h"

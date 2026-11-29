@@ -14,29 +14,30 @@ TinyLlama.c is a CPU inference engine for Llama 3 text models, written in C11 an
 
 ## Build
 
-From the repository root, run `make` with a C11 compiler, `pkg-config`, and the PCRE2-8 development library installed.
+From the repository root, build with CMake (3.25 or later), a C11 compiler, `pkg-config`, and the PCRE2-8 development
+library installed.
 
 ```sh
-make
+cmake --preset release && cmake --build --preset release -j8
 ```
 
 The build produces `build/release/run` for FP32 and `build/release/runq` for INT8.
 
-Run the tests with `make -j4 test-quick` (about a minute), `make test` (every suite) or `make test-hw` (adds the
-real 8B Q8 shape, for hosts with AVX-512 and AMX). `make bench` builds the benchmark programs of `bench/`.
-
-CMake (3.25 or later) builds the same binaries with the same flags and writes them to the same `build/<mode>/` paths:
+Run the tests with `ctest --preset quick` (about a minute), `ctest --preset full` (every suite) or `ctest --preset hw`
+(adds the real 8B Q8 shape, for hosts with AVX-512 and AMX). The benchmark programs of `bench/` are built with the rest
+(`-DTINYLLAMA_BUILD_BENCH=OFF` skips them).
 
 ```sh
-cmake --preset release && cmake --build --preset release -j8
-ctest --preset quick      # or full, hw
+ctest --preset quick      # or full, hw, reference
 ```
 
-The presets are `release`, `debug`, `profile`, `sanitize` and `tsan`. `ctest` does not build, so build first, and
-select a tier with a preset or `-L`: a plain `ctest` runs every tier, `hw` and `reference` included. `make` keeps
-working unchanged. Use a different directory for each system (for example `make BUILD_DIR=build/make-release`),
-because `make clean` removes all of `build/`. CMake reads `CFLAGS` and `LDFLAGS` from the environment only at the first
-configure and adds them to the flags above, where `make` lets `CFLAGS` replace its defaults.
+The presets are `release`, `debug`, `profile`, `sanitize` and `tsan`, and each builds in `build/<preset>/`. `ctest` does
+not build, so build first, and select a tier with a preset or `-L`: a plain `ctest` runs every tier, `hw` and
+`reference` included. The options are `-DTINYLLAMA_NATIVE=ON` (compile with `-march=native`), `-DTINYLLAMA_PCRE2=OFF`
+(no regex pre-tokenizer) and `-DTINYLLAMA_SYNTHETIC_KV=ON` (the synthetic K/V fill, see
+[docs/configuration.md](docs/configuration.md)). `CFLAGS` and `LDFLAGS` from the environment are read only at the first
+configure and added to the flags of the preset. `QUICK_LIMIT` in the environment overrides the wall-time cap of each
+quick-tier command.
 
 ## Supported models
 

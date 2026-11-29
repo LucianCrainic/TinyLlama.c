@@ -49,7 +49,7 @@ exists for tests and measurements only and is never a deployment setting.
 
 Removed after measurement (setting their knobs is an error, see [audit-2026-11.md](audit-2026-11.md)): the packed4 FP32 decode
 layout, the unfused and two-barrier decode reductions, the counter team join, the reduction trace, the OpenMP backend
-(`LLAMA_BACKEND=omp`, `make OPENMP=1`), and the knobs of finished sweeps (GEMV schedule, attention row block, tiled queries
+(`LLAMA_BACKEND=omp`, the former OpenMP build), and the knobs of finished sweeps (GEMV schedule, attention row block, tiled queries
 and order, attention workspace, GEMM K block; F5).
 
 ### 2.1 How the defaults are resolved
@@ -278,34 +278,33 @@ Every faster path is compared with a slower reference, and the gate depends on w
 | BF16 against FP32 per token | max 2.0, rms 0.05, argmax 0.97 |
 | W8A8 against W8A8 (any change of FP32 order requantizes) | statistical: rms 0.2, argmax 0.9, max 16 |
 
-The tests come in tiers, each a Make target that builds what it runs:
+The tests come in tiers, each a set of CTest labels selected by a test preset (`ctest` does not build: run
+`cmake --build --preset <mode>` first):
 
-| Target | Runs | Use |
+| Preset | Runs | Use |
 | --- | --- | --- |
-| `make -j4 test-quick` | one phony lane per group of suites, in parallel, with `LLAMA_TEST_TEAMS=3` and `LLAMA_TEST_QUICK=1` (smaller team sets, lighter `test_tp.py` methods), each command capped at `QUICK_LIMIT` seconds (default 1800, 14400 under `sanitize` and `tsan`) by `tests/support/time_limit.py` | about a minute on a laptop, while editing |
-| `make test` | everything below, serially, plus the `SYNTHETIC_KV=1` tests of `tests/integration/test_tp.py` on `build/<mode>/synthetic-kv` | before a merge |
-| `make test-hw` | `make test`, then `test-q8` on the real 8B W1 shape (`LLAMA_TEST_LARGE=1`) | hosts with AVX-512 and AMX (the cluster check stage) |
-| `make test-reference` | comparison with Hugging Face | needs `torch` and a real model |
-| `make bench` | the benchmark programs of `bench/` | measurements, not tests |
+| `ctest --preset quick` | one lane per group of suites, in parallel (`-j4`), with `LLAMA_TEST_TEAMS=3` and `LLAMA_TEST_QUICK=1` (smaller team sets, lighter `test_tp.py` methods), each command capped at `QUICK_LIMIT` seconds (default 1800, 14400 under `sanitize` and `tsan`) by `tests/support/time_limit.py` | about a minute on a laptop, while editing |
+| `ctest --preset full` | everything below, serially, plus the `-DTINYLLAMA_SYNTHETIC_KV=ON` tests of `tests/integration/test_tp.py` on `build/<mode>/synthetic-kv` | before a merge |
+| `ctest --preset hw` | the `full` tier, then `test-q8` on the real 8B W1 shape (`LLAMA_TEST_LARGE=1`) | hosts with AVX-512 and AMX (the cluster check stage) |
+| `ctest --preset reference` | comparison with Hugging Face | needs `torch` and a real model |
 
-The same tiers exist as CTest labels in the CMake build (`cmake/TinyLlamaTests.cmake`): `ctest --preset quick`, `full` and
-`hw` correspond to `make -j4 test-quick`, `make test` and `make test-hw`, and `reference` to `make test-reference`. ctest
-does not build, so run `cmake --build --preset <mode>` first. For a mode other than release, use
+The benchmark programs of `bench/` are built with the rest (`TINYLLAMA_BUILD_BENCH`, on by default): measurements, not
+tests. The tests are defined in `cmake/TinyLlamaTests.cmake`. For a mode other than release, use
 `ctest --test-dir build/<mode> -L '^quick$' -j4`.
 
-`make test` builds every engine and test binary and runs: kernel tests against references (native and on emulated
+The `full` tier runs, on the engine and test binaries of the build: kernel tests against references (native and on emulated
 AVX-512), GEMM/AMX/BF16/Q8 tests (native and on the emulated tile model), manifest, shard, region, worker and sizing
 tests, and the Python suites `tests/integration/test_runtime.py`, `test_numa.py`, `test_tp.py` and
 `tests/tools/test_tools.py`, which run the real executables on synthetic checkpoints (`tests/support/fixtures.py`) with
 virtual topologies (`LLAMA_TOPOLOGY=virtual:2xT`) and fake sysfs trees, so the two-socket and placement logic is
-exercised on any machine. `MODE=sanitize` and `MODE=tsan` build the same targets with sanitizers.
+exercised on any machine. The `sanitize` and `tsan` presets build the same targets with sanitizers.
 
 ## 10. Cluster workflow
 
 `scripts/cresco8.sbatch` (with `scripts/lib/cresco8-common.sh`) is the one Slurm job for a Flat node, at the engine
 defaults unless engine knobs are exported job-wide:
 
-- `STAGE=check`: build, `make test-hw`, and per model the logit gates of `tools/compare_engines.py` (one socket against two
+- `STAGE=check`: build, `ctest --preset hw`, and per model the logit gates of `tools/compare_engines.py` (one socket against two
   per token; the defaults and the BF16 prefill against the one-socket per-token reference; W8A8 under its statistical
   gate, W8A32 strict), the Hugging Face gate (`tools/validate.py`) and profiled smoke runs whose placement is checked.
 - `STAGE=bench`: model x checkpoint x sockets x prompt (time to first token) x retained context (decode), `REPEATS`
