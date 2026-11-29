@@ -28,13 +28,15 @@ real 8B Q8 shape, for hosts with AVX-512 and AMX). `make bench` builds the bench
 CMake (3.25 or later) builds the same binaries with the same flags and writes them to the same `build/<mode>/` paths:
 
 ```sh
-cmake --preset release && cmake --build --preset release -j
+cmake --preset release && cmake --build --preset release -j8
 ctest --preset quick      # or full, hw
 ```
 
-The presets are `release`, `debug`, `profile`, `sanitize` and `tsan`. `ctest` does not build, so build first. `make`
-keeps working unchanged. Use a different directory for each system (for example `make BUILD_DIR=build/make-release`),
-because `make clean` removes all of `build/`.
+The presets are `release`, `debug`, `profile`, `sanitize` and `tsan`. `ctest` does not build, so build first, and
+select a tier with a preset or `-L`: a plain `ctest` runs every tier, `hw` and `reference` included. `make` keeps
+working unchanged. Use a different directory for each system (for example `make BUILD_DIR=build/make-release`),
+because `make clean` removes all of `build/`. CMake reads `CFLAGS` and `LDFLAGS` from the environment only at the first
+configure and adds them to the flags above, where `make` lets `CFLAGS` replace its defaults.
 
 ## Supported models
 
