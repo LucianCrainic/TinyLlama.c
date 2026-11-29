@@ -97,7 +97,8 @@ environment_extra() {
 }
 
 build_bench() {
-  make -C "$ROOT" CC=gcc MODE=release build/release/stream-bench > "$OUT/build.log" 2>&1
+  (cd "$ROOT" && CC=gcc cmake --preset release && cmake --build --preset release -j "$(nproc)" --target stream-bench) \
+    > "$OUT/build.log" 2>&1
   mkdir -p "$OUT/bin"
   cp "$ROOT/build/release/stream-bench" "$OUT/bin/stream-bench"
   cp "$ROOT/build/release/config" "$OUT/build-config.txt"

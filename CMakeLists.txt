@@ -176,7 +176,7 @@ set(TL_TEST_BINS test-fp32 test-int8 test-kernels test-kernels-emul test-gemm te
     xengine70-q8)
 set(TL_BENCH_BINS amx-bench gemm-bench gemm-bench-emul amx-bench-emul attention-bench stream-bench reduce-bench)
 set(TL_SYNTHETIC_KV_BINS synthetic-kv-runq synthetic-kv-probe-int8-amx-emul)
-set(TL_WANTED run runq)
+set(TL_WANTED run runq xengine70-profile-q8)
 if(TINYLLAMA_BUILD_TESTS)
   list(APPEND TL_WANTED ${TL_TEST_BINS} ${TL_SYNTHETIC_KV_BINS})
 endif()
@@ -263,6 +263,11 @@ tl_binary(probe-fp32-avx512-emul SET avx512 MAIN tests/support/probe.c PARTS fp3
 tl_binary(probe-int8-avx512-emul SET avx512 MAIN tests/support/probe.c PARTS int8 engine common)
 tl_binary(xengine70-fp32 SET native MAIN tools/xengine70/native_c.c PARTS fp32 engine common)
 tl_binary(xengine70-q8 SET native MAIN tools/xengine70/native_c.c PARTS int8 engine common)
+# The profiled driver of scripts/ttft-diagnosis.sbatch, built on request only (--target xengine70-profile-q8).
+tl_binary(xengine70-profile-q8 SET native MAIN tools/xengine70/native_profile.c PARTS int8 engine common)
+if(TARGET xengine70-profile-q8)
+  set_target_properties(xengine70-profile-q8 PROPERTIES EXCLUDE_FROM_ALL TRUE)
+endif()
 
 # ----------------------------------------------------------------------------------------- aggregates and tests
 if(TINYLLAMA_BUILD_TESTS)

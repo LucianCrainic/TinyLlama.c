@@ -69,7 +69,7 @@ build="$out/bin"
 build_args=()
 run_env=()
 if [[ $campaign == stress || $campaign == stress-group || $campaign == stress-max || $campaign == prime-check ]]; then
-  build_args=(SYNTHETIC_KV=1)
+  build_args=(-DTINYLLAMA_SYNTHETIC_KV=ON)
   run_env=(LLAMA_SYNTHETIC_KV=1 LLAMA_SYNTHETIC_KV_PRIME=1024)
 fi
 unset LLAMA_HYBRID_WEIGHTS_HBM_LAYERS LLAMA_HYBRID_KV_HBM_LAYERS LLAMA_HYBRID_CLASSIFIER LLAMA_HYBRID_PACKED
@@ -90,8 +90,8 @@ unset LLAMA_HYBRID_WEIGHTS_HBM_LAYERS LLAMA_HYBRID_KV_HBM_LAYERS LLAMA_HYBRID_CL
   env | sort | grep '^LLAMA_'
 } > "$out/environment.txt"
 
-make -C "$root" -j 8 "${build_args[@]}" CC=gcc BUILD_DIR="$build" "$build/runq" "$build/stream-bench" "$build/attention-bench" \
-  > "$out/build.log" 2>&1
+{ CC=gcc cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE=Release "${build_args[@]}" &&
+    cmake --build "$build" -j 8 --target runq stream-bench attention-bench; } > "$out/build.log" 2>&1
 binary="$build/runq"
 sha256sum "$binary" "$0" > "$out/executables.sha256"
 

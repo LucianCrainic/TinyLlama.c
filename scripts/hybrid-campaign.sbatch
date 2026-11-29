@@ -292,7 +292,7 @@ bench_prewarm=${BENCH_PREWARM:-30}
   printf 'caller LLAMA_* (cleared before every cell): %s\n' "$(env | grep '^LLAMA_' | sort | tr '\n' ' ')"
   printf 'events=%s\n' "$events"
 } > "$OUT/environment.txt" 2>&1
-(cd "$ROOT" && find src tests tools scripts Makefile -type f ! -path '*/__pycache__/*' -print0 | sort -z |
+(cd "$ROOT" && find src tests bench tools scripts cmake CMakeLists.txt CMakePresets.json Makefile -type f ! -path '*/__pycache__/*' -print0 | sort -z |
   xargs -0 sha256sum) > "$OUT/source.sha256"
 
 # Every LLAMA_* variable of the caller is cleared, so a cell sees exactly the environment written down.
@@ -307,12 +307,12 @@ for step in $STEPS; do
   [[ $needs_syn == 0 ]] || need_syn=1
 done
 mkdir "$OUT/bin"
-make -C "$ROOT" -j 56 CC=gcc BUILD_DIR="$OUT/bin" "$OUT/bin/runq" "$OUT/bin/probe-fp32" > "$OUT/build.log" 2>&1 ||
-  { tail -30 "$OUT/build.log"; exit 1; }
+{ CC=gcc cmake -S "$ROOT" -B "$OUT/bin" -DCMAKE_BUILD_TYPE=Release &&
+    cmake --build "$OUT/bin" -j 56 --target runq probe-fp32; } > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; exit 1; }
 if [[ $need_syn == 1 ]]; then
   mkdir "$OUT/bin-syn"
-  make -C "$ROOT" -j 56 CC=gcc SYNTHETIC_KV=1 BUILD_DIR="$OUT/bin-syn" "$OUT/bin-syn/runq" > "$OUT/build-syn.log" 2>&1 ||
-    { tail -30 "$OUT/build-syn.log"; exit 1; }
+  { CC=gcc cmake -S "$ROOT" -B "$OUT/bin-syn" -DCMAKE_BUILD_TYPE=Release -DTINYLLAMA_SYNTHETIC_KV=ON &&
+      cmake --build "$OUT/bin-syn" -j 56 --target runq; } > "$OUT/build-syn.log" 2>&1 || { tail -30 "$OUT/build-syn.log"; exit 1; }
 fi
 sha256sum "$OUT/bin/runq" "$0" > "$OUT/executables.sha256"
 [[ $need_syn == 0 ]] || sha256sum "$OUT/bin-syn/runq" >> "$OUT/executables.sha256"

@@ -509,7 +509,7 @@ c_prepare() {
     return 0
   fi
   if [[ ! -x $C_ENGINE ]]; then
-    build_tree release build/release/runq || return 1
+    build_tree release runq || return 1
   fi
   printf 'c engine binary sha256 %s\n' "$(sha256sum "$C_ENGINE" | cut -d' ' -f1)" >> "$OUT/environment.txt"
   C_STAGED=$(stage_model_on 0 llama31-8b int8 "$ARTIFACTS") || return 1
