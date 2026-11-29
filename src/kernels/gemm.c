@@ -441,9 +441,6 @@ static _Thread_local float *q8_kb_buffer; /* the K-blocked driver's accumulators
 static _Thread_local size_t q8_kb_floats;
 /* LLAMA_Q8_GEMM: the tiled kernel (skewed, the default) or the chunk kernel. Set by gemm_q8_init_env. */
 static int q8_pipelined = 1;
-/* LLAMA_Q8_KB_ORDER: the order of a K-blocked piece's blocks within each K-block (q8_gemm_blocks_kblocked): rows (the
- * default, row block outer) or chunks (channel chunk outer). Set by gemm_q8_init_env. */
-static int q8_kb_rows = 1;
 
 #if GEMM_AMX
 /* Tiles 0-3 hold C (m block x n block), 4-5 the A blocks, 6-7 the B blocks. In the standard shape (K-steps of 64 bytes)
@@ -1345,12 +1342,12 @@ enum { Q8_KBLOCK = 2048, Q8_KB_PIECE = 64 };
 
 /* The tiled product in K-blocks: a worker takes up to Q8_KB_PIECE of its blocks at a time and, for each K-block of
  * job->kgroups groups, adds that K-block's sums to every block's FP32 accumulator before moving to the next. Within a
- * K-block the piece's blocks run row block outer (LLAMA_Q8_KB_ORDER=rows, the default): one row block's activation
- * slice (Q8_MB x K-block bytes, 64 KiB) stays in L2 while the piece's channel chunks (their weight slices, 64 KiB each,
- * stay in L2 across the row blocks) pass over it. In channel chunk order (=chunks, the way back) the whole activation
- * slice of the K-block (m x K-block bytes, 2 MiB at m = 1024) passes between two uses of a row block's slice and comes
- * from LLC every time. Each output element still adds its groups in ascending order through the same fma, so the result
- * is bitwise the one-pass kernel's in both orders. */
+ * K-block the piece's blocks run row block outer (LLAMA_Q8_KB_ORDER=rows): one row block's activation slice (Q8_MB x
+ * K-block bytes, 64 KiB) stays in L2 while the piece's channel chunks (their weight slices, 64 KiB each, stay in L2
+ * across the row blocks) pass over it. In channel chunk order (the retired =chunks) the whole activation slice of the
+ * K-block (m x K-block bytes, 2 MiB at m = 1024) passed between two uses of a row block's slice and came from LLC every
+ * time. Each output element still adds its groups in ascending order through the same fma, so the result is bitwise
+ * the one-pass kernel's. */
 static void q8_gemm_blocks_kblocked(const Q8GemmJob *job, int first, int last) {
   const int mblocks = (job->m + Q8_MB - 1) / Q8_MB, per = Q8_MB * 32;
   const size_t need = (size_t)Q8_KB_PIECE * 2 * (size_t)per;
@@ -1366,13 +1363,13 @@ static void q8_gemm_blocks_kblocked(const Q8GemmJob *job, int first, int last) {
   for (int p0 = first; p0 < last; p0 += Q8_KB_PIECE) {
     const int p1 = last - p0 < Q8_KB_PIECE ? last : p0 + Q8_KB_PIECE;
     memset(q8_kb_buffer, 0, (size_t)(p1 - p0) * 2 * (size_t)per * sizeof(float));
-    /* The piece's blocks with their segments, in the order they run: row block outer (rows) or as listed (chunks). */
+    /* The piece's blocks with their segments, in the order they run: row block outer. */
     int order[Q8_KB_PIECE], segs[Q8_KB_PIECE], bases[Q8_KB_PIECE], count = 0;
-    for (int r = 0; r < (q8_kb_rows ? mblocks : 1); r++)
+    for (int r = 0; r < mblocks; r++)
       for (int t = p0, s = 0, base = 0; t < p1; t++) {
         while (t >= base + job->blocks[s])
           base += job->blocks[s++];
-        if (q8_kb_rows && (t - base) % mblocks != r)
+        if ((t - base) % mblocks != r)
           continue;
         order[count] = t, segs[count] = s, bases[count++] = base;
       }
@@ -1521,12 +1518,12 @@ void k_gemm_q8_interleaved(const int8_t *xq, const float *xs, int m, int k, int 
  * half-step's tile products) or chunk (the kernel on row-major activations). Both give bitwise the same results; chunk
  * is the way back (decision tables in docs/prefill-gap.md and docs/gs64-gemm.md). */
 void gemm_q8_init_env(void) {
-  const char *order = getenv("LLAMA_Q8_KB_ORDER");
-  q8_kb_rows = 1;
+  const char *order = getenv("LLAMA_Q8_KB_ORDER"); /* rows is the only order left; the name is still accepted */
   if (order && *order && strcmp(order, "rows")) {
-    if (strcmp(order, "chunks"))
-      fail("LLAMA_Q8_KB_ORDER must be rows or chunks");
-    q8_kb_rows = 0;
+    if (!strcmp(order, "chunks"))
+      fail("LLAMA_Q8_KB_ORDER=chunks is no longer supported: the rows order is bitwise equal and keeps the activation "
+           "slice in L2");
+    fail("LLAMA_Q8_KB_ORDER must be rows");
   }
   const char *mode = getenv("LLAMA_Q8_GEMM");
   q8_pipelined = 1;
@@ -1541,7 +1538,7 @@ void gemm_q8_init_env(void) {
 }
 
 const char *k_gemm_q8_kb_order_name(void) {
-  return q8_kb_rows ? "rows" : "chunks";
+  return "rows";
 }
 const char *k_gemm_q8_mode_name(void) {
   return q8_pipelined ? "skewed" : "chunk";

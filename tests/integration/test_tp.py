@@ -556,9 +556,9 @@ class TensorParallelTests(unittest.TestCase):
         """LLAMA_Q8_GEMM=skewed (the default: the tiled kernel on tile-order activations and transposed weight scales,
         with an overlapped rescale and each tile store issued after the next half-step's tile products) gives bitwise
         the logits of the chunk kernel (LLAMA_Q8_GEMM=chunk, the way back), on one and two sockets, all positions,
-        batches that end mid-block, in both K-block orders (LLAMA_Q8_KB_ORDER=rows, the default, and =chunks); the mode
-        is reported in build.q8_gemm and the order in build.q8_kb_order, the tiled kernel packs the transposed scales,
-        the retired =pipelined fails and other values are refused."""
+        batches that end mid-block; the mode is reported in build.q8_gemm and the K-block order (LLAMA_Q8_KB_ORDER=rows,
+        the only one) in build.q8_kb_order, the tiled kernel packs the transposed scales, the retired
+        LLAMA_Q8_GEMM=pipelined and LLAMA_Q8_KB_ORDER=chunks fail and other values are refused."""
         self.need('probe-int8-amx-emul')
         knobs = {'LLAMA_KERNELS': 'amx', 'LLAMA_PREFILL_LOGITS': 'all'}
         for prompt in (5, 33):
@@ -569,10 +569,8 @@ class TensorParallelTests(unittest.TestCase):
                         args = dict(tokens=tokens, binary='probe-int8-amx-emul', LLAMA_PREFILL_BATCH=str(batch), **knobs)
                         chunk = self.probe('int8', 'wide', 'batch', sockets, LLAMA_Q8_GEMM='chunk', **args)
                         skewed = self.probe('int8', 'wide', 'batch', sockets, **args)
-                        chunks = self.probe('int8', 'wide', 'batch', sockets, LLAMA_Q8_KB_ORDER='chunks', **args)
                         self.assertEqual(len(chunk), prompt * TP_WIDE_CONFIG[5] * 4)
                         self.assertEqual(chunk, skewed)
-                        self.assertEqual(chunk, chunks)
         for sockets in (1, 2):
             reports = {mode: self.report('runq', 'int8.bin', sockets=sockets, fixture='wide', binary='runq-amx-emul',
                                          full=True, LLAMA_KERNELS='amx', LLAMA_PREFILL_BATCH='4', LLAMA_Q8_GEMM=mode)
@@ -598,7 +596,12 @@ class TensorParallelTests(unittest.TestCase):
                                  str(directory/'tokenizer.bin'), '-i', 'A', '-t', '0'], capture_output=True, text=True,
                                 timeout=60, env=environment(1, LLAMA_Q8_KB_ORDER='bogus'))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('LLAMA_Q8_KB_ORDER must be rows or chunks', result.stderr)
+        self.assertIn('LLAMA_Q8_KB_ORDER must be rows', result.stderr)
+        result = subprocess.run([str(BUILD/'runq-amx-emul'), str(directory/'int8.bin'), '-z',
+                                 str(directory/'tokenizer.bin'), '-i', 'A', '-t', '0'], capture_output=True, text=True,
+                                timeout=60, env=environment(1, LLAMA_Q8_KB_ORDER='chunks'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_Q8_KB_ORDER=chunks is no longer supported', result.stderr)
 
     @heavy
     def test_amx_int8_gs32_half_tiles(self):
@@ -616,10 +619,8 @@ class TensorParallelTests(unittest.TestCase):
                 with self.subTest(batch=batch, sockets=sockets):
                     args = dict(tokens=tokens, binary='probe-int8-amx-emul', LLAMA_PREFILL_BATCH=str(batch), **knobs)
                     chunk = self.logits('int8', 'wide-gs32', 'batch', sockets, LLAMA_Q8_GEMM='chunk', **args)
-                    for mode, order in (('skewed', 'rows'), ('skewed', 'chunks')):
-                        tiled = self.logits('int8', 'wide-gs32', 'batch', sockets, LLAMA_Q8_GEMM=mode,
-                                            LLAMA_Q8_KB_ORDER=order, **args)
-                        self.assertEqual(chunk.tobytes(), tiled.tobytes(), (mode, order))
+                    tiled = self.logits('int8', 'wide-gs32', 'batch', sockets, LLAMA_Q8_GEMM='skewed', **args)
+                    self.assertEqual(chunk.tobytes(), tiled.tobytes())
                     self.assert_agree_but_flips(reference, chunk, TP_WIDE_CONFIG[5])
         for sockets in (1, 2):
             data = self.report('runq', 'int8.bin', sockets=sockets, fixture='wide-gs32', binary='runq-amx-emul',
