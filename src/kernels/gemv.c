@@ -640,16 +640,16 @@ void k_matmul_q8(float *out, const K8Input *x, K8Weight w, int n, int d, int gs)
   q8_run(&job);
 }
 void k_matmul_q8_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int gs) {
-  Q8Job job = {x, n, gs, STORE, 1, {q8_seg_rows(out, w, (K8Rows){0}, d)}, 0, NULL, NULL};
+  Q8Job job = {x, n, gs, STORE, 1, {q8_seg_rows(out, w, (K8Rows){.split = 0}, d)}, 0, NULL, NULL};
   q8_run(&job);
 }
 void k_matmul_q8_add_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int gs) {
-  Q8Job job = {x, n, gs, ADD, 1, {q8_seg_rows(out, w, (K8Rows){0}, d)}, 0, NULL, NULL};
+  Q8Job job = {x, n, gs, ADD, 1, {q8_seg_rows(out, w, (K8Rows){.split = 0}, d)}, 0, NULL, NULL};
   q8_run(&job);
 }
 void k_matmul_q8_qkv_rows(float *q, float *k, float *v, const K8Input *x, K8Rows wq, K8Rows wk, K8Rows wv, int n,
                           int dq, int dkv, int gs) {
-  K8Rows none = {0};
+  K8Rows none = {.split = 0};
   Q8Job job = {x, n, gs, STORE, 3, {q8_seg_rows(q, wq, none, dq), q8_seg_rows(k, wk, none, dkv),
                                     q8_seg_rows(v, wv, none, dkv)}, 0, NULL, NULL};
   q8_run(&job);
@@ -695,7 +695,7 @@ void k_matmul_q8_ld_worker_rows(float *out, const K8Input *x, const K8Rows *w, s
   check_epilogue(kind, "k_matmul_q8_ld_worker_rows");
   if (ld < (size_t)n || ld % (size_t)gs)
     fail("k_matmul_q8_ld_worker_rows: row stride %zu must be at least %d and a multiple of the group size %d", ld, n, gs);
-  Q8Job job = {x, n, gs, kind, 1, {q8_seg_rows(out, *w, (K8Rows){0}, d)}, ld, done, done_ctx};
+  Q8Job job = {x, n, gs, kind, 1, {q8_seg_rows(out, *w, (K8Rows){.split = 0}, d)}, ld, done, done_ctx};
   (void)claim; /* Q8 always splits statically (see GemvSched) */
   q8_team_static(&job, worker, workers);
 }

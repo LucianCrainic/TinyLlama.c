@@ -1225,6 +1225,13 @@ static void run_window(Run *R, const Cfg *c, int rep, int index) {
 }
 
 /* ---- options ----------------------------------------------------------------------------------------------------- */
+/* A configuration's name: the first sizeof(Cfg.name) - 1 bytes of `text`. */
+static void set_name(Cfg *c, const char *text) {
+  size_t length = strnlen(text, sizeof(c->name) - 1);
+  memcpy(c->name, text, length);
+  c->name[length] = 0;
+}
+
 static int parse_cfg(const char *text, Cfg *c) {
   *c = (Cfg){.kind = CFG_SPLIT,
              .streams = 1,
@@ -1240,7 +1247,7 @@ static int parse_cfg(const char *text, Cfg *c) {
              .dhint = -1,
              .dnt = -1,
              .dpf = -1};
-  snprintf(c->name, sizeof(c->name), "%s", text);
+  set_name(c, text);
   char buf[512];
   snprintf(buf, sizeof(buf), "%s", text);
   for (char *save = NULL, *tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
@@ -1250,7 +1257,7 @@ static int parse_cfg(const char *text, Cfg *c) {
     *eq = 0;
     const char *k = tok, *v = eq + 1;
     if (!strcmp(k, "name"))
-      snprintf(c->name, sizeof(c->name), "%s", v);
+      set_name(c, v);
     else if (!strcmp(k, "kind"))
       c->kind = !strcmp(v, "split")    ? CFG_SPLIT
                 : !strcmp(v, "shared") ? CFG_SHARED

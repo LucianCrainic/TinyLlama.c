@@ -291,7 +291,8 @@ static void prefill_cell(const Setup *s, int prompt, int m, int reps, int seq_ex
   }
   TraceStats stats = trace_stats(trace, work.workers, traced_seconds);
   double sorted[MAX_REPS], sorted_last[MAX_REPS], sum = 0;
-  memcpy(sorted, times, reps * sizeof(double)), memcpy(sorted_last, last_times, reps * sizeof(double));
+  for (int i = 0; i < reps; i++) /* a loop, not memcpy: gcc cannot bound reps * sizeof(double) here */
+    sorted[i] = times[i], sorted_last[i] = last_times[i];
   qsort(sorted, reps, sizeof(double), compare_double), qsort(sorted_last, reps, sizeof(double), compare_double);
   for (int i = 0; i < reps; i++)
     sum += times[i];
