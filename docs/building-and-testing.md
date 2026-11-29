@@ -60,7 +60,6 @@ removed ([audit-2026-11.md](history/audit-2026-11.md) F2).
 | `probe-fp32`, `probe-int8` | raw-logits probes (`tests/support/probe.c`) for `tools/compare_engines.py` and the reference tests |
 | `*-emul` | the same programs on the emulated AVX-512 or AMX (software tile model), so those paths run on any host |
 | `synthetic-kv/runq`, `synthetic-kv/probe-int8-amx-emul` | the synthetic K/V build of `runq` and its probe, for the tests |
-| `xengine70-fp32`, `xengine70-q8` | the native C driver of the 70B cross-engine harness (`tools/xengine70/`) |
 
 ## Test tiers
 
@@ -70,7 +69,7 @@ use the `release` build) or with `-L`; a plain `ctest` runs every tier, `hw` and
 | Tier | Command | Runs | Use |
 | --- | --- | --- | --- |
 | quick | `ctest --preset quick` | label `quick`: nine lanes run in parallel (`-j4`), the commands of one lane one at a time, each wrapped by `tests/support/time_limit.py`; `test_tp.py` with `LLAMA_TEST_QUICK=1` (lighter methods), the kernel and Q8 tests with `LLAMA_TEST_TEAMS=3` | about a minute on a laptop, while editing |
-| full | `ctest --preset full` | label `full`, serially: every unit test (native and emulated), `test_runtime.py`, `test_numa.py`, `test_tp.py` (all methods) and its synthetic K/V methods on `build/<preset>/synthetic-kv`, `test_tools.py`, and the tool suites (`test_xengine`, `test_hbm_ddr`, `test_hybrid_limits`, `test_hybrid_campaign`, `test_xengine70`) | before a merge |
+| full | `ctest --preset full` | label `full`, serially: every unit test (native and emulated), `test_runtime.py`, `test_numa.py`, `test_tp.py` (all methods) and its synthetic K/V methods on `build/<preset>/synthetic-kv`, `test_tools.py`, and the tool suites (`test_hbm_ddr`, `test_hybrid_limits`, `test_hybrid_campaign`) | before a merge |
 | hw | `ctest --preset hw` | labels `full` and `hw`: the full tier, then `test-q8` on the real 8B W1 shape (`LLAMA_TEST_LARGE=1`) | hosts with AVX-512 and AMX (the cluster's check stage) |
 | reference | `ctest --preset reference` | label `reference`: `tests/reference/test_reference.py` with `${PYTHON:-python3}` | needs the conversion packages |
 
@@ -184,6 +183,7 @@ e4cd6f7; OpenMP builds were removed earlier ([audit-2026-11.md](history/audit-20
 | `OPENMP=1`, `LLAMA_BACKEND=omp` | no equivalent: runs made on OpenMP now run on worker teams of the same size ([architecture.md](architecture.md#21-how-the-defaults-are-resolved)) |
 | `scripts/cresco8-*.sbatch PHASE=...` and other phase scripts | at tag `campaigns-2026-11` ([cluster.md](cluster.md)) |
 | `amx-bench`, `gemm-bench`, `attention-bench`, `stream-bench` | CPU and hardware benchmarks moved to a separate repository; the benchmark programs of `bench/` are at `develop` `0549cc5` (`git show 0549cc5:bench/stream_bench.c`) |
+| the cross-engine comparison (vLLM, llama.cpp): `scripts/xengine.sbatch`, `scripts/xengine70.sbatch`, `scripts/lib/xengine-common.sh`, `scripts/vllm/numa-hbm.patch`, `tools/xengine*.py`, `tools/xengine70/`, `test_xengine`, `test_xengine70` | removed; its scripts and tools are at `develop` `6647545` (e.g. `git show 6647545:scripts/xengine.sbatch`) |
 
 ## Branches, commits and records
 

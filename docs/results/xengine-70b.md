@@ -16,7 +16,7 @@ This comparison pins the same source snapshot, input token IDs, output length an
 - **Requests.** The 547-ID input is the concatenated 512-position warm-up and 35-token prompt from the hybrid pilot. The 2,113-ID input is the AMX campaign prompt. Every engine receives each array as one request, generates 128 greedy tokens, ignores EOS, caps the context at 8,192 and uses a prefill batch limit of 256. One warm-up request per shape precedes three measurements. Prefix caching is disabled for vLLM and each native request starts with an empty logical cache.
 - **Timing.** TTFT starts at request submission with token IDs and stops at the first greedy token. Decode is 127 divided by the time from first to last generated token. The native drivers use the same in-process timer. vLLM uses local streaming HTTP, so its client timings include local server and transport overhead. Startup and checkpoint conversion are outside these measurements.
 
-The native INT8 comparison uses a single Q8_0 GGUF. [The repacker](../../tools/xengine70/repack_q8.py) copies the 32-value blocks exactly, widens their FP16 scales to FP32 and preserves the RoPE ordering used by both engines. The physical scale storage and kernel implementations differ. Both set the KV cache to FP32. On the pre-port tree the accelerated W8A8 matmul kernels required groups divisible by 64, so this exact 32-value checkpoint ran on the portable matmuls (the old C-engine Q8 rows are therefore STALE). The current tree has the gs32 AMX-INT8 prefill and VNNI decode kernels ([gs32-amx.md](gs32-amx.md)), which the re-run of the DDR rows below used; the hybrid study used the native group-64 checkpoint, which selected the VNNI decode and AMX prefill kernels even then. Stock vLLM CPU supports compressed-tensors for W8A8, and its GGUF implementation is GPU-targeted. [vLLM CPU quantization support](https://docs.vllm.ai/en/stable/getting_started/installation/cpu/index.html) · [vLLM quantization matrix](https://docs.vllm.ai/en/latest/features/quantization/)
+The native INT8 comparison uses a single Q8_0 GGUF. The repacker (`6647545:tools/xengine70/repack_q8.py`) copies the 32-value blocks exactly, widens their FP16 scales to FP32 and preserves the RoPE ordering used by both engines. The physical scale storage and kernel implementations differ. Both set the KV cache to FP32. On the pre-port tree the accelerated W8A8 matmul kernels required groups divisible by 64, so this exact 32-value checkpoint ran on the portable matmuls (the old C-engine Q8 rows are therefore STALE). The current tree has the gs32 AMX-INT8 prefill and VNNI decode kernels ([gs32-amx.md](gs32-amx.md)), which the re-run of the DDR rows below used; the hybrid study used the native group-64 checkpoint, which selected the VNNI decode and AMX prefill kernels even then. Stock vLLM CPU supports compressed-tensors for W8A8, and its GGUF implementation is GPU-targeted. [vLLM CPU quantization support](https://docs.vllm.ai/en/stable/getting_started/installation/cpu/index.html) · [vLLM quantization matrix](https://docs.vllm.ai/en/latest/features/quantization/)
 
 ## Results
 
@@ -66,9 +66,9 @@ Job **5910211** completed both DDR cells and the C HBM cell on node A. It reache
 
 ## Reproduction
 
-The [Slurm harness](../../scripts/xengine70.sbatch) records the commands, environment metadata, memory placement and request traces. The source snapshot, prompt IDs, launcher and run metadata of the jobs above are under `70b-engine-comparison-20261124` in cluster scratch. Conversion jobs **5910127**, **5910128** and **5910181** produced the F32 v3, GGUF and repacked Q8_0 checkpoints. The [summarizer](../../tools/xengine70/summarize.py) checks the expected request lengths and uses ranges across the three measured repeats.
+The Slurm harness (`6647545:scripts/xengine70.sbatch`) records the commands, environment metadata, memory placement and request traces. The source snapshot, prompt IDs, launcher and run metadata of the jobs above are under `70b-engine-comparison-20261124` in cluster scratch. Conversion jobs **5910127**, **5910128** and **5910181** produced the F32 v3, GGUF and repacked Q8_0 checkpoints. The summarizer (`6647545:tools/xengine70/summarize.py`) checks the expected request lengths and uses ranges across the three measured repeats.
 
-Run the checkpoint conversions in an allocation with enough memory and scratch space. Here `SNAPSHOT` names the pinned HF directory and `CPP` names the pinned llama.cpp checkout.
+The commands below run from a checkout of `develop` `6647545`, where the harness still exists. Run the checkpoint conversions in an allocation with enough memory and scratch space. Here `SNAPSHOT` names the pinned HF directory and `CPP` names the pinned llama.cpp checkout.
 
 ```bash
 python3 tools/export.py fp32-v3.bin --hf "$SNAPSHOT" --version 3
@@ -80,7 +80,7 @@ PYTHONPATH="$CPP/gguf-py" python3 tools/xengine70/repack_q8.py \
 
 `int8-v3.bin` in the last command is the hybrid study's native group-64 checkpoint. The repacker reads its 256-byte model header.
 
-Copy the [prompt fixtures](../../tools/xengine70/prompts/) to `$RUN_ROOT/prompts` and put the checkpoints in `$RUN_ROOT/models`. The native drivers read the corresponding whitespace-delimited files. Both representations were checked token by token.
+Copy the prompt fixtures (`6647545:tools/xengine70/prompts/`) to `$RUN_ROOT/prompts` and put the checkpoints in `$RUN_ROOT/models`. The native drivers read the corresponding whitespace-delimited files. Both representations were checked token by token.
 
 ```bash
 python3 - "$RUN_ROOT/prompts" <<'PY'

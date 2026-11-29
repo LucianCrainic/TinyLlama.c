@@ -174,7 +174,7 @@ set(TL_TEST_BINS test-fp32 test-int8 test-kernels test-kernels-emul test-gemm te
     test-bf16 test-bf16-emul test-q8 test-q8-emul test-q8-engine test-q8-engine-emul runq-amx-emul test-bf16-engine
     test-bf16-engine-emul run-amx-emul test-manifest test-shards numa_probe test-regions test-workers test-sizing
     test-prefill-fp32 test-prefill-int8 probe-fp32 probe-int8 probe-fp32-amx-emul probe-int8-amx-emul
-    probe-fp32-avx512-emul probe-int8-avx512-emul xengine70-fp32 xengine70-q8)
+    probe-fp32-avx512-emul probe-int8-avx512-emul)
 set(TL_SYNTHETIC_KV_BINS synthetic-kv-runq synthetic-kv-probe-int8-amx-emul)
 set(TL_WANTED run runq)
 if(TINYLLAMA_BUILD_TESTS)
@@ -251,8 +251,6 @@ tl_binary(probe-fp32-amx-emul SET amx MAIN tests/support/probe.c PARTS fp32 engi
 tl_binary(probe-int8-amx-emul SET amx MAIN tests/support/probe.c PARTS int8 engine common)
 tl_binary(probe-fp32-avx512-emul SET avx512 MAIN tests/support/probe.c PARTS fp32 engine common)
 tl_binary(probe-int8-avx512-emul SET avx512 MAIN tests/support/probe.c PARTS int8 engine common)
-tl_binary(xengine70-fp32 SET native MAIN tools/xengine70/native_c.c PARTS fp32 engine common)
-tl_binary(xengine70-q8 SET native MAIN tools/xengine70/native_c.c PARTS int8 engine common)
 
 # ----------------------------------------------------------------------------------------- aggregates and tests
 if(TINYLLAMA_BUILD_TESTS)

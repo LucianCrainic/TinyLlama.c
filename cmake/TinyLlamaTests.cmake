@@ -70,7 +70,6 @@ set(TL_RUNTIME_BINS run runq probe-fp32 probe-int8 test-fp32 test-int8 test-mani
 set(TL_TOOLS_BINS run runq probe-fp32 probe-int8 probe-fp32-amx-emul probe-int8-amx-emul probe-fp32-avx512-emul
     probe-int8-avx512-emul)
 set(TL_NUMA_BINS test-regions test-workers numa_probe)
-set(TL_XENGINE70_BINS xengine70-fp32 xengine70-q8)
 
 # ----------------------------------------------------------------------------------------- quick (ctest --preset quick)
 tl_test(quick-q8-emul.test-q8-emul TIER quick LANE quick-q8-emul ENV LLAMA_TEST_TEAMS=3 NEEDS test-q8-emul
@@ -93,12 +92,10 @@ foreach(bin test-gemm test-gemm-emul test-amx test-amx-emul test-bf16 test-bf16-
             test-regions test-sizing)
   tl_test(quick-units.${bin} TIER quick LANE quick-units NEEDS ${bin} COMMAND $<TARGET_FILE:${bin}>)
 endforeach()
-foreach(suite test_xengine test_hbm_ddr test_hybrid_limits test_hybrid_campaign)
-  tl_test(quick-suites.${suite} TIER quick LANE quick-suites NEEDS ${TL_XENGINE70_BINS}
+foreach(suite test_hbm_ddr test_hybrid_limits test_hybrid_campaign)
+  tl_test(quick-suites.${suite} TIER quick LANE quick-suites
           COMMAND python3 tests/tools/${suite}.py)
 endforeach()
-tl_test(quick-suites.test_xengine70 TIER quick LANE quick-suites NEEDS ${TL_XENGINE70_BINS}
-        COMMAND python3 tests/tools/test_xengine70.py ${TL_B})
 
 # ------------------------------------------------------------------------------------------- full (ctest --preset full)
 foreach(bin test-kernels test-kernels-emul test-gemm test-gemm-emul test-amx test-amx-emul test-bf16 test-bf16-emul
@@ -115,10 +112,9 @@ tl_test(full.test_tp-synthetic-kv TIER full ENV LLAMA_TEST_QUICK= NEEDS ${TL_SYN
                 TensorParallelTests.test_synthetic_kv_keeps_the_bf16_kv_copy_consistent)
 tl_test(full.test_tools TIER full ENV BUILD_DIR=${TL_B} NEEDS ${TL_TOOLS_BINS}
         COMMAND python3 tests/tools/test_tools.py)
-foreach(suite test_xengine test_hbm_ddr test_hybrid_limits test_hybrid_campaign)
+foreach(suite test_hbm_ddr test_hybrid_limits test_hybrid_campaign)
   tl_test(full.${suite} TIER full COMMAND python3 tests/tools/${suite}.py)
 endforeach()
-tl_test(full.test_xengine70 TIER full NEEDS ${TL_XENGINE70_BINS} COMMAND python3 tests/tools/test_xengine70.py ${TL_B})
 
 # ----------------------------------------------------------------------------------------------------- hw (full + this)
 tl_test(hw.test-q8-large TIER hw ENV LLAMA_TEST_LARGE=1 NEEDS test-q8 COMMAND $<TARGET_FILE:test-q8>)
