@@ -25,7 +25,7 @@ Items cited at `2c91b0c` come from the status file of 22 November 2026 or the pl
   item 5). Expected value −0.4 s at P 1S if it can pass the gate (`2c91b0c:docs/status-2026-11-22.md` sections 2.3 and 5).
 - **70B time to first token.** A kernel micro-benchmark at the 70B W1/W3 shard shape (M = 256, 512, 1024; weights in DDR
   and in HBM; CPU benchmarks now live in a separate repository) to test the cache-capacity reading; re-run the
-  cross-engine 70B rows with `LLAMA_PREFILL_BATCH=1024`
+  cross-engine 70B rows with `LLAMA_PREFILL_BATCH=1024` (harness at `develop` `6647545`)
   ([ttft-70b-diagnosis.md section 8](results/ttft-70b-diagnosis.md#8-what-to-do-next)).
 - **TTFT bimodality.** Per-worker busy time in the engine under a profiling knob; per-core clock with `turbostat`; the
   node's power and temperature per run ([bimodality.md section 4](results/bimodality.md#4-what-is-left-to-try)).
@@ -77,10 +77,10 @@ Items cited at `2c91b0c` come from the status file of 22 November 2026 or the pl
 
 - **vLLM logits.** Capture vLLM's own logits to replace the modelled fidelity comparison
   (`2c91b0c:docs/status-2026-11-22.md` section 5; [xengine-8b.md](results/xengine-8b.md#result-in-one-paragraph), note of
-  2026-11-21).
+  2026-11-21). The harness is at `develop` `6647545`.
 - **Cross-engine follow-ups:** llama.cpp one process per socket; report the vLLM node-binding behaviour upstream; an anchor
   cell on the Cache node with privileged counters; SNC4 and a bigger batch
-  ([xengine-8b.md section 10](results/xengine-8b.md#10-follow-ups)).
+  ([xengine-8b.md section 10](results/xengine-8b.md#10-follow-ups)); the harness is at `develop` `6647545`.
 - **K3**, the F3 acceptance comparison of the November plan, was never run; nothing depends on it. Its trigger: any change
   to the kernels or placement campaign scripts that relies on their agreement (`2c91b0c:docs/plans/README.md` status;
   `2c91b0c:docs/plans/E-followups/README.md` section 9; `2c91b0c:docs/status-2026-11-22.md` section 5).

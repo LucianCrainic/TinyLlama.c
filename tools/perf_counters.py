@@ -7,13 +7,13 @@ import re
 
 # ---- byte factors --------------------------------------------------------------------------------------------------
 DDR_CAS_BYTES = 64  # uncore_imc event 0x05 umask 0xcf (CAS_COUNT.RD): one 64-byte line per count
-# uncore_type_14 hbm_cas_rd counts 32-byte units, not 64: calibrated with `--calibrate` on c / 1S / D decode runs (check job
-# 5892172): 1S-DDR reads 7.87 GB/token (64 B per ddr_cas_rd), 1S-HBM 15.67 GB/token at 64 B but 7.84 GB/token at 32 B,
-# against the nominal 7.97 GB of weights. Override with --hbm-cas-bytes.
+# uncore_type_14 hbm_cas_rd counts 32-byte units, not 64: calibrated with `--calibrate` of tools/xengine_summary.py
+# (at develop 6647545) on c / 1S / D decode runs (check job 5892172): 1S-DDR reads 7.87 GB/token (64 B per
+# ddr_cas_rd), 1S-HBM 15.67 GB/token at 64 B but 7.84 GB/token at 32 B, against the nominal 7.97 GB of weights.
 HBM_CAS_BYTES = 32
 # UNC_UPI_RxL_FLITS.ALL_DATA / TxL: a 64-byte cache line travels as 9 data flits (8 payload flits + 1 header flit), so one
 # data flit stands for 64/9 bytes of payload (the convention of Intel PCM for Skylake-SP and later). ASSUMPTION: recalled
-# from PCM, not verified on this CPU; set --upi-flit-bytes (e.g. 8 for raw 8-byte payload per flit) to change it.
+# from PCM, not verified on this CPU; edit this constant (e.g. 8 for raw 8-byte payload per flit) to change it.
 UPI_DATA_FLIT_BYTES = 64 / 9
 NOMINAL_GHZ = 1.9  # Xeon Max 9480 base frequency = TSC = ref-cycles rate
 

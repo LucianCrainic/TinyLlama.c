@@ -43,8 +43,9 @@ cores 0-55, DDR 0, HBM 2; socket 1 = cores 56-111, DDR 1, HBM 3). The exit statu
 The other job scripts at `HEAD` serve the studies that are still open, each named in its header:
 `scripts/concurrent-tiers.sbatch` ([concurrent-tiers.md](results/concurrent-tiers.md)), `scripts/hybrid-campaign.sbatch`
 ([hybrid-memory.md](results/hybrid-memory.md)), `scripts/hbm-ddr.sbatch` and `scripts/hbm-ddr-research.sbatch`
-([hbm-ddr-70b.md](results/hbm-ddr-70b.md)), `scripts/xengine.sbatch` with `scripts/lib/xengine-common.sh`
-([xengine-8b.md](results/xengine-8b.md)) and `scripts/xengine70.sbatch` ([xengine-70b.md](results/xengine-70b.md)).
+([hbm-ddr-70b.md](results/hbm-ddr-70b.md)).
+The cross-engine comparison scripts (`scripts/xengine.sbatch`, `scripts/lib/xengine-common.sh` and `scripts/xengine70.sbatch`; results in
+[xengine-8b.md](results/xengine-8b.md) and [xengine-70b.md](results/xengine-70b.md)) were removed; they are at `develop` `6647545`.
 
 ## Node and mode rules
 
