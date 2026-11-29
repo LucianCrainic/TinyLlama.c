@@ -1371,7 +1371,8 @@ class TensorParallelTests(unittest.TestCase):
                                                                              tokens=tokens, **knobs))
 
     def test_row_split_with_fp32_activations_and_the_stagger(self):
-        """W8A32 decode (the FP32-activation kernel) and the staggered GEMV are bitwise the unsplit run too."""
+        """W8A32 decode (the FP32-activation kernel) and the staggered GEMV are bitwise the unsplit run too; the retired
+        LLAMA_GEMV_STAGGER=0 fails."""
         tokens = [65 + (i * 7) % 20 for i in range(9)]
         for sockets in (1, 2):
             for extra in (dict(LLAMA_Q8_ACTIVATIONS='fp32'), dict(LLAMA_GEMV_STAGGER='1')):
@@ -1382,6 +1383,12 @@ class TensorParallelTests(unittest.TestCase):
                     self.assertEqual(reference, self.probe('int8', 'wide', 'generate', sockets, tokens=tokens,
                                                            LLAMA_PLACEMENT='hybrid', LLAMA_HYBRID_SPLIT='rows',
                                                            LLAMA_HYBRID_DDR_FRACTION='0.5', **common))
+        directory = self.fixtures['shared']
+        result = subprocess.run([str(BUILD/'runq'), str(directory/'int8.bin'), '-z', str(directory/'tokenizer.bin'), '-i',
+                                 'A', '-t', '0'], capture_output=True, text=True, timeout=60,
+                                env=environment(1, LLAMA_GEMV_STAGGER='0'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_GEMV_STAGGER=0 is no longer supported', result.stderr)
 
     def test_row_split_plan_arithmetic(self):
         """The planner's DDR weights arena is exactly the split rows' values and scales, the HBM weights arena shrinks by the

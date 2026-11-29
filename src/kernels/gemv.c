@@ -551,27 +551,19 @@ static void q8_rows(const void *p, int r0, int r1) {
   }
 }
 
-/* LLAMA_GEMV_STAGGER (default 1, 0 turns it off): member w of a team starts its share at block w (of BLOCK rows) and
- * wraps, so simultaneous members read addresses that differ by w blocks (32 KiB at the 8192-byte rows of the 70B shard)
- * instead of by multiples of their share. On 2 MiB pages shares of exactly 2 MiB put every member on the same stripe of
- * the HBM address interleave in barrier lockstep (docs/concurrent-tier-bandwidth.md 5.1, docs/gemv-stagger.md). Bitwise
- * unchanged. */
-static int gemv_stagger = 1;
-
+/* The stagger (LLAMA_GEMV_STAGGER=1, the only setting): member w of a team starts its share at block w (of BLOCK rows)
+ * and wraps, so simultaneous members read addresses that differ by w blocks (32 KiB at the 8192-byte rows of the 70B
+ * shard) instead of by multiples of their share. On 2 MiB pages shares of exactly 2 MiB put every member on the same
+ * stripe of the HBM address interleave in barrier lockstep (docs/concurrent-tier-bandwidth.md 5.1,
+ * docs/gemv-stagger.md). Bitwise unchanged. */
 void gemv_init_env(void) {
-  const char *value = getenv("LLAMA_GEMV_STAGGER");
-  gemv_stagger = 1;
-  if (value && *value) {
-    if (strcmp(value, "0") && strcmp(value, "1"))
-      fail("LLAMA_GEMV_STAGGER must be 0 or 1");
-    gemv_stagger = !strcmp(value, "1");
+  const char *value = getenv("LLAMA_GEMV_STAGGER"); /* the stagger is always on; the name is still accepted */
+  if (value && *value && strcmp(value, "1")) {
+    if (!strcmp(value, "0"))
+      fail("LLAMA_GEMV_STAGGER=0 is no longer supported: the stagger is bitwise unchanged and avoids the HBM stripe "
+           "aliasing of 2 MiB pages");
+    fail("LLAMA_GEMV_STAGGER must be 1");
   }
-}
-void k_gemv_stagger(int on) {
-  gemv_stagger = on != 0;
-}
-int k_gemv_stagger_active(void) {
-  return gemv_stagger;
 }
 
 /* LLAMA_HYBRID_DDR_CORES: how many members of a team serve the rows of a split segment that live in DDR (the last ones;
@@ -610,7 +602,7 @@ static void q8_team_split(const Q8Job *job, const Q8Segment *seg, int worker, in
   int r0 = (hi ? seg->split : 0) + (int)((long long)rows * member / group);
   int r1 = (hi ? seg->split : 0) + (int)((long long)rows * (member + 1) / group);
   if (r1 > r0)
-    q8_blocks(job, seg, r0, r1, gemv_stagger ? member % ((r1 - r0 + BLOCK - 1) / BLOCK) : 0, hi);
+    q8_blocks(job, seg, r0, r1, member % ((r1 - r0 + BLOCK - 1) / BLOCK), hi);
 }
 
 static void q8_team_static(const Q8Job *job, int worker, int workers) {
@@ -623,7 +615,7 @@ static void q8_team_static(const Q8Job *job, int worker, int workers) {
     int r0 = (int)((long long)seg->d * worker / workers), r1 = (int)((long long)seg->d * (worker + 1) / workers);
     if (r1 > r0) {
       int blocks = (r1 - r0 + BLOCK - 1) / BLOCK;
-      q8_blocks(job, seg, r0, r1, gemv_stagger ? worker % blocks : 0, 0);
+      q8_blocks(job, seg, r0, r1, worker % blocks, 0);
     }
   }
 }

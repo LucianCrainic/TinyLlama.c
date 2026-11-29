@@ -591,11 +591,13 @@ static void count_rows(void *ctx, int r0, int r1) {
     seen[i]++;
 }
 
-/* LLAMA_GEMV_STAGGER starts team member w at block w of its share and wraps: every output is bitwise the unstaggered
- * one, for every epilogue, fused form and activation form, whatever the number of rows, and each worker reports its whole
- * share to the rows-done callback exactly once. */
+/* The staggered team GEMV (LLAMA_GEMV_STAGGER) starts team member w at block w of its share and wraps: every output is
+ * bitwise the one of the team-less path, which runs every block in order, for every epilogue, fused form and
+ * activation form, whatever the number of rows, and each worker reports its whole share to the rows-done callback
+ * exactly once. */
 static void test_gemv_stagger(void) {
-  const int n = 256, rows[] = {1, 3, 4, 5, 13, 100, 257}, previous = k_gemv_stagger_active();
+  const int n = 256, rows[] = {1, 3, 4, 5, 13, 100, 257};
+  Team *team = test_team;
   for (int gs = 32; gs <= 64; gs *= 2)
     for (size_t r = 0; r < sizeof(rows) / sizeof(*rows); r++)
       for (int mode = 0; mode < 2; mode++) {
@@ -614,7 +616,8 @@ static void test_gemv_stagger(void) {
                          {wq + (size_t)2 * d * n, ws + (size_t)2 * d * groups}};
         float *out[2][5];
         for (int on = 0; on < 2; on++) {
-          k_gemv_stagger(on);
+          test_team = on ? team : NULL; /* on = 0: no team, every block in order */
+          kernels_set_team(test_team);
           for (int k = 0; k < 5; k++) {
             out[on][k] = zeroed(3 * (size_t)d, sizeof(float));
             for (int i = 0; i < 3 * d; i++)
@@ -627,22 +630,19 @@ static void test_gemv_stagger(void) {
           k_matmul_q8_swiglu_rows(out[on][3], &in, one_place(w[0], d), one_place(w[1], d), n, d, gs);
           q8_ld(out[on][4], &in, w[2], (size_t)n, n, d, gs, K_PARTIAL);
         }
-        k_gemv_stagger(previous);
         for (int k = 0; k < 5; k++) {
           checks++;
           if (memcmp(out[0][k], out[1][k], 3 * (size_t)d * sizeof(float)) && failures++ < 20)
-            fprintf(stderr, "gemv stagger [%s]: form %d d=%d gs=%d differs from the unstaggered result\n", current, k, d,
+            fprintf(stderr, "gemv stagger [%s]: form %d d=%d gs=%d differs from the team-less result\n", current, k, d,
                     gs);
         }
         for (int workers = 1; workers <= 9; workers += 4) {
           float *serial = zeroed(d, sizeof(float));
           int *seen = zeroed(d, sizeof(int));
-          k_gemv_stagger(1);
           K8Rows w2 = one_place(w[2], d);
           for (int worker = 0; worker < workers; worker++)
             k_matmul_q8_ld_worker_rows(serial, &in, &w2, (size_t)n, n, d, gs, K_PARTIAL, worker, workers, NULL,
                                        count_rows, seen);
-          k_gemv_stagger(previous);
           checks++;
           if (memcmp(serial, out[0][4], d * sizeof(float)) && failures++ < 20)
             fprintf(stderr, "gemv stagger [%s]: worker entry d=%d workers=%d differs\n", current, d, workers);
@@ -662,11 +662,12 @@ static void test_gemv_stagger(void) {
 }
 
 /* LLAMA_HYBRID_SPLIT=rows: a weight whose last rows live in a second allocation (the DDR arena) gives bitwise the output
- * of the same weight in one piece, in every fused form and epilogue, at every split (also the ends), with and without
- * the stagger, through the team-less path and through the per-member entry point for every team size and number of
- * members serving the second place; every row is reported done exactly once. */
+ * of the same weight in one piece, in every fused form and epilogue, at every split (also the ends), on the team (with
+ * the stagger) and through the team-less path, and through the per-member entry point for every team size and number
+ * of members serving the second place; every row is reported done exactly once. */
 static void test_gemv_rows(void) {
   const int n = 256, rows[] = {32, 64, 100, 257};
+  Team *team = test_team;
   for (int gs = 32; gs <= 64; gs *= 2)
     for (size_t r = 0; r < sizeof(rows) / sizeof(*rows); r++)
       for (int mode = 0; mode < 2; mode++) {
@@ -707,7 +708,7 @@ static void test_gemv_rows(void) {
             rw[m] = (K8Rows){.lo = whole[m], .hi = {hq[m], hs[m]}, .split = h};
           }
           for (int on = 0; on < 2; on++) {
-            k_gemv_stagger(on);
+            kernels_set_team(on ? team : NULL); /* on = 0: the team-less path */
             float *got[3];
             for (int k = 0; k < 3; k++) {
               got[k] = zeroed(d, sizeof(float));
@@ -720,7 +721,7 @@ static void test_gemv_rows(void) {
             for (int k = 0; k < 3; k++) {
               checks++;
               if (memcmp(got[k], want[k], (size_t)d * sizeof(float)) && failures++ < 20)
-                fprintf(stderr, "gemv rows [%s]: form %d d=%d split=%d gs=%d stagger=%d differs from the unsplit result\n",
+                fprintf(stderr, "gemv rows [%s]: form %d d=%d split=%d gs=%d team=%d differs from the unsplit result\n",
                         current, k, d, h, gs, on);
             }
             /* qkv: three projections of one input, each split at its own place */
@@ -753,7 +754,6 @@ static void test_gemv_rows(void) {
                 free(serial), free(seen);
               }
             k_gemv_ddr_cores(0);
-            k_gemv_stagger(0);
             for (int k = 0; k < 3; k++)
               free(got[k]);
           }
