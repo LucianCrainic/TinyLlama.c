@@ -67,7 +67,7 @@ void tp_set_exchange_timing(Tp *tp, int enabled);
 
 /* Accounting of both sockets' KV caches; with `verify`, also a page-placement query of every cache (A5's evidence). */
 void tp_kv_stats(Tp *tp, int position, int verify, KvStats *out);
-/* Region sizes, exposed for tests/sizing.c. Per-socket ROLE_WORK bytes for `rows` activation rows (what tp_create
+/* Region sizes, exposed for tests/unit/sizing.c. Per-socket ROLE_WORK bytes for `rows` activation rows (what tp_create
  * reserves), and the bytes of one socket's exchange region for `rows` rows. */
 size_t tp_work_bytes(const Config *p, int quantized, int gs, int rows);
 size_t tp_exchange_bytes(const Config *p, int rows);

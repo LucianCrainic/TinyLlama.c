@@ -194,7 +194,7 @@ static void gemm_run(const float *a, int lda, int m, int k, const GemmSegment *s
 }
 
 /* ---- AMX (C4) ---------------------------------------------------------------------------------------------------
- * GEMM_EMULATE_AMX swaps the tile instructions for the software model in tests/amx_emul.h, so the loops below run
+ * GEMM_EMULATE_AMX swaps the tile instructions for the software model in src/kernels/amx_emul.h, so the loops below run
  * on any host. The macros take literal tile numbers, as the hardware intrinsics require. */
 #if defined(GEMM_EMULATE_AMX)
 #include "amx_emul.h"

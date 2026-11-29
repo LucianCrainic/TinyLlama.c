@@ -101,8 +101,8 @@ typedef struct {
   const char *prefill_kernel; /* the batched prefill kernel in use, for the report (NULL when prefill_gemm is off) */
   int prefill_bf16; /* LLAMA_PRECISION=bf16 (C5): the batched GEMM runs on BF16-packed weights; decode is unchanged */
 } Model;
-/* The checkpoint format the engine (src/engine.c) reads, fixed per executable: 0 in run (FP32, src/run.c), 1 in runq
- * (Q8_0, src/runq.c). */
+/* The checkpoint format the engine (src/model/engine.c) reads, fixed per executable: 0 in run (FP32,
+ * src/model/format_fp32.c), 1 in runq (Q8_0, src/model/format_q8.c). */
 extern const int engine_q8;
 void engine_load(Model *model, const char *path);
 void engine_load_context(Model *model, const char *path, int context);

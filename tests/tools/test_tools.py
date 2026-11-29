@@ -509,7 +509,7 @@ class CompareEnginesTests(unittest.TestCase):
 
     def test_batched_prefill_is_bitwise_equal_to_per_token(self):
         # split's invariant (the batched default is tiled since E4, which agrees within the FP32 gate, not bitwise,
-        # where AVX-512 runs; tests/test_tp.py holds its gate)
+        # where AVX-512 runs; tests/integration/test_tp.py holds its gate)
         split = ('--env-a', 'LLAMA_ATTN=split', '--env-b', 'LLAMA_ATTN=split')
         for engine in ('fp32', 'int8'):
             for batch in ('3', '32'):

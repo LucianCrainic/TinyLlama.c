@@ -1,4 +1,5 @@
-"""Topology discovery against synthetic sysfs trees (tests/sysfs_fixtures.py) through tests/numa_probe.c."""
+"""Topology discovery against synthetic sysfs trees (tests/support/sysfs_fixtures.py) through
+tests/support/numa_probe.c."""
 import json
 import os
 from pathlib import Path

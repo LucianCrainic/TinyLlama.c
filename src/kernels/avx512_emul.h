@@ -96,8 +96,9 @@ static inline __m512 _mm512_mul_ps(__m512 a, __m512 b) {
   return a;
 }
 
-/* ---- The rest of what src/kernels_simd.c uses (KERNELS_EMULATE_AVX512): attention, RMSNorm, RoPE, quantization and the
- * Q8 dot products. Same rule as above: lanes outside a mask are never read, results are the architectural ones. */
+/* ---- The rest of what src/kernels/kernels_simd.c uses (KERNELS_EMULATE_AVX512): attention, RMSNorm, RoPE,
+ * quantization and the Q8 dot products. Same rule as above: lanes outside a mask are never read, results are the
+ * architectural ones. */
 typedef union {
   int8_t i8[16];
 } __m128i;

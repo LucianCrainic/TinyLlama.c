@@ -1,8 +1,8 @@
 /* A software model of the AMX tile registers and the four tile instructions the GEMM microkernels use (ldtilecfg,
  * tilezero, tileloadd/tilestored, tdpbf16ps, tdpbssd, tilerelease), so the exact tile loops, VNNI indexing and
- * accumulation order of src/gemm.c run on any host. Test builds only: gemm.c includes this when GEMM_EMULATE_AMX is
- * defined. The model enforces what the hardware enforces (a loaded configuration, tile shapes that match the
- * instruction's operand rules) so misuse fails loudly instead of computing something plausible.
+ * accumulation order of src/kernels/gemm.c run on any host. Test builds only: gemm.c includes this when
+ * GEMM_EMULATE_AMX is defined. The model enforces what the hardware enforces (a loaded configuration, tile shapes that
+ * match the instruction's operand rules) so misuse fails loudly instead of computing something plausible.
  *
  * Arithmetic: tdpbssd is exact int32 arithmetic. tdpbf16ps adds the even product, then the odd product, of every K
  * pair to the FP32 accumulator, one rounding per addition and in ascending K order (the order Intel's pseudocode

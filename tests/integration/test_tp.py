@@ -633,7 +633,8 @@ class TensorParallelTests(unittest.TestCase):
         position 0 (layer 1's QKV input at x*127/amax = -7.499987: the first and only differing byte against the same kernel
         summed in portable order), and through its K/V it moves every later position by up to 2e-2 (logits about 1.5).
         Hence every row may be off, by at most 5e-2, and keeps its argmax within that. The exact check of the kernel is
-        test_q8 in tests/kernels.c; with the two scale halves swapped this test fails at 0.09, that one by whole units."""
+        test_q8 in tests/unit/kernels.c; with the two scale halves swapped this test fails at 0.09, that one by whole
+        units."""
         self.need('probe-int8-avx512-emul')
         tokens = [65 + (i * 7) % 20 for i in range(33)]
         reference = self.logits('int8', 'wide-gs32', None, 1, tokens=tokens)
@@ -680,20 +681,20 @@ class TensorParallelTests(unittest.TestCase):
         self.assertIn('LLAMA_TP_BATCH_REDUCE must be interleaved, wo or barrier', result.stderr)
 
     def test_amx_bf16_attention_on_one_and_two_sockets(self):
-        """LLAMA_ATTN=amx (BF16 tile products, prefill only): each socket packs its own KV heads into the BF16 copy carved
-        from its work region. The kernel is partition-invariant, bitwise (tests/kernels.c: one KV head per call against
-        all heads, any team against serial), but two sockets are not bitwise one socket: the row-parallel Wo/W2 partial
-        sums are added across sockets, which moves FP32 values by an ulp (tiled attention: 1S against 2S 4.8e-7 on this
-        fixture, hardware job 5892453), and such an ulp can flip one BF16 rounding of a Q or P element in the next layer.
+        """LLAMA_ATTN=amx (BF16 tile products, prefill only): each socket packs its own KV heads into the BF16 copy
+        carved from its work region. The kernel is partition-invariant, bitwise (tests/unit/kernels.c: one KV head per
+        call against all heads, any team against serial), but two sockets are not bitwise one socket: the row-parallel
+        Wo/W2 partial sums are added across sockets, which moves FP32 values by an ulp (tiled attention: 1S against 2S
+        4.8e-7 on this fixture, hardware job 5892453), and such an ulp can flip one BF16 rounding of a Q or P element in
+        the next layer.
         By the triangle inequality |amx 1S - amx 2S| <= |amx 1S - tiled 1S| + |tiled 1S - tiled 2S| + |tiled 2S - amx 2S|,
         i.e. twice the AMX-against-tiled budget plus the fixture tolerance, so two sockets are held to that budget below.
         So that the envelope cannot hide a partitioning bug, most rows must stay sharp: the median over rows of each
         row's worst |difference| / (fixture tolerance) is at most 1 (measured on hardware: 1S against 2S max 2.7e-3 on
-        row 1, every other row within 7.2e-7, job 5892455). Against the tiled
-        attention the logits stay within a noise budget: this sinusoidal fixture amplifies rounding (the BF16 GEMM alone
-        moves its logits by rms 0.03, max 0.14; AMX attention by rms 0.05, max 0.26), so the budget is twice that, and
-        the kernel itself is held to 0.03 in tests/kernels.c. The report names the variant. Decode is untouched (the
-        knob acts on batched prefill)."""
+        row 1, every other row within 7.2e-7, job 5892455). Against the tiled attention the logits stay within a noise
+        budget: this sinusoidal fixture amplifies rounding (the BF16 GEMM alone moves its logits by rms 0.03, max 0.14;
+        AMX attention by rms 0.05, max 0.26), so the budget is twice that, and the kernel itself is held to 0.03 in
+        tests/unit/kernels.c. The report names the variant. Decode is untouched (the knob acts on batched prefill)."""
         self.need('probe-int8-amx-emul')
         knobs = {'LLAMA_KERNELS': 'amx', 'LLAMA_PREFILL_LOGITS': 'all'}
         tokens = [65 + (i * 7) % 20 for i in range(33)]

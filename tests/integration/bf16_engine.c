@@ -1,4 +1,5 @@
-/* BF16 precision mode, end to end on the FP32 engine (C5). Linked with src/run.c; argv[1] is an FP32 checkpoint.
+/* BF16 precision mode, end to end on the FP32 engine (C5). Linked with src/model/format_fp32.c; argv[1] is an FP32
+ * checkpoint.
  *  1. Decode is unchanged: in BF16 mode the per-token path (engine_forward, the decode path) equals the FP32 model
  *     bitwise, because it never touches the packed weights.
  *  2. BF16 batched logits (all positions) are independent of how the prompt is split into microbatches, bit for bit.

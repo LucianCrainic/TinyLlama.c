@@ -2,9 +2,9 @@
  *   test-amx        against the real kernels: the packing helpers run everywhere; the tile microkernels run only on a
  *                   CPU with AMX and the kernel's permission, otherwise the test prints "amx unavailable" and skips
  * them. test-amx-emul   with GEMM_EMULATE_AMX: the same microkernel code on the software tile model of
- * tests/amx_emul.h, so the tile loops, VNNI indexing and accumulation order are executed and checked on any host. The
- * BF16 kernel is compared with a double reference on BF16-rounded inputs (accumulation error only, 2e-6 of sum |w x|);
- * the int8 kernel must equal a scalar int32 reference exactly. */
+ * src/kernels/amx_emul.h, so the tile loops, VNNI indexing and accumulation order are executed and checked on any
+ * host. The BF16 kernel is compared with a double reference on BF16-rounded inputs (accumulation error only, 2e-6 of
+ * sum |w x|); the int8 kernel must equal a scalar int32 reference exactly. */
 #include "kernels/gemm.h"
 #include "kernels/kernels.h"
 #include "system/workers.h"

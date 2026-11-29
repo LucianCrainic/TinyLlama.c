@@ -299,7 +299,7 @@ class RuntimeTests(unittest.TestCase):
 
     @unittest.skipUnless('-DLLAMA_PCRE2' in (BUILD/'config').read_text(), 'new tokenizer requires PCRE2')
     def test_manifest_matches_layouts(self):
-        """Manifest offsets equal the old pointer-bumping layout (oracle in tests/manifest.c)."""
+        """Manifest offsets equal the old pointer-bumping layout (oracle in tests/unit/manifest.c)."""
         def check(*args):
             result = subprocess.run([str(BUILD/'test-manifest'), *map(str, args)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)

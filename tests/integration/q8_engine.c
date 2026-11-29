@@ -1,6 +1,6 @@
-/* Batched Q8_0 prefill, end to end on the Q8 engine (C6). Linked with src/runq.c. argv[1] is a checkpoint whose group
- * size is a multiple of 64 (the AVX-512 / AMX-INT8 path), argv[2] one whose group size AMX-INT8 cannot take (neither
- * 32 nor a multiple of 64: the fallback), argv[3] one with group size 32 (AMX-INT8 with half-shape tiles).
+/* Batched Q8_0 prefill, end to end on the Q8 engine (C6). Linked with src/model/format_q8.c. argv[1] is a checkpoint
+ * whose group size is a multiple of 64 (the AVX-512 / AMX-INT8 path), argv[2] one whose group size AMX-INT8 cannot take
+ * (neither 32 nor a multiple of 64: the fallback), argv[3] one with group size 32 (AMX-INT8 with half-shape tiles).
  *  1. On the scalar instruction set the batched GEMM prefill equals the per-token forward bitwise, for any split.
  *  2. AMX-INT8 (the tile model in the emulated build, hardware where present) agrees with the portable batched forward
  *     within the Q8 budget; the difference is recorded.

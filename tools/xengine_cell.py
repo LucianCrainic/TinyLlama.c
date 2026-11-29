@@ -36,9 +36,9 @@ Anchors recorded by the job around the process (DIR/anchors, key=value):
 
 llama3.x.c has no hooks, so the markers come from its JSON timings (timing_seconds) placed on the anchors:
   load_start_ns     = launch_ns (includes exec, checkpoint load, weight pack, placement populate and verify)
-  load_end_seen_ns  = observed anchor above. The engine logs `placement=...` (src/app.c) right after initialisation and
-                      before it tokenises the prompt, so this is the start of generate(); error is the poll period plus
-                      stderr latency, below 30 ms.
+  load_end_seen_ns  = observed anchor above. The engine logs `placement=...` (src/app/app.c) right after
+                      initialisation and before it tokenises the prompt, so this is the start of generate(); error is
+                      the poll period plus stderr latency, below 30 ms.
   tokenize_start_ns = load_end_seen_ns
   prefill_start_ns  = load_end_seen_ns + prompt_tokenization (the engine's TTFT is tokenisation + prefill + first sample)
   first_token_ns    = load_end_seen_ns + time_to_first_token
