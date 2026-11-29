@@ -12,7 +12,7 @@
 /* Test builds (make test-kernels-emul): the AVX-512 kernels of this file run on a scalar model of the intrinsics, so their
  * code, masks and tails are exercised on any host. Only speed and the hardware's exact rounding stay with real AVX-512. */
 #define HAVE_AVX512 1
-#include "../tests/avx512_emul.h"
+#include "avx512_emul.h"
 #define AVX512
 #elif defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
 #define HAVE_AVX512 1

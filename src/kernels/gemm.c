@@ -15,7 +15,7 @@
 #include <string.h>
 
 #if defined(GEMM_EMULATE_AVX512)
-#include "../tests/avx512_emul.h"
+#include "avx512_emul.h"
 #define GEMM_AVX512 1
 #define AVX512
 #elif defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
@@ -197,7 +197,7 @@ static void gemm_run(const float *a, int lda, int m, int k, const GemmSegment *s
  * GEMM_EMULATE_AMX swaps the tile instructions for the software model in tests/amx_emul.h, so the loops below run
  * on any host. The macros take literal tile numbers, as the hardware intrinsics require. */
 #if defined(GEMM_EMULATE_AMX)
-#include "../tests/amx_emul.h"
+#include "amx_emul.h"
 #define GEMM_AMX 1
 #define GEMM_AMX_EMULATED 1
 #define AMX_TARGET

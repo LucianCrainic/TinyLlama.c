@@ -76,8 +76,8 @@ set(TL_PC_CFLAGS)          # pkg-config --cflags libpcre2-8, as printed
 set(TL_PC_LIBS)            # pkg-config --libs libpcre2-8, as printed
 set(TL_INCLUDES)           # the -I entries of TL_PC_CFLAGS (as -I, not -isystem)
 set(TL_CFLAGS_OTHER)       # the rest of TL_PC_CFLAGS
-# Keep __FILE__ relative to the source tree (src/gemv.c), as in the Makefile build, so assertion messages are the same.
-# It is left out of BUILD_FLAGS: it does not change the code, and the text would carry the checkout path.
+# Keep __FILE__ relative to the source tree (src/kernels/gemv.c), as in the Makefile build, so assertion messages are
+# the same. It is left out of BUILD_FLAGS: it does not change the code, and the text would carry the checkout path.
 set(TL_PREFIX_MAP "-fmacro-prefix-map=${PROJECT_SOURCE_DIR}/=")
 if(TINYLLAMA_SYNTHETIC_KV)
   list(APPEND TL_DEFINES_LATE LLAMA_ENABLE_SYNTHETIC_KV)
@@ -140,9 +140,9 @@ set(TL_BUILD_FLAGS "${_tl_cppflags} ${_tl_cflags} ${_tl_ldflags} ${_tl_ldlibs}")
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/config" CONTENT "${CMAKE_C_COMPILER} ${TL_BUILD_FLAGS}\n" @ONLY)
 
 # ------------------------------------------------------------------------------------------------------- sources
-set(TL_SRC_common src/core/runtime.c src/kernels.c src/kernels_simd.c src/gemv.c src/attention.c src/core/profile.c
-    src/system/numa.c src/shards.c src/system/workers.c src/tp.c src/gemm.c src/loader.c src/prefill.c
-    src/text/tokenizer.c src/text/sampler.c)
+set(TL_SRC_common src/core/runtime.c src/kernels/kernels.c src/kernels/kernels_simd.c src/kernels/gemv.c
+    src/kernels/attention.c src/core/profile.c src/system/numa.c src/shards.c src/system/workers.c src/tp.c
+    src/kernels/gemm.c src/loader.c src/prefill.c src/text/tokenizer.c src/text/sampler.c)
 set(TL_SRC_engine src/engine.c)
 set(TL_SRC_fp32 src/run.c)
 set(TL_SRC_int8 src/runq.c)
