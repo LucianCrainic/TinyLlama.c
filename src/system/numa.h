@@ -112,8 +112,7 @@ typedef struct {
 
 /* max_samples == 0 queries every page; otherwise a region with more pages than max_samples is sampled (first and
  * last page of every 2 MiB extent, then a deterministic stride) and is never reported as full. Returns -1 when the
- * region has no requested node or the query is unavailable (non-Linux, or move_pages blocked): then use
- * region_numa_maps and label the run unverified. */
+ * region has no requested node or the query is unavailable (non-Linux, or move_pages blocked). */
 int region_verify(const NumaRegion *r, size_t max_samples, PageCheck *out);
 /* Query the page union of [i * stride, i * stride + used) at every prefix, 0 <= i < count.
  * Sampling keeps both endpoints of each nonempty span. Returns the total number of pages in the union. */

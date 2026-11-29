@@ -787,7 +787,7 @@ typedef struct {
   size_t slot, head_stride;
   size_t pos_stride, head_base; /* K/V layout (E5.2): floats between positions of a head, and between KV heads' bases */
   atomic_int next_task; /* team-local queue over (kv group, chunk) tasks */
-  Team *team;           /* the barrier's team: workers cannot look it up (thread_team is the coordinator's) */
+  Team *team;           /* the barrier's team: workers cannot look it up (kernels_thread_team is the coordinator's) */
 } SplitKJob;
 
 static void attention_task(const SplitKJob *j, int task) {
@@ -963,7 +963,7 @@ typedef struct {
   int chunks_wave, blocks, tasks, row_block;
   size_t slot, head_stride, row_stride, head_base; /* K/V layout: floats between positions / between KV heads' bases */
   atomic_int next_task; /* team-local queue over (kv group, chunk, row block) tasks */
-  Team *team;           /* the barrier's team: workers cannot look it up (thread_team is the coordinator's) */
+  Team *team;           /* the barrier's team: workers cannot look it up (kernels_thread_team is the coordinator's) */
 } BatchJob;
 
 static int batch_row_chunks(const BatchJob *j, int row) {
