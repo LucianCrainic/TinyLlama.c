@@ -140,8 +140,8 @@ set(TL_BUILD_FLAGS "${_tl_cppflags} ${_tl_cflags} ${_tl_ldflags} ${_tl_ldlibs}")
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/config" CONTENT "${CMAKE_C_COMPILER} ${TL_BUILD_FLAGS}\n" @ONLY)
 
 # ------------------------------------------------------------------------------------------------------- sources
-set(TL_SRC_common src/runtime.c src/kernels.c src/kernels_simd.c src/gemv.c src/attention.c src/profile.c src/numa.c
-    src/shards.c src/workers.c src/tp.c src/gemm.c src/loader.c src/prefill.c src/tokenizer.c src/sampler.c)
+set(TL_SRC_common src/core/runtime.c src/kernels.c src/kernels_simd.c src/gemv.c src/attention.c src/core/profile.c
+    src/numa.c src/shards.c src/workers.c src/tp.c src/gemm.c src/loader.c src/prefill.c src/tokenizer.c src/sampler.c)
 set(TL_SRC_engine src/engine.c)
 set(TL_SRC_fp32 src/run.c)
 set(TL_SRC_int8 src/runq.c)
