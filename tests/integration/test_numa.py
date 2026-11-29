@@ -8,7 +8,8 @@ import sys
 import tempfile
 import unittest
 
-import sysfs_fixtures as fx
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'support'))
+import sysfs_fixtures as fx  # noqa: E402
 
 BUILD = Path(sys.argv.pop(1)).resolve()
 

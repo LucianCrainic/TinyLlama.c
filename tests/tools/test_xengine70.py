@@ -10,9 +10,9 @@ import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools/xengine70'))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT/'tests/support'))
 import summarize  # noqa: E402
 from fixtures import TP_CONFIG, create  # noqa: E402
 

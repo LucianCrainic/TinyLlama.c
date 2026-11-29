@@ -122,7 +122,7 @@ target_link_options(tl_flags INTERFACE ${TL_LINK_OPTIONS})
 target_link_libraries(tl_flags INTERFACE ${TL_LIBS})
 
 # BUILD_FLAGS (recorded in the --json report) as the Makefile writes it, "$(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(LDLIBS)",
-# and BUILD_DIR/config ("$(CC) <the same>"), which tests/test_runtime.py reads to see whether PCRE2 is on.
+# and BUILD_DIR/config ("$(CC) <the same>"), which tests/integration/test_runtime.py reads to see whether PCRE2 is on.
 list(TRANSFORM TL_DEFINES PREPEND "-D" OUTPUT_VARIABLE _tl_d)
 list(TRANSFORM TL_DEFINES_LATE PREPEND "-D" OUTPUT_VARIABLE _tl_d_late)
 string(JOIN " " _tl_cppflags ${_tl_d} -Isrc ${_tl_d_late})
@@ -248,19 +248,19 @@ tl_binary(stream-bench SET native MAIN bench/stream_bench.c PARTS common)
 tl_binary(reduce-bench SET native MAIN bench/reduce_bench.c PARTS common)
 tl_binary(test-shards SET native MAIN tests/unit/shards.c PARTS common)
 tl_binary(test-regions SET native MAIN tests/unit/regions.c PARTS common)
-tl_binary(numa_probe SET native MAIN tests/numa_probe.c PARTS common)
+tl_binary(numa_probe SET native MAIN tests/support/numa_probe.c PARTS common)
 tl_binary(test-prefill-fp32 SET native MAIN tests/integration/prefill.c PARTS fp32 engine common)
 tl_binary(test-prefill-int8 SET native MAIN tests/integration/prefill.c PARTS int8 engine common)
 tl_binary(synthetic-kv-runq SET skv PARTS int8 engine common app
           OUTPUT_DIR "${CMAKE_BINARY_DIR}/synthetic-kv" OUTPUT_NAME runq)
-tl_binary(synthetic-kv-probe-int8-amx-emul SET skv_amx MAIN tests/probe.c PARTS int8 engine common
+tl_binary(synthetic-kv-probe-int8-amx-emul SET skv_amx MAIN tests/support/probe.c PARTS int8 engine common
           OUTPUT_DIR "${CMAKE_BINARY_DIR}/synthetic-kv" OUTPUT_NAME probe-int8-amx-emul)
-tl_binary(probe-fp32 SET native MAIN tests/probe.c PARTS fp32 engine common)
-tl_binary(probe-int8 SET native MAIN tests/probe.c PARTS int8 engine common)
-tl_binary(probe-fp32-amx-emul SET amx MAIN tests/probe.c PARTS fp32 engine common)
-tl_binary(probe-int8-amx-emul SET amx MAIN tests/probe.c PARTS int8 engine common)
-tl_binary(probe-fp32-avx512-emul SET avx512 MAIN tests/probe.c PARTS fp32 engine common)
-tl_binary(probe-int8-avx512-emul SET avx512 MAIN tests/probe.c PARTS int8 engine common)
+tl_binary(probe-fp32 SET native MAIN tests/support/probe.c PARTS fp32 engine common)
+tl_binary(probe-int8 SET native MAIN tests/support/probe.c PARTS int8 engine common)
+tl_binary(probe-fp32-amx-emul SET amx MAIN tests/support/probe.c PARTS fp32 engine common)
+tl_binary(probe-int8-amx-emul SET amx MAIN tests/support/probe.c PARTS int8 engine common)
+tl_binary(probe-fp32-avx512-emul SET avx512 MAIN tests/support/probe.c PARTS fp32 engine common)
+tl_binary(probe-int8-avx512-emul SET avx512 MAIN tests/support/probe.c PARTS int8 engine common)
 tl_binary(xengine70-fp32 SET native MAIN tools/xengine70/native_c.c PARTS fp32 engine common)
 tl_binary(xengine70-q8 SET native MAIN tools/xengine70/native_c.c PARTS int8 engine common)
 

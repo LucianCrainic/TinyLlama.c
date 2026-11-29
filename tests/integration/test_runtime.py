@@ -10,7 +10,8 @@ import sys
 import tempfile
 import unittest
 
-from fixtures import CONFIG, create, upgrade_v3
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'support'))
+from fixtures import CONFIG, create, upgrade_v3  # noqa: E402
 
 BUILD = Path(sys.argv.pop(1)).resolve()
 

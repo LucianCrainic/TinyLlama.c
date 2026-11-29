@@ -11,9 +11,9 @@ from types import SimpleNamespace
 from typing import List
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT/'tools'
-sys.path[:0] = [str(TOOLS), str(ROOT/'tests')]
+sys.path[:0] = [str(TOOLS), str(ROOT/'tests/support')]
 BUILD = Path(os.environ['BUILD_DIR']).resolve() if os.environ.get('BUILD_DIR') else None
 
 # Knobs the job script reads from the environment. A test that runs it starts from the caller's environment without them,
