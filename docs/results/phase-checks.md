@@ -9,7 +9,7 @@ Source: `docs/plans/00-foundations/F2-worker-teams.md` at 2c91b0c.
 ### Cluster results (2026-11-01)
 
 Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`. Job 5622314, commit `b224487`,
-`results/m1-check-20261101-1..-3` under `~/PFS/lpor` (first job 5622296 failed and is kept as the record of two bugs:
+`results/m1-check-20261101-1..-3` in the project storage (first job 5622296 failed and is kept as the record of two bugs:
 an `OMP_PROC_BIND` launcher pin and a topology allocation counted as a leak, both fixed). Weights staged in `/dev/shm`
 on HBM node 2, `numactl --cpunodebind=0`, 56 threads, `short.txt`, 128 generated tokens, 3 launches (median [range]).
 
@@ -129,7 +129,7 @@ Source: `docs/plans/A-numa-placement/A4-owned-weight-loader.md` at 2c91b0c.
 
 ### Cluster results (2026-11-07)
 
-Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `a44944f`, `STAGE=check`, `HF_GATE=0`. Job 5693937 (14.5 min, 49 of 49 expectations passed), results `m2-place-20261107-1` under `~/PFS/lpor`.
+Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `a44944f`, `STAGE=check`, `HF_GATE=0`. Job 5693937 (14.5 min, 49 of 49 expectations passed), results `m2-place-20261107-1` in the project storage.
 The Hugging Face gate was not repeated: with bitwise-identical logits its result cannot differ from the gate the staged
 baseline already passed (M1).
 
@@ -169,7 +169,7 @@ Source: `docs/plans/B-tensor-parallel/B1-shard-descriptors-and-packing.md` at 2c
 ### Cluster results (2026-11-08)
 
 Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Jobs 5694397 (commit `8a159c9`) and 5694402 (commit `7838bbd`); results `m3-tp-20261107-2` and `-3` under
-`~/PFS/lpor`. The first two attempts (jobs 5694393/5694397, commits `6dbb5f3` and `8a159c9`) found three bugs that macOS cannot show and that are fixed: the emulation test targets did not compile where GCC defines the real AVX-512 types, `attention_team` and `batch_team` took their barrier team from a thread-local that workers never set (SIGSEGV with per-thread teams, AVX-512 only), and the placement check of an unreserved global region (tied embedding) failed.
+the project storage. The first two attempts (jobs 5694393/5694397, commits `6dbb5f3` and `8a159c9`) found three bugs that macOS cannot show and that are fixed: the emulation test targets did not compile where GCC defines the real AVX-512 types, `attention_team` and `batch_team` took their barrier team from a thread-local that workers never set (SIGSEGV with per-thread teams, AVX-512 only), and the placement check of an unreserved global region (tied embedding) failed.
 
 - **Reconstruction.** `shards-synthetic` and the real checkpoints rebuild every tensor from the two sockets' shards exactly
   (`match = 1`): 1B and 8B, FP32 and Q8_0 (gs 64).
@@ -538,7 +538,7 @@ F3's campaign helpers and the prefill Slurm campaign remain to be integrated.
 
 Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Two jobs:
 5693938 (commit `a44944f`, `m2-prefill-20261107-1`) and the re-run 5693952 (commit `58b8abc`, `m2-prefill-20261107-2`,
-5 min), results under `~/PFS/lpor`.
+5 min), results in the project storage.
 
 - **First run, a test-matrix flaw.** All eight FP32 bitwise comparisons failed (max |Δlogit| 1.1e-5 on 1B, 1.4e-4 on 8B,
   argmax 100%, the same for M = 7 and M = 32 and already at position 0). On AVX-512 hosts the default batched FP32 path is
@@ -557,7 +557,7 @@ Source: `docs/plans/C-batched-prefill/C2-avx512-fp32-gemm.md` at 2c91b0c.
 
 ### Cluster results (2026-11-07)
 
-Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `a44944f`, `STAGE=check`, `HF_GATE=0`. Job 5693938 (38 min), results `m2-prefill-20261107-1` under `~/PFS/lpor`; the AVX-512 GEMM ran on hardware for
+Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `a44944f`, `STAGE=check`, `HF_GATE=0`. Job 5693938 (38 min), results `m2-prefill-20261107-1` in the project storage; the AVX-512 GEMM ran on hardware for
 the first time here.
 
 - **Kernel parity on hardware.** `test-kernels` and the GEMM tests pass on teams of 1, 28 and 56 (`avx512 ok`).
@@ -636,7 +636,7 @@ FP32 rounding per addition; the hardware's order inside a pair is not specified,
 ### Cluster results (2026-11-08)
 
 Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Jobs 5694396 (commit `8a159c9`) and 5694402 (commit `7838bbd`); results `m3-prefill-20261107-2` and `m3-tp-20261107-3`
-under `~/PFS/lpor`; the host reports `amx_tile amx_bf16 amx_int8` and Linux 5.14. The first two attempts (jobs 5694393/5694397, commits `6dbb5f3` and `8a159c9`) found three bugs that macOS cannot show and that are fixed: the emulation test targets did not compile where GCC defines the real AVX-512 types, `attention_team` and `batch_team` took their barrier team from a thread-local that workers never set (SIGSEGV with per-thread teams, AVX-512 only), and the placement check of an unreserved global region (tied embedding) failed.
+in the project storage; the host reports `amx_tile amx_bf16 amx_int8` and Linux 5.14. The first two attempts (jobs 5694393/5694397, commits `6dbb5f3` and `8a159c9`) found three bugs that macOS cannot show and that are fixed: the emulation test targets did not compile where GCC defines the real AVX-512 types, `attention_team` and `batch_team` took their barrier team from a thread-local that workers never set (SIGSEGV with per-thread teams, AVX-512 only), and the placement check of an unreserved global region (tied embedding) failed.
 
 - **First execution of AMX.** The tile-data permission is granted (`build.amx_permission: granted`), tile configuration
   and release work per worker, and `test-kernels` and the GEMM tests pass with the AMX level selected on 1 and 56 workers

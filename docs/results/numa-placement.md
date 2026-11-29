@@ -104,7 +104,7 @@ One socket reads 447 of 552 GB/s for FP32 decode (**measured**, 81%, `docs/resul
 | Slurm job ID(s) | 5713411 (record); 5713402 (aborted at the remote control) |
 | Commit | 9753611f37ee204c8f23557a69069e12bc78002b (develop) |
 | Compiler, flags | GCC 11.4.1 (Red Hat 11.4.1-3), `-O3 -fopenmp`, C11 (`build-config-repo-52d35c1.txt`) |
-| Campaign directory | `~/PFS/lpor/results/a6-20261109-2` (cluster) |
+| Campaign directory | `results/a6-20261109-2` (project storage on the cluster) |
 | Script and stage | `scripts/cresco8-placement.sbatch`, `STAGE=bench`, `PHASE=A6` |
 | Models | Llama 3.2 1B Instruct and Llama 3.1 8B Instruct, FP32 and Q8_0 checkpoints |
 | Repeats | 3, interleaved across configurations |
