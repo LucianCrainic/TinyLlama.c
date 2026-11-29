@@ -280,11 +280,16 @@ The tests come in tiers, each a Make target that builds what it runs:
 
 | Target | Runs | Use |
 | --- | --- | --- |
-| `make -j4 test-quick` | one phony lane per group of suites, in parallel, with `LLAMA_TEST_TEAMS=3` and `LLAMA_TEST_QUICK=1` (smaller team sets, lighter `test_tp.py` methods), each command capped at `QUICK_LIMIT` seconds (default 300) by `tests/time_limit.py` | about a minute on a laptop, while editing |
+| `make -j4 test-quick` | one phony lane per group of suites, in parallel, with `LLAMA_TEST_TEAMS=3` and `LLAMA_TEST_QUICK=1` (smaller team sets, lighter `test_tp.py` methods), each command capped at `QUICK_LIMIT` seconds (default 1800, 14400 under `sanitize` and `tsan`) by `tests/time_limit.py` | about a minute on a laptop, while editing |
 | `make test` | everything below, serially, plus the `SYNTHETIC_KV=1` tests of `tests/test_tp.py` on `build/<mode>/synthetic-kv` | before a merge |
 | `make test-hw` | `make test`, then `test-q8` on the real 8B W1 shape (`LLAMA_TEST_LARGE=1`) | hosts with AVX-512 and AMX (the cluster check stage) |
 | `make test-reference` | comparison with Hugging Face | needs `torch` and a real model |
 | `make bench` | the benchmark programs of `bench/` | measurements, not tests |
+
+The same tiers exist as CTest labels in the CMake build (`cmake/TinyLlamaTests.cmake`): `ctest --preset quick`, `full` and
+`hw` correspond to `make -j4 test-quick`, `make test` and `make test-hw`, and `reference` to `make test-reference`. ctest
+does not build, so run `cmake --build --preset <mode>` first. For a mode other than release, use
+`ctest --test-dir build/<mode> -L '^quick$' -j4`.
 
 `make test` builds every engine and test binary and runs: kernel tests against references (native and on emulated AVX-512),
 GEMM/AMX/BF16/Q8 tests (native and on the emulated tile model), manifest, shard, region, worker and sizing tests, and the
