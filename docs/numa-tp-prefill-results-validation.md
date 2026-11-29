@@ -8,7 +8,7 @@
 | Item | Value |
 | --- | --- |
 | Date (UTC) | 2026-11-17 (1B job started 20:58, ran 27 min 9 s; 8B job started 21:25, ran 2 h 0 min 39 s; both COMPLETED, exit code 0) |
-| Node, memory mode | cresco8-hbm14, Flat mode (`flat-mode.json`: DDR nodes 0 and 1, HBM nodes 2 and 3) |
+| Node, memory mode | node A, Flat mode (`flat-mode.json`: DDR nodes 0 and 1, HBM nodes 2 and 3) |
 | Slurm job ID(s) | 5845031 (1B), 5845032 (8B, `--dependency=afterany` on the first) |
 | Commit | 51fe649 (`develop`, pushed; `COMMIT` file in the staged tree). Source changes since the D1 job 5713378 (8545aeb): `src/numa.c` (the far-HBM diagnostic override of A6, 8 lines) and the campaign scripts |
 | Compiler, flags | gcc 11.4.1 20231218 (Red Hat 11.4.1-3), `-O3 -fopenmp -std=c11 -pthread` (`build-config-repo-8f3114f.txt`, `build-repo-8f3114f.log` in each campaign directory) |
@@ -16,7 +16,7 @@
 | Script and stage | `scripts/cresco8-prefill.sbatch`, `STAGE=bench`, `PHASE=D2`, `SKIP_TEST=1`, `HF_GATE=0`, `SKIP_PRELUDE_HF=1`, `REPEATS=3`, `B7_THP=off`, `D_THP=off` |
 | Models | Llama-3.2-1B-Instruct and Llama-3.1-8B-Instruct artifacts (FP32 and Q8_0 v3); checkpoint SHA-256 in `environment.txt` |
 | Repeats | 3 (`REPEATS=3`), interleaved per cell in the order of `phase_D2`; per-token baselines at 8192 tokens also ran 3 times (C7 ran them once) |
-| Exclusivity | hbm14 is exclusive; the 8B job started after the 1B job ended; no other job ran on it |
+| Exclusivity | node A is exclusive; the 8B job started after the 1B job ended; no other job ran on it |
 | perf counters | `perf_uncore=1` (first repeat of every configuration) |
 | M per rung | `D2_M1="avx512_fp32=128 amx_bf16=256 avx512_q8=256 amx_int8=256"` (one socket), `D2_M2="avx512_fp32=64 amx_bf16=256 avx512_q8=256 amx_int8=256"` (two sockets), from C7 and D1; the dry run printed the values and 144 launches per model |
 

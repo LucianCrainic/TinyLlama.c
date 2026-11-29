@@ -9,7 +9,7 @@ analysis.
 
 ## 1. Measured machine ceilings (flat mode, per socket)
 
-Source: `~/PFS/lpor/hw-bench-thesis-results/flat-*` on cresco8-hbm14 (flat,
+Source: `~/PFS/lpor/hw-bench-thesis-results/flat-*` on node A (flat,
 quadrant: DDR nodes 0/1, HBM nodes 2/3), campaigns `ustreams`, `uremote`,
 `udual`, `ugemm`, `isa` (2026-10-11 .. 2026-10-31). Median of samples.
 

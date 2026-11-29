@@ -50,7 +50,7 @@ Implementation notes (deviations and decisions):
 | --- | --- | --- |
 | Linux affinity and NUMA online read | `src/report.c:156-186` | Move into `numa.c` and have the report call it |
 | `fail`, `log_message` | `src/runtime.c:30-55` | Error reporting |
-| hbm14 layout | `scripts/cresco8-kernels.sbatch:54-67`, hw-bench `docs/01_SCOPE_AND_TOPOLOGY.md` | Expected values: DDR nodes 0/1 with CPUs, CPU-less HBM nodes 2/3, distance 13 local and 23 remote |
+| node A layout | `scripts/cresco8-kernels.sbatch:54-67`, hw-bench `docs/01_SCOPE_AND_TOPOLOGY.md` | Expected values: DDR nodes 0/1 with CPUs, CPU-less HBM nodes 2/3, distance 13 local and 23 remote |
 
 ## 4. Changes
 
@@ -116,7 +116,7 @@ const Topology *numa_topology(void);    /* discovered once, before any pinning *
 These run on macOS. The sysfs root is overridable through
 `LLAMA_SYSFS_ROOT` (tests only).
 
-- `tests/fixtures/sysfs-flat/`, a minimal tree copied in shape from hbm14 with 4 nodes
+- `tests/fixtures/sysfs-flat/`, a minimal tree copied in shape from node A with 4 nodes
   and 112 CPUs (contents synthetic). Expected result: S0 = cores 0–55, DDR 0, HBM 2;
   S1 = cores 56–111, DDR 1, HBM 3.
 - `sysfs-cache/`: 2 nodes, no HBM. With `LLAMA_PLACEMENT=hbm` this must fail with a
@@ -141,9 +141,9 @@ Outputs are `topology-*.json` files and a diff summary.
 
 ### Cluster results (2026-11-01)
 
-cresco8-hbm14, job 5622320, commit `39235cc` (`results/m1-check-20261101-3/A1`).
+Node A, job 5622320, commit `39235cc` (`results/m1-check-20261101-3/A1`).
 
-- **numaperf data is present on hbm14**, so `auto` classifies it through `/sys/.../access0/initiators`, no explicit
+- **numaperf data is present on node A**, so `auto` classifies it through `/sys/.../access0/initiators`, no explicit
   map needed: S0 = cores 0-55, DDR node 0 (503 GiB), HBM node 2 (64 GiB); S1 = cores 56-111, DDR 1, HBM 3. The
   `explicit:0/2/0,1/3/1` map gives the same result. `numactl -H` agrees with sysfs for all four nodes.
 - `numactl --cpunodebind=0`: one socket, cores 0-55. `srun --cpu-bind=cores`: two sockets of 56 cores.
@@ -156,7 +156,7 @@ cresco8-hbm14, job 5622320, commit `39235cc` (`results/m1-check-20261101-3/A1`).
   OK, `test_tools.py` OK.
 ## 7. Exit criteria
 
-- On hbm14 the classification is correct: through numaperf, or through the explicit
+- On node A the classification is correct: through numaperf, or through the explicit
   map if numaperf attributes are absent. Record which.
 - Every allowed-set variation is reflected correctly.
 - All fixture tests pass on macOS and Linux.

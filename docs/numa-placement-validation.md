@@ -7,7 +7,7 @@
 | Item | Value |
 | --- | --- |
 | Date (UTC) | 2026-11-09 |
-| Node, memory mode | cresco8-hbm14, Intel Xeon Max 9480, Flat mode (`flat-mode.json`) |
+| Node, memory mode | node A, Intel Xeon Max 9480, Flat mode (`flat-mode.json`) |
 | Slurm job ID(s) | 5713411 (record); 5713402 (aborted at the remote control) |
 | Commit | 9753611f37ee204c8f23557a69069e12bc78002b (develop) |
 | Compiler, flags | GCC 11.4.1 (Red Hat 11.4.1-3), `-O3 -fopenmp`, C11 (`build-config-repo-52d35c1.txt`) |

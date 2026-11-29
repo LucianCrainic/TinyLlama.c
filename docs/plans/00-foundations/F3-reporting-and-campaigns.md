@@ -175,7 +175,7 @@ in content to a `cresco8-kernels.sbatch STAGE=check` run of the same commit.
 ### Cluster results (2026-11-01)
 
 The library, `check_stage`, the Flat-mode check, `make test` and the F2/A phases ran in jobs 5622314 and 5622320 on
-cresco8-hbm14 (`environment.txt`, `flat-mode.json`, `test.log`, `phase-results.txt`, `build-config-*.txt` per job);
+node A (`environment.txt`, `flat-mode.json`, `test.log`, `phase-results.txt`, `build-config-*.txt` per job);
 the Flat-mode check passed and the v2 reports of the 24 benchmark runs were summarized by `summarize_campaign.py`
 (`F2/summary.md`). `PHASE` lists, `expect`, `HF_GATE` and the optional `MODELS` came out of these runs. Not done: the
 acceptance comparison with a `cresco8-kernels.sbatch STAGE=check` run of the same commit. It is not a criterion of

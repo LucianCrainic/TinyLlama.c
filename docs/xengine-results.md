@@ -1,5 +1,7 @@
 # Cross-engine comparison on Xeon Max: llama3.x.c, llama.cpp and vLLM (CPU), Llama 3.1 8B INT8: results
 
+llama3.x.c is the former name of TinyLlama.c; tables keep the name as it was recorded.
+
 **Status: run (2026-11-21; Flat HBM job 5892201, Flat DDR job 5892202, Cache job 5892196).** Single request, batch 1, greedy, three repeats
 of every cell, 186 cells, all passed their checks. Plan: [plans/xengine-comparison.md](plans/xengine-comparison.md). Provenance, checks and the
 source of every number: [the validation record](xengine-results-validation.md). Branch: `feature/xengine-comparison`. The tables below are

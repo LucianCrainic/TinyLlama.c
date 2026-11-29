@@ -7,7 +7,7 @@
 | Item | Value |
 | --- | --- |
 | Date (UTC) | 2026-11-09 (job ran 3 h 26 min 52 s, state COMPLETED, exit code 0) |
-| Node, memory mode | cresco8-hbm14, Flat mode (`flat-mode.json`) |
+| Node, memory mode | node A, Flat mode (`flat-mode.json`) |
 | Slurm job ID(s) | 5713857 (final run). 5713471 stopped at its gates on the same day: 8 AMX-INT8 comparisons applied the strict 1e-3 gate, fixed in ac0b8cb |
 | Commit | ac0b8cb (`develop` locally, unpushed); `COMMIT` file in the staged tree |
 | Compiler, flags | `build-config-repo-ca2f7f8.txt`, `build-repo-ca2f7f8.log` in the campaign directory |
@@ -15,7 +15,7 @@
 | Script and stage | `scripts/cresco8-prefill.sbatch`, `STAGE=bench`, `PHASE=C7`, `SKIP_TEST=1`, `HF_GATE=0` |
 | Models | Llama-3.2-1B-Instruct and Llama-3.1-8B-Instruct artifacts (FP32 and Q8_0 v3); checkpoint SHA-256 in `environment.txt` |
 | Repeats | 3 (`REPEATS=3`), per-token baselines at 8192 tokens once |
-| Exclusivity | hbm14 is exclusive; no other job ran on it |
+| Exclusivity | node A is exclusive; no other job ran on it |
 | perf counters | `perf_uncore=1` |
 | Weights placement | staged files (placement `file`), not anonymous HBM |
 

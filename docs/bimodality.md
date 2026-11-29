@@ -23,7 +23,7 @@ Long prompts show the same split: the interleaved L 2S runs sit at 3.75 s or at 
 | 5904762 | 9 (56 threads), 8 (55 threads) | 1 (112 threads), 15 (110 threads) |
 | 5904985 | 2 | 1 |
 
-**Slow runs spin more** (5904733, hbm13; 2S figures are for socket 0):
+**Slow runs spin more** (5904733, node B; 2S figures are for socket 0):
 
 | Counter over the prefill window | 1S fast | 1S slow | 2S fast | 2S slow |
 | --- | ---: | ---: | ---: | ---: |
@@ -44,7 +44,7 @@ What the table shows:
 
 | Hypothesis | Test | Job | Result |
 | --- | --- | --- | --- |
-| Uncore/mesh clock | CHA clockticks over the prefill window | 5904519 (hbm14, 2S) | 1.69/1.76 GHz fast against 1.71/1.80 GHz slow (sockets 0/1): not lower |
+| Uncore/mesh clock | CHA clockticks over the prefill window | 5904519 (node A, 2S) | 1.69/1.76 GHz fast against 1.71/1.80 GHz slow (sockets 0/1): not lower |
 | Memory latency | CHA TOR occupancy over inserts, IA demand-read misses | 5904519 | 145–158 ns in both modes |
 | Extra traffic | HBM/DDR CAS, UPI flits, LLC misses | 5904519, 5904733 | the same in both modes |
 | Measurement perturbation | 2S with socket-level perf against 2S without | 5904733 | median 0.768 against 0.771 s, same two modes |

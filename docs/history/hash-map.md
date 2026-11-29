@@ -68,7 +68,7 @@ On 2026-11-28 the history of this repository was rewritten, and every commit has
 | `571e182` | `b68b823` | synthetic KV: keep forwarding the primer until a minimum compute time (LLAMA_SYNTHETIC_KV_MIN_SECONDS, default 30 s) so the startup pause falls before the window; report the slowest decode step |
 | `58cbbc7` | `5d96667` | tests/shards.c: no group count for FP32 shards (division by zero on x86); docs |
 | `58f091a` | `b224487` | fix: keep the cached topology out of leak accounting and add the F2 model phase |
-| `59f6bc6` | `cf26544` | merge: perf/gemv-stagger (opt-in LLAMA_GEMV_STAGGER: Q8 team GEMV member w starts its share at block w, bitwise unchanged; opt-in LLAMA_THP=never for 4 KiB pages; decode on 2 MiB pages 8B 1S +5.0%, 2S +1.9%, 70B 2S hybrid 80/80 +6.0%, none on 4 KiB; logits sha256 equal across tree/base, knob, THP (5934865); A/B 5934862-64 on hbm13; cluster make test rc 0; default unchanged pending owner) |
+| `59f6bc6` | `cf26544` | merge: perf/gemv-stagger (opt-in LLAMA_GEMV_STAGGER: Q8 team GEMV member w starts its share at block w, bitwise unchanged; opt-in LLAMA_THP=never for 4 KiB pages; decode on 2 MiB pages 8B 1S +5.0%, 2S +1.9%, 70B 2S hybrid 80/80 +6.0%, none on 4 KiB; logits sha256 equal across tree/base, knob, THP (5934865); A/B 5934862-64 on node B; cluster make test rc 0; default unchanged pending owner) |
 | `5a354ea` | `0414151` | merge: phase_E4 campaign script and summarizer (feature/attn-e4-campaign) |
 | `5bc2b8c` | `117a59e` | docs: add kernel design notes and CRESCO8 flat-mode results |
 | `5c0dd56` | `f1c05b3` | merge: docs/status-2026-11-22 (what was done, results, what is left) |

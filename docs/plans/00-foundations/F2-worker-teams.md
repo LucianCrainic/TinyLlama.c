@@ -171,7 +171,7 @@ The workload is identical to `scripts/cresco8-kernels.sbatch:116-136` (`short.tx
 
 ### Cluster results (2026-11-01)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`. Job 5622314, commit `b224487`,
+Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`. Job 5622314, commit `b224487`,
 `results/m1-check-20261101-1..-3` under `~/PFS/lpor` (first job 5622296 failed and is kept as the record of two bugs:
 an `OMP_PROC_BIND` launcher pin and a topology allocation counted as a leak, both fixed). Weights staged in `/dev/shm`
 on HBM node 2, `numactl --cpunodebind=0`, 56 threads, `short.txt`, 128 generated tokens, 3 launches (median [range]).

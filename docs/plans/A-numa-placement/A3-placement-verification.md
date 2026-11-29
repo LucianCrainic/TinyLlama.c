@@ -114,7 +114,7 @@ the user's go-ahead to submit.
 
 ### Cluster results (2026-11-01)
 
-cresco8-hbm14, job 5622320, commit `39235cc` (`results/m1-check-20261101-3/A3`). 8 GiB per region, populated by a
+Node A, job 5622320, commit `39235cc` (`results/m1-check-20261101-3/A3`). 8 GiB per region, populated by a
 56-thread team pinned to socket 0, every page queried (2,097,152 pages, `move_pages` in batches of 4096).
 
 | Node | On node | Missing | Populate GB/s (**measured**) | Verify s | `numa_maps` policy |

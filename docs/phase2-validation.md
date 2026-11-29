@@ -38,13 +38,13 @@ Literal special spellings are deliberately encoded as ordinary input bytes.
 
 ## Cluster environment and provenance
 
-A Slurm-only environment probe (job 5612410) executed on cresco8-hbm01.
+A Slurm-only environment probe (job 5612410) executed on node C.
 Verified hardware: two Intel Xeon Max 9480 sockets, 56 cores/socket, 112 online
 CPUs, two visible DDR NUMA nodes. ACPI sysfs exposes two memory-side caches of
 68,719,476,736 bytes each (128 GiB total), supporting the Cache Mode designation.
 No experiment targeted the Flat Mode node. No HBM/DDR placement was applied.
 
-Partition cresco8_hbm was read from current scheduler state. hbm13 was occupied
+Partition cresco8_hbm was read from current scheduler state. Node B was occupied
 by existing jobs, which were left alone. GCC 11.4.1 and PCRE2 10.40 are available;
 Intel oneAPI is listed among available modules, but the baseline uses GCC.
 Build flags: C11, -Wall -Wextra -Wpedantic -O3 -fopenmp, no native/fast-math.

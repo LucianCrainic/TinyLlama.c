@@ -119,7 +119,7 @@ the user's go-ahead to submit.
 
 ### Cluster results (2026-11-07)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Two jobs:
+Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Two jobs:
 5693938 (commit `a44944f`, `m2-prefill-20261107-1`) and the re-run 5693952 (commit `58b8abc`, `m2-prefill-20261107-2`,
 5 min), results under `~/PFS/lpor`.
 

@@ -130,7 +130,7 @@ the user's go-ahead to submit.
 
 ### Cluster results (2026-11-07)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `a44944f`, `STAGE=check`, `HF_GATE=0`. Job 5693937 (14.5 min, 49 of 49 expectations passed), results `m2-place-20261107-1` under `~/PFS/lpor`.
+Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `a44944f`, `STAGE=check`, `HF_GATE=0`. Job 5693937 (14.5 min, 49 of 49 expectations passed), results `m2-place-20261107-1` under `~/PFS/lpor`.
 The Hugging Face gate was not repeated: with bitwise-identical logits its result cannot differ from the gate the staged
 baseline already passed (M1).
 

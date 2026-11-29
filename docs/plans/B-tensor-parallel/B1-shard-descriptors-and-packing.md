@@ -175,7 +175,7 @@ user's go-ahead to submit.
 
 ### Cluster results (2026-11-08)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Jobs 5694397 (commit `8a159c9`) and 5694402 (commit `7838bbd`); results `m3-tp-20261107-2` and `-3` under
+Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Jobs 5694397 (commit `8a159c9`) and 5694402 (commit `7838bbd`); results `m3-tp-20261107-2` and `-3` under
 `~/PFS/lpor`. The first two attempts (jobs 5694393/5694397, commits `6dbb5f3` and `8a159c9`) found three bugs that macOS cannot show and that are fixed: the emulation test targets did not compile where GCC defines the real AVX-512 types, `attention_team` and `batch_team` took their barrier team from a thread-local that workers never set (SIGSEGV with per-thread teams, AVX-512 only), and the placement check of an unreserved global region (tied embedding) failed.
 
 - **Reconstruction.** `shards-synthetic` and the real checkpoints rebuild every tensor from the two sockets' shards exactly

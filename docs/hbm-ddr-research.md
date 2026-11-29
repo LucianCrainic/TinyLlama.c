@@ -46,7 +46,7 @@ Intel PCM configures CAS read/write event `0x05` with read mask `0xcf` and write
 
 ## Original pilot results
 
-Slurm **5892715** ran `94e33c7` on Flat node `cresco8-hbm13`. Its campaign script and raw artifacts are under `hbm-ddr-pilots/followup-20261122/70b` in cluster scratch. The source snapshot was the NousResearch mirror at `d50656ee28e2c2906d317cbbb6fcb55eb4055a84`. [Pinned source snapshot](https://huggingface.co/NousResearch/Meta-Llama-3.1-70B-Instruct/tree/d50656ee28e2c2906d317cbbb6fcb55eb4055a84)
+Slurm **5892715** ran `94e33c7` on Flat node B. Its campaign script and raw artifacts are under `hbm-ddr-pilots/followup-20261122/70b` in cluster scratch. The source snapshot was the NousResearch mirror at `d50656ee28e2c2906d317cbbb6fcb55eb4055a84`. [Pinned source snapshot](https://huggingface.co/NousResearch/Meta-Llama-3.1-70B-Instruct/tree/d50656ee28e2c2906d317cbbb6fcb55eb4055a84)
 
 The model was exported in job **5892714** and the checkpoint SHA-256 is `39016780130c2e4f90acd4366456eaf565dd2cd6c82087d9a874e93d8ca317fe`. The matched rows use VNNI, prefill batch 128, reservation 8,192, warm 512, prompt 35, and 128 generated tokens. Both repeats at each placement share identical token traces. Planning and sampled page checks passed.
 
@@ -87,7 +87,7 @@ The DDR packs allowed AMX prefill without spending HBM on the additional 63.75 G
 
 ## Matched 70B replication
 
-Job **5904620**, pre-port revision on Flat node `cresco8-hbm14`, used the original checkpoint and VNNI request, three repeats per mode, and a rotated order. The checkpoint loader took 106 s on the first run and typically about 33–36 s on subsequent starts. The table measures the request and its forward calls after load and warm-up. Requested placement, active KV pages and worker affinity passed the plan checker. The token traces match across all repeated cells.
+Job **5904620**, pre-port revision on Flat node A, used the original checkpoint and VNNI request, three repeats per mode, and a rotated order. The checkpoint loader took 106 s on the first run and typically about 33–36 s on subsequent starts. The table measures the request and its forward calls after load and warm-up. Requested placement, active KV pages and worker affinity passed the plan checker. The token traces match across all repeated cells.
 
 | Placement | Decode tok/s, median [range] | TTFT s, median [range] | HBM / DDR read GB/s | HBM / DDR write GB/s | Package + DRAM J/step, gross / idle-adjusted |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -190,7 +190,7 @@ The proxy check compares each synthetic weight-first run with a real warm-up at 
 
 ### Real workload beyond the practical HBM budget
 
-Job **5904744** completed the real 73,728-position experiment on `cresco8-hbm13` using the feature engine, AMX-INT8 prefill with a 256-row batch and split decode. Its weight-first plan kept 80 weight layers and 57 KV layers in HBM, with 55.87 GiB charged per socket. Packed weights were in DDR. The engine verified KV page placement after the prompt and decode. Peak RSS was 181.30 GiB and final active KV was 45.06 GiB out of 60 GiB reserved.
+Job **5904744** completed the real 73,728-position experiment on node B using the feature engine, AMX-INT8 prefill with a 256-row batch and split decode. Its weight-first plan kept 80 weight layers and 57 KV layers in HBM, with 55.87 GiB charged per socket. Packed weights were in DDR. The engine verified KV page placement after the prompt and decode. Peak RSS was 181.30 GiB and final active KV was 45.06 GiB out of 60 GiB reserved.
 
 Decode reached **4.80 tok/s** over 63 steps. The full real warm-up took 1,970.65 s. The following 35-token prompt had a 2.14 s TTFT at that retained depth. In the decode window, HBM and DDR read 109.57 and 13.85 GB per step, respectively. The profile spent 116.3 ms of the 208.1 ms per step in attention, or 55.9%, versus about 3.0 ms in the short 40/40 control. This establishes the change from predominantly weight-limited short decode to sensitivity to both KV and weight traffic at the capacity edge.
 
@@ -206,7 +206,7 @@ The frontier runs use a 1,024-token real primer for VNNI and 4,096 for the match
 
 ### Validated capacity frontier
 
-Job **5904760** applied the primer protocol on `cresco8-hbm14`. The exact-backend AMX validation at 73,728 positions reached 4.865 tok/s, 1.3% above the real 4.805 tok/s on `cresco8-hbm13`. Controller reads were 109.56 GB HBM and 13.86 GB DDR per step, versus 109.57 and 13.85 in the real row. The VNNI validation at 8,192 positions reached 9.398 tok/s versus 9.362 with the real prefix on the same node. Both proxy checks pass the predefined tolerances. The valid bins contain no multi-second low-read pause during these decode windows.
+Job **5904760** applied the primer protocol on node A. The exact-backend AMX validation at 73,728 positions reached 4.865 tok/s, 1.3% above the real 4.805 tok/s on node B. Controller reads were 109.56 GB HBM and 13.86 GB DDR per step, versus 109.57 and 13.85 in the real row. The VNNI validation at 8,192 positions reached 9.398 tok/s versus 9.362 with the real prefix on the same node. Both proxy checks pass the predefined tolerances. The valid bins contain no multi-second low-read pause during these decode windows.
 
 | Warm positions | Reserve | Policy | HBM weight / KV layers | Active KV after decode | Split decode tok/s |
 | ---: | ---: | --- | ---: | ---: | ---: |

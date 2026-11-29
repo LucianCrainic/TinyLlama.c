@@ -15,7 +15,7 @@ verification) and §10.2 (placement acceptance).
 
 | ID | Phase | Output | Gate |
 | --- | --- | --- | --- |
-| A1 | [Topology discovery](A1-topology-discovery.md) | `numa_topology()` with socket → {CPUs, DDR node, HBM node} | hbm14 classified correctly; ambiguous layouts rejected |
+| A1 | [Topology discovery](A1-topology-discovery.md) | `numa_topology()` with socket → {CPUs, DDR node, HBM node} | node A classified correctly; ambiguous layouts rejected |
 | A2 | [Bound regions](A2-bound-regions.md) | `NumaRegion` alloc/bind/populate/protect/free | Bind succeeds on each node; failure modes reported clearly |
 | A3 | [Placement verification](A3-placement-verification.md) | `move_pages` query, `numa_maps`/`smaps` THP check | 100% of queried pages on the requested node, 8 GiB per node |
 | A4 | [Owned weight loader](A4-owned-weight-loader.md) | Checkpoint copied into bound regions; embedding in DDR | Bitwise logits vs file mapping; bounded startup memory |

@@ -6,7 +6,7 @@
 
 | Item | Value |
 | --- | --- |
-| Hardware | CRESCO8 Flat/Quadrant nodes `cresco8-hbm13` and `cresco8-hbm14`, 2 x Xeon Max 9480, 56 GiB HBM budget per socket |
+| Hardware | CRESCO8 Flat/Quadrant nodes B and A, 2 x Xeon Max 9480, 56 GiB HBM budget per socket |
 | Model | Llama 3.1 70B Instruct, NousResearch mirror `d50656ee28e2c2906d317cbbb6fcb55eb4055a84`, v3 Q8_0 with 64-element groups (export job 5892714, SHA-256 in the document) |
 | Engine | `94e33c7` (the placement branch, an ancestor of this tree) for the pilot; the "pre-port revision" of each later job is the earlier 70B comparison work as it stood at that job. Its hashes do not exist in this tree, so the document names the job instead |
 | Raw data | `hbm-ddr-pilots/followup-20261122/70b` and `results/hbm-ddr-research-20261123` in cluster storage; the analysis tools accept both layouts |
@@ -15,22 +15,22 @@
 
 | Job | Node | What it measured | Section of the document |
 | --- | --- | --- | --- |
-| 5892711 | hbm13 | 8B serial-model check, 4 GiB raw read streams | Original pilot results |
+| 5892711 | node B | 8B serial-model check, 4 GiB raw read streams | Original pilot results |
 | 5892714 | | 70B checkpoint export | Original pilot results |
-| 5892715 | hbm13 | 70B pilot: HBM-only, hybrid 40/40, DDR-only (`94e33c7`) | Original pilot results |
-| 5904620 | hbm14 | Baseline repeats, rotated order, weight and KV spill cells | Matched 70B replication |
-| 5904621 | hbm14 | 8,192 warmed positions, 95 decode steps, different reservations and tier policies | Fixed active history, different reservations and tier policies |
+| 5892715 | node B | 70B pilot: HBM-only, hybrid 40/40, DDR-only (`94e33c7`) | Original pilot results |
+| 5904620 | node A | Baseline repeats, rotated order, weight and KV spill cells | Matched 70B replication |
+| 5904621 | node A | 8,192 warmed positions, 95 decode steps, different reservations and tier policies | Fixed active history, different reservations and tier policies |
 | 5904622 | second Flat node | AMX pair, three repeats, 2,113-token prompt | AMX packs and reservation pilot |
 | 5904726 | | Serial and concurrent local-pair read control; decode attention kernel microbenchmark | Controlled concurrency and the decode attention kernel |
 | 5904727 | | Profiled hybrid run that exposed the warm-up exchange-clock bug | Matched 70B replication |
 | 5904755 | | The same request after the fix (about 10.9 ms of peer wait) | Matched 70B replication |
 | 5904742 | | 10 ms CAS-read windows, 40/40 placement | Sub-token controller activity |
-| 5904744 | hbm13 | Real 73,728-position warm-up, weight-first plan | Real workload beyond the practical HBM budget |
+| 5904744 | node B | Real 73,728-position warm-up, weight-first plan | Real workload beyond the practical HBM budget |
 | 5904751 | | First unprimed synthetic comparison (rejected: 3.93 against 9.36 tok/s) | Startup pause and proxy rejection |
 | 5904757 | | 0 and 1,024 primer positions with the same synthetic prefix | Startup pause and proxy rejection |
-| 5904760 | hbm14 | Primed synthetic validation at 73,728 and 8,192 positions | Validated capacity frontier |
+| 5904760 | node A | Primed synthetic validation at 73,728 and 8,192 positions | Validated capacity frontier |
 | 5904761 | | Grouped decode attention on the primed setup | Validated capacity frontier; Real grouped-attention validation |
-| 5904763 | hbm13 | Real 73,728 positions, split against grouped attention, same executable as 5904744 | Real grouped-attention validation |
+| 5904763 | node B | Real 73,728 positions, split against grouped attention, same executable as 5904744 | Real grouped-attention validation |
 | 5904765 | | 130,944 primed synthetic positions, 131,072 reservation | Near the full 128K reservation |
 
 The figures [decode](figures/hbm-ddr-decode.svg), [windows](figures/hbm-ddr-windows.svg) and [capacity](figures/hbm-ddr-capacity.svg) are rendered from the raw directories by `tools/plot_hbm_ddr.py`; they were not regenerated for the port.

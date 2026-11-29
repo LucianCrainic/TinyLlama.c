@@ -1,5 +1,7 @@
 # gs32 AMX-INT8 (24 November 2026)
 
+llama3.x.c is the former name of TinyLlama.c; tables keep the name as it was recorded.
+
 Group size 32 is the Q8_0 block of llama.cpp's GGUF files. A Q8_0 GGUF repacks into the engine's v3 Q8_0 format
 without requantization, and the cross-engine comparison does exactly that to run both engines on the same weights.
 Before this work the engine had no fast path at gs = 32. AMX-INT8 and the AVX-512 VNNI GEMM both required
@@ -10,7 +12,7 @@ is the gs64 tiled kernel with half-shape tiles. gs32 stays 1.3–1.5x slower tha
 pays the per-group store and rescale twice as often. It is bitwise equal to the chunk kernel, and it agrees with the
 portable kernel up to W8A8 rounding flips (§3).
 
-| Workload (8B, hbm13, job 5913457) | gs32 portable (before) | gs32 AMX (now) | gs64 AMX | gs32 / gs64 |
+| Workload (8B, node B, job 5913457) | gs32 portable (before) | gs32 AMX (now) | gs64 AMX | gs32 / gs64 |
 | --- | ---: | ---: | ---: | ---: |
 | P 1S TTFT | 60.067 s | **1.763 s** | 1.186 s | 1.49 |
 | P 2S TTFT | 30.273 s | **0.988 s** | 0.703 s | 1.41 |
@@ -135,7 +137,7 @@ covers gs32 with a padded K split. Swapping the two scale halves fails it by who
 §3 flip contract: at 2S the first difference is one int8 activation in layer 1's QKV input at position 0, with
 x * 127 / amax = -7.499987, one step from the tie. Gate 5913493: make test rc 0, TSAN 0 races.
 
-A/B 5913494 (hbm14), 8B gs32 file, old tree b377c27 (portable GEMV) against 0eb35dd, 5 interleaved reps of decode D:
+A/B 5913494 (node A), 8B gs32 file, old tree b377c27 (portable GEMV) against 0eb35dd, 5 interleaved reps of decode D:
 
 | S | Configuration | Decode tok/s | TTFT s |
 | ---: | --- | ---: | ---: |

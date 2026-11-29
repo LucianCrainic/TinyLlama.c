@@ -1,5 +1,7 @@
 # Explicit NUMA placement and two-socket inference in llama3.x.c
 
+llama3.x.c is the former name of TinyLlama.c; tables keep the name as it was recorded.
+
 Study date: 1 November 2026. Status: implementation design, based on source
 inspection, existing measurements and primary documentation. This study does
 not implement the backend or report a new inference benchmark.

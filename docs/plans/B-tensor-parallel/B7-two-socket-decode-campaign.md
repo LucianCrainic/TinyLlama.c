@@ -122,7 +122,7 @@ As in §4.1. Outputs:
 
 ### Findings of the investigation (2026-11-08)
 
-Measured on cresco8-hbm14 (Flat mode), 86-token prompt then 128 generated tokens, `LLAMA_BACKEND=teams`, 56 workers per
+Measured on node A (Flat mode), 86-token prompt then 128 generated tokens, `LLAMA_BACKEND=teams`, 56 workers per
 socket, weights on HBM nodes 2 (and 3), `LLAMA_PROFILE=1`, no job-wide binding for two sockets. Jobs 5703348, 5703355,
 5703366, 5703470, 5703473, 5703475, 5703488 and 5703489 (script `scripts/cresco8-decode-diag.sbatch`, summarizer
 `tools/summarize_decode_diag.py`, streaming benchmark `bench/stream_bench.c`).
@@ -189,7 +189,7 @@ static split within the existing budgets.
 
 Question: why do the projections that end in the cross-socket reduction (Wo, W2) reach so much less effective weight
 bandwidth than W1/W3 (8B Q8 before: Wo 403, W2 714, W1/W3 972 GB/s), and how much of it can be recovered. Jobs on
-cresco8-hbm14 (86-token prompt, 128 tokens, 56 workers per socket, `SAMPLE=0`): 5703717 (measurement, baseline tree),
+node A (86-token prompt, 128 tokens, 56 workers per socket, `SAMPLE=0`): 5703717 (measurement, baseline tree),
 5703719 (reduction protocol and join A/B), 5703967 (dispatch fan-out, row scheduling, socket swap), 5703968 (checks),
 5703969 (final interleaved A/B). Tools added: `LLAMA_TP_TRACE=FILE` (one CSV record per Wo/W2 reduction and socket with
 the time at which every step of every member happened; `tools/summarize_reduce_diag.py`), `bench/reduce_bench.c`

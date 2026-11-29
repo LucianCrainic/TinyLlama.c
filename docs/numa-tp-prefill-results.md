@@ -2,7 +2,7 @@
 
 > **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-results-validation.md)). Affected figures below are halved and marked †.
 
-**Status: run (2026-11-17, jobs 5845031 and 5845032, commit 51fe649, node cresco8-hbm14).** The headline points of every feature ran
+**Status: run (2026-11-17, jobs 5845031 and 5845032, commit 51fe649, node A).** The headline points of every feature ran
 from one commit and one node state, 3 interleaved repeats, 288 reports (1B and 8B), all `completed`, placement verified in every
 report. Provenance and deviations: [the validation record](numa-tp-prefill-results-validation.md). Plan:
 [D2](plans/D-integration/D2-final-campaign-and-decision.md). Branch: `feature/integ-d2-final-campaign` (scripts and results documents

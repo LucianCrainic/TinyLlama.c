@@ -112,7 +112,7 @@ user's go-ahead to submit. It runs `test-kernels` on AVX-512 with team sizes 1, 
 
 ### Cluster results (2026-11-08)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Jobs 5694397 and 5694402. `test-kernels` passes scalar, AVX-512 and AMX levels on teams of 1, 28 and 56 (7,920,258 checks,
+Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Jobs 5694397 and 5694402. `test-kernels` passes scalar, AVX-512 and AMX levels on teams of 1, 28 and 56 (7,920,258 checks,
 0 failures), including the `PARTIAL` epilogue, the column-slice and padded-`ld` cases; the AVX-512 half of these tests
 had never run before this check. `make test` is green on Linux (job 5694402), as are the AMX kernels (`kernels: amx ok`).
 

@@ -171,7 +171,7 @@ p99 over 10⁵ generations. The model to compare against:
 
 ### Cluster results (2026-11-08)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Job 5694397 (commit `8a159c9`), partial buffers on HBM nodes 2 and 3, workers pinned.
+Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Job 5694397 (commit `8a159c9`), partial buffers on HBM nodes 2 and 3, workers pinned.
 
 - **Correctness.** The stress test (bitwise exactness against the serial reference, delay injection, canary generations)
   passes on 2 × 14, 2 × 28 and 2 × 56 workers, and the abort test (`fail()` in one socket) exits without a hang.

@@ -10,7 +10,7 @@
 | Item | Value |
 | --- | --- |
 | Date | 2026-11-21 and 22. Jobs started between 16:22 (21st) and 01:05 (22nd) CET |
-| Nodes | cresco8-hbm13 runs the A/Bs, profiles, M sweep, CAS counts and the fix 9 A/B. cresco8-hbm14 runs the gates, tests, the per-channel export and the W8A8 import. Both are Flat mode (DDR nodes 0 and 1, HBM nodes 2 and 3), exclusive, and only one job runs per node at a time |
+| Nodes | node B runs the A/Bs, profiles, M sweep, CAS counts and the fix 9 A/B. Node A runs the gates, tests, the per-channel export and the W8A8 import. Both are Flat mode (DDR nodes 0 and 1, HBM nodes 2 and 3), exclusive, and only one job runs per node at a time |
 | Hardware | 2 × Intel Xeon Max 9480 (56 cores each), as in [xengine-results-validation.md](xengine-results-validation.md) |
 | Compiler | gcc 11.4.1 20231218 (Red Hat 11.4.1-3), `make CC=gcc MODE=release` (`-O3`, no `-march`), built inside each job |
 | Trees | `git ls-files` copies of each commit, with the commit in a `COMMIT` file. `repo-684489b` (develop), `repo-f6713ca`, `repo-bbb1f26`, `repo-15acaa1`, `repo-86b151b`, `repo-9ca3e7e`, `repo-23cac73` (final engine sources), `repo-66d9d27`, `repo-c571ce5`, `repo-75daab3` and `repo-08d934c` (test and tool commits on the same engine sources; 9abb7bd is the rerun merge gate) and `repo-9bac1ab` (the merged head). `repo-f8a7wip` is 3d6b058 plus the uncommitted fix 7/8 variants (`LLAMA_ATTN_AMX_OPT`, `LLAMA_Q8_KBLOCK`, `LLAMA_Q8_PF`, `LLAMA_ATTN_PROF`); the variants that won were committed as 0f0cb44 and 82f3b90, bitwise to their wip runs |
@@ -25,55 +25,55 @@
 
 | Job | Node | Script | Tree(s) | What | Outcome |
 | --- | --- | --- | --- | --- | --- |
-| 5892208, 5892209, 5892210 | hbm14, hbm13, hbm14 | `c-profile`, `v-profile`, `c-proto` | 1c77c18 | phase 1 diagnosis: engine and vLLM profiles, AMX prototype | baseline phase times, prototype rates |
-| 5892371 | hbm13 | `pg-stage` | 1c77c18 → 6b8264c | fixes 2, 3, 6 | bitwise identical in all 4 cells; P 1S 0.859 |
-| 5892377 | hbm13 | `pg-stage` | 6b8264c → 8357854 (`LLAMA_Q8_GEMM=pipelined`) | fix 1 | bitwise; P 1S 0.905 |
-| 5892384 | hbm14 | `pg-test` | 6b8264c | hardware `make test` | rc 0 (then cancelled after 1 h 14 min, in its ThreadSanitizer part, to free the node; the final test 5892424 repeats it) |
-| 5892385 | hbm14 | `pg-gate` | f86afeb | W8A8 gate of fixes 1, 4, 7 against the per-token W8A8 reference, prompt-2048 | 8 of 8 pass |
-| 5892386 | hbm13 | `pg-stage` | f86afeb, `LLAMA_SWIGLU_EXP=vector` | fix 4 | not bitwise (expected); P 1S 0.966 |
-| 5892387 | hbm13 | `pg-stage` | f86afeb, `LLAMA_ATTN=amx` | fix 7, first version | not bitwise (expected); P 1S 0.915, L 1S 0.767 |
-| 5892393 | hbm13 | `pg-stage` | f86afeb → 05ee021 (both pipelined) | fix 5 | bitwise; P 1S 0.960 |
-| 5892395 | hbm14 | `pg-pc` | d8daa2d | per-channel RTN export, shard check, HF gate of gs=64 and of per-channel | gs=64 pass, per-channel fail |
-| 5892399 | hbm13 | `pg-variants` | f8a7wip | fix 7 kernel variants, attention phase counters | amx3 bitwise to amx0; P 1S 0.910, L 1S 0.790 against amx0 |
-| 5892400 | hbm13 | `pg-variants` | f8a7wip | fix 8: prefetch and K-block variants | all bitwise; kb2048 0.983 (1S), 0.975 (2S) |
-| 5892402 | hbm13 | `pg-msweep` | f8a7wip | M 128-2048, P and L, 1S and 2S | all bitwise; 1024 fastest or tied |
-| 5892408 | hbm13 | `pg-cas` | f8a7wip | HBM and DDR CAS counts, M 256 and 1024 | section 5 of the results |
-| 5892418 | hbm14 | `pg-w8a8` | 4d52514 | RedHatAI import, sha256, shard check, HF gates of the final defaults (gs=64), per-channel RTN and the import | final defaults pass in all 4 cells; RTN per-channel and the import fail (rms); the unit test errored (deviation 7) |
-| 5892419 | hbm14 | `pg-test` | 4d52514 | merge gate | cancelled before it started: the local suite found the q8 engine test failure fixed in 24afd19 (see Deviations) |
-| 5892420 | hbm13 | `pg-stage` (`SKIP_TESTS=1`) | 1c77c18 → 4d52514 | final before/after, P/L/D × 1S/2S | section 1 of the results |
-| 5892421 | hbm13 | `pg-variants` (`WORKLOADS="P L"`) | 4d52514 | fix 9 A/B: gs=64, RTN per-channel, RedHatAI import | P 1S 1.299 / 0.905 / 0.911 s; supporting data for section 7 |
-| 5892424, 5892426 | hbm14 | `pg-test` (`TSAN_TREE` set) | 24afd19, 7da79f8 | merge gate | cancelled before they started, each superseded by a test fix (deviation 2) |
-| 5892427 | hbm14 | `pg-fq` (`UNIT_TREE` set) | 4d52514 | importer unit test on socket 0, RedHatAI checkpoint against the original, HF fake-quant attribution | unit test OK; checkpoint check in section 7; the attribution stopped at a malformed variant word (deviation 8) |
-| 5892433 | hbm14 | `pg-test` (`TSAN_TREE` set) | 2470d30 | merge gate: hardware `make test` bound to socket 0, then ThreadSanitizer kernel and Q8 tests on the emulated tiles | **fail**: C tests 0 failures, `test_runtime` 40 OK, `test_numa` 28 OK, `test_tp` 6 subtest failures in 2 tests; the ThreadSanitizer build did not link (deviation 9). Not merged |
-| 5892436 | hbm14 | `pg-fq` | - | RedHatAI checkpoint check, -128 counts per matrix type, HF fake-quant attribution (18 variants) | `all:g64` and `all:rhw` pass; every per-channel variant with per-token inputs fails (section 7 of the results) |
-| 5892438 | hbm14 | `pg-w8a8` (`RH_OUT=int8-rh-v4b.bin`, `CKPTS=int8-rh`) | f30d00f | importer unit test with a planted -128 (socket 0), re-export of the import with the -128 mapping, HF gate | unit test OK; 300,231 values mapped; `int8-rh-v4b.bin` sha256 `e1c50e7879034ba18f3c7bddb5446042d6fe42cba5ab1420c69cdcb721061c36`, shard check OK; HF gate fails (rms 0.345-0.390) |
-| 5892439 | hbm13 | `pg-final` (`REPEATS=5`) | 1c77c18, 4d52514 | consolidated before/after: develop, final gs=64, final per-channel RTN; P/L/D × 1S/2S interleaved within each repeat, then one profiled P each | section 1 and section 3 of the results |
-| 5892451 | hbm13 | `pg-tpdiag` | 2470d30 | the failing `test_tp` tests under the default knobs, `LLAMA_SWIGLU_EXP=libm`, `LLAMA_ATTN=tiled` and both | the exponential changes nothing; tiled attention clears the per-channel failures (deviation 9) |
-| 5892453 | hbm13 | `pg-tpdiag2` (`tpdiag.py`) | 2470d30 | one knob at a time on the test fixtures: socket count, thread count, attention, GEMM kernel, kernel level | deviation 9 |
-| 5892455 | hbm13 | `pg-tpdiag2` (`tpdiag3.py`) | 2470d30 | AMX against tiled attention per row, 1S and 2S | 1S against 2S differs on row 1 only (deviation 9) |
-| 5892456 | hbm13 | `pg-wiptest` | f30d00f + the uncommitted test changes | the new kernel invariance checks on the hardware and emulated tiles, the changed `test_tp` tests, a gcc-toolset-14 ThreadSanitizer build | kernel tests 0 failures on both (149,180,649 checks each); the 3 `test_tp` tests OK; the gcc-toolset-14 ThreadSanitizer build links |
-| 5892458 | hbm14 | `pg-test` (`TSAN_TREE` set, ThreadSanitizer built with gcc-toolset-14) | 9abb7bd | merge gate, rerun | `make test` rc 0: C tests 0 failures, `test_runtime` 40 OK, `test_numa` 28 OK, `test_tp` 31 OK, `test_tools` 47 OK, `test_xengine` 28 OK. ThreadSanitizer (gcc 14.2.1): kernel test 0 races, 0 failures; the Q8 test was cut by the 4 h job limit after 2 h 10 min (deviation 11) |
-| 5892707 | hbm14 | `pg-tsanq8` (12 h limit) | 9abb7bd | the ThreadSanitizer Q8 test alone, after the same test without the sanitizer for its time | TBD-5892707 |
-| 5892459 | hbm13 | `pg-hfbatch` | 9abb7bd | HF gate on the batched prefill path (`--batch-b 1024`): final gs64, RTN per-channel, both RedHatAI imports | gs64 passes all 4 cells; every per-channel file fails (deviation 10) |
-| 5892460 | hbm13 | `pg-hfbatch` (develop's probe, 9abb7bd's `compare_engines.py`) | 1c77c18 | HF gate of develop on the batched path (`--batch-b 256`) | pass, the same numbers as its per-token path |
-| 5892461 | hbm14 | `pg-tools` | 0731531 | `tests/test_tools.py` on hardware, socket 0 (0731531 changes only `tools/compare_engines.py` and its test) | 48 OK (4 skipped), including the new `--both-paths` test |
-| 5892445 | hbm13 | `pg-clamp` | - | -128 values per tensor type in the RedHatAI checkpoint | 300,231 values in 289,767 of 1,376,256 rows; every one of the 224 quantized tensors holds some (section 7 of the results) |
-| 5892710 | hbm13 | `wo-diag` | a5601ee | Wo/W2 stage A: profiled P2048 2S x3, D 2S, P 1S; UPI and HBM counters, P/S/D 2S x3 | section 10 diagnosis; TTFT P 1S 1.285, 2S 0.801 |
-| 5892713 | hbm13 | `upi-cal` | - | UPI flit calibration: a socket-1 CPU reads 8.53 GB held on node 0 | 1.23e9 data flits: 6.93 B per flit |
-| 5897940 | hbm13 | `wo-b` | 3e864a1, 8f6fe06 | bitwise sha256, 1S/2S, 2048-all and 8192-last; barrier/interleaved breakdown and whole-run UPI | identical in all 12 cells |
-| 5897941 | hbm13 | `pg-final` (5 repeats) | 3e864a1, 8f6fe06 | first A/B | superseded by 5898023 |
-| 5897997 | hbm13 | `wo-tune` (4 repeats, wip tree `repo-wobwip`: 8f6fe06 plus `WIP_LAG` and `WIP_PF`) | 8f6fe06+wip | add lag 0-16, with and without the flag-line prefetch | lag 4 without the flag prefetch adds least (16.0 ms on Wo); committed as e3b57af |
-| 5898022 | hbm13 | `wo-b` | 3e864a1, e3b57af | bitwise sha256 as 5897940; profiled breakdown and whole-run UPI | identical in all 12 cells |
-| 5898023 | hbm13 | `pg-final` (5 repeats) | 3e864a1, e3b57af | A/B P/L/D x 1S/2S: develop, barrier, interleaved; profiled P per config | decode flat; P/L inside the bimodal spread (section 10) |
-| 5898024 | hbm13 | `wo-tune` (10 repeats) | e3b57af | barrier against interleaved: profiled breakdown, unprofiled P TTFT | section 10 breakdown table |
-| 5898025 | hbm13 | `wo-test` | e3b57af | hardware `make test` (socket 0); the interleaved tp tests on ThreadSanitizer builds (gcc-toolset-14) | rc 0; 0 race reports |
-| 5898028 | hbm13 | `upi-window` | e3b57af | UPI over the prefill window, barrier and interleaved, 5 repeats | 2.97 / 2.79 → 3.30 / 4.52 GB |
-| 5898029 | hbm13 | `ab2s` (15 repeats) | 3e864a1, e3b57af | P and L at 2S: develop, barrier, interleaved | section 10 TTFT table |
-| 5898041 | hbm13 | `ab2s` (15 repeats) | 3e864a1, a5e63d5 | P and L at 2S: develop, wo, interleaved; paired and per-mode statistics | section 10 TTFT table |
-| 5898042 | hbm13 | `bimodal` (16 runs) | a5e63d5 (`barrier`) | sha256 of `wo`; the bimodality capture | `wo` identical to develop; section 10 |
-| 5898043 | hbm13 | `upi-window` | a5e63d5 | UPI over the prefill window: barrier, wo, interleaved, 5 repeats | section 10 UPI table |
-| 5898104 | hbm13 | `wo-test` | 0727979 | final-tree merge gate: hardware `make test`, ThreadSanitizer tp tests | not run: cancelled by the maintenance drain of 2026-11-22 (deviation 16) |
-| 5904513 | hbm13 | `wo-test` | f1c05b3 (pushed develop) | replacement of 5898104 | rc 0, every suite OK; TSAN tp 0 race reports (2026-11-23) |
+| 5892208, 5892209, 5892210 | node A, node B, node A | `c-profile`, `v-profile`, `c-proto` | 1c77c18 | phase 1 diagnosis: engine and vLLM profiles, AMX prototype | baseline phase times, prototype rates |
+| 5892371 | node B | `pg-stage` | 1c77c18 → 6b8264c | fixes 2, 3, 6 | bitwise identical in all 4 cells; P 1S 0.859 |
+| 5892377 | node B | `pg-stage` | 6b8264c → 8357854 (`LLAMA_Q8_GEMM=pipelined`) | fix 1 | bitwise; P 1S 0.905 |
+| 5892384 | node A | `pg-test` | 6b8264c | hardware `make test` | rc 0 (then cancelled after 1 h 14 min, in its ThreadSanitizer part, to free the node; the final test 5892424 repeats it) |
+| 5892385 | node A | `pg-gate` | f86afeb | W8A8 gate of fixes 1, 4, 7 against the per-token W8A8 reference, prompt-2048 | 8 of 8 pass |
+| 5892386 | node B | `pg-stage` | f86afeb, `LLAMA_SWIGLU_EXP=vector` | fix 4 | not bitwise (expected); P 1S 0.966 |
+| 5892387 | node B | `pg-stage` | f86afeb, `LLAMA_ATTN=amx` | fix 7, first version | not bitwise (expected); P 1S 0.915, L 1S 0.767 |
+| 5892393 | node B | `pg-stage` | f86afeb → 05ee021 (both pipelined) | fix 5 | bitwise; P 1S 0.960 |
+| 5892395 | node A | `pg-pc` | d8daa2d | per-channel RTN export, shard check, HF gate of gs=64 and of per-channel | gs=64 pass, per-channel fail |
+| 5892399 | node B | `pg-variants` | f8a7wip | fix 7 kernel variants, attention phase counters | amx3 bitwise to amx0; P 1S 0.910, L 1S 0.790 against amx0 |
+| 5892400 | node B | `pg-variants` | f8a7wip | fix 8: prefetch and K-block variants | all bitwise; kb2048 0.983 (1S), 0.975 (2S) |
+| 5892402 | node B | `pg-msweep` | f8a7wip | M 128-2048, P and L, 1S and 2S | all bitwise; 1024 fastest or tied |
+| 5892408 | node B | `pg-cas` | f8a7wip | HBM and DDR CAS counts, M 256 and 1024 | section 5 of the results |
+| 5892418 | node A | `pg-w8a8` | 4d52514 | RedHatAI import, sha256, shard check, HF gates of the final defaults (gs=64), per-channel RTN and the import | final defaults pass in all 4 cells; RTN per-channel and the import fail (rms); the unit test errored (deviation 7) |
+| 5892419 | node A | `pg-test` | 4d52514 | merge gate | cancelled before it started: the local suite found the q8 engine test failure fixed in 24afd19 (see Deviations) |
+| 5892420 | node B | `pg-stage` (`SKIP_TESTS=1`) | 1c77c18 → 4d52514 | final before/after, P/L/D × 1S/2S | section 1 of the results |
+| 5892421 | node B | `pg-variants` (`WORKLOADS="P L"`) | 4d52514 | fix 9 A/B: gs=64, RTN per-channel, RedHatAI import | P 1S 1.299 / 0.905 / 0.911 s; supporting data for section 7 |
+| 5892424, 5892426 | node A | `pg-test` (`TSAN_TREE` set) | 24afd19, 7da79f8 | merge gate | cancelled before they started, each superseded by a test fix (deviation 2) |
+| 5892427 | node A | `pg-fq` (`UNIT_TREE` set) | 4d52514 | importer unit test on socket 0, RedHatAI checkpoint against the original, HF fake-quant attribution | unit test OK; checkpoint check in section 7; the attribution stopped at a malformed variant word (deviation 8) |
+| 5892433 | node A | `pg-test` (`TSAN_TREE` set) | 2470d30 | merge gate: hardware `make test` bound to socket 0, then ThreadSanitizer kernel and Q8 tests on the emulated tiles | **fail**: C tests 0 failures, `test_runtime` 40 OK, `test_numa` 28 OK, `test_tp` 6 subtest failures in 2 tests; the ThreadSanitizer build did not link (deviation 9). Not merged |
+| 5892436 | node A | `pg-fq` | - | RedHatAI checkpoint check, -128 counts per matrix type, HF fake-quant attribution (18 variants) | `all:g64` and `all:rhw` pass; every per-channel variant with per-token inputs fails (section 7 of the results) |
+| 5892438 | node A | `pg-w8a8` (`RH_OUT=int8-rh-v4b.bin`, `CKPTS=int8-rh`) | f30d00f | importer unit test with a planted -128 (socket 0), re-export of the import with the -128 mapping, HF gate | unit test OK; 300,231 values mapped; `int8-rh-v4b.bin` sha256 `e1c50e7879034ba18f3c7bddb5446042d6fe42cba5ab1420c69cdcb721061c36`, shard check OK; HF gate fails (rms 0.345-0.390) |
+| 5892439 | node B | `pg-final` (`REPEATS=5`) | 1c77c18, 4d52514 | consolidated before/after: develop, final gs=64, final per-channel RTN; P/L/D × 1S/2S interleaved within each repeat, then one profiled P each | section 1 and section 3 of the results |
+| 5892451 | node B | `pg-tpdiag` | 2470d30 | the failing `test_tp` tests under the default knobs, `LLAMA_SWIGLU_EXP=libm`, `LLAMA_ATTN=tiled` and both | the exponential changes nothing; tiled attention clears the per-channel failures (deviation 9) |
+| 5892453 | node B | `pg-tpdiag2` (`tpdiag.py`) | 2470d30 | one knob at a time on the test fixtures: socket count, thread count, attention, GEMM kernel, kernel level | deviation 9 |
+| 5892455 | node B | `pg-tpdiag2` (`tpdiag3.py`) | 2470d30 | AMX against tiled attention per row, 1S and 2S | 1S against 2S differs on row 1 only (deviation 9) |
+| 5892456 | node B | `pg-wiptest` | f30d00f + the uncommitted test changes | the new kernel invariance checks on the hardware and emulated tiles, the changed `test_tp` tests, a gcc-toolset-14 ThreadSanitizer build | kernel tests 0 failures on both (149,180,649 checks each); the 3 `test_tp` tests OK; the gcc-toolset-14 ThreadSanitizer build links |
+| 5892458 | node A | `pg-test` (`TSAN_TREE` set, ThreadSanitizer built with gcc-toolset-14) | 9abb7bd | merge gate, rerun | `make test` rc 0: C tests 0 failures, `test_runtime` 40 OK, `test_numa` 28 OK, `test_tp` 31 OK, `test_tools` 47 OK, `test_xengine` 28 OK. ThreadSanitizer (gcc 14.2.1): kernel test 0 races, 0 failures; the Q8 test was cut by the 4 h job limit after 2 h 10 min (deviation 11) |
+| 5892707 | node A | `pg-tsanq8` (12 h limit) | 9abb7bd | the ThreadSanitizer Q8 test alone, after the same test without the sanitizer for its time | TBD-5892707 |
+| 5892459 | node B | `pg-hfbatch` | 9abb7bd | HF gate on the batched prefill path (`--batch-b 1024`): final gs64, RTN per-channel, both RedHatAI imports | gs64 passes all 4 cells; every per-channel file fails (deviation 10) |
+| 5892460 | node B | `pg-hfbatch` (develop's probe, 9abb7bd's `compare_engines.py`) | 1c77c18 | HF gate of develop on the batched path (`--batch-b 256`) | pass, the same numbers as its per-token path |
+| 5892461 | node A | `pg-tools` | 0731531 | `tests/test_tools.py` on hardware, socket 0 (0731531 changes only `tools/compare_engines.py` and its test) | 48 OK (4 skipped), including the new `--both-paths` test |
+| 5892445 | node B | `pg-clamp` | - | -128 values per tensor type in the RedHatAI checkpoint | 300,231 values in 289,767 of 1,376,256 rows; every one of the 224 quantized tensors holds some (section 7 of the results) |
+| 5892710 | node B | `wo-diag` | a5601ee | Wo/W2 stage A: profiled P2048 2S x3, D 2S, P 1S; UPI and HBM counters, P/S/D 2S x3 | section 10 diagnosis; TTFT P 1S 1.285, 2S 0.801 |
+| 5892713 | node B | `upi-cal` | - | UPI flit calibration: a socket-1 CPU reads 8.53 GB held on node 0 | 1.23e9 data flits: 6.93 B per flit |
+| 5897940 | node B | `wo-b` | 3e864a1, 8f6fe06 | bitwise sha256, 1S/2S, 2048-all and 8192-last; barrier/interleaved breakdown and whole-run UPI | identical in all 12 cells |
+| 5897941 | node B | `pg-final` (5 repeats) | 3e864a1, 8f6fe06 | first A/B | superseded by 5898023 |
+| 5897997 | node B | `wo-tune` (4 repeats, wip tree `repo-wobwip`: 8f6fe06 plus `WIP_LAG` and `WIP_PF`) | 8f6fe06+wip | add lag 0-16, with and without the flag-line prefetch | lag 4 without the flag prefetch adds least (16.0 ms on Wo); committed as e3b57af |
+| 5898022 | node B | `wo-b` | 3e864a1, e3b57af | bitwise sha256 as 5897940; profiled breakdown and whole-run UPI | identical in all 12 cells |
+| 5898023 | node B | `pg-final` (5 repeats) | 3e864a1, e3b57af | A/B P/L/D x 1S/2S: develop, barrier, interleaved; profiled P per config | decode flat; P/L inside the bimodal spread (section 10) |
+| 5898024 | node B | `wo-tune` (10 repeats) | e3b57af | barrier against interleaved: profiled breakdown, unprofiled P TTFT | section 10 breakdown table |
+| 5898025 | node B | `wo-test` | e3b57af | hardware `make test` (socket 0); the interleaved tp tests on ThreadSanitizer builds (gcc-toolset-14) | rc 0; 0 race reports |
+| 5898028 | node B | `upi-window` | e3b57af | UPI over the prefill window, barrier and interleaved, 5 repeats | 2.97 / 2.79 → 3.30 / 4.52 GB |
+| 5898029 | node B | `ab2s` (15 repeats) | 3e864a1, e3b57af | P and L at 2S: develop, barrier, interleaved | section 10 TTFT table |
+| 5898041 | node B | `ab2s` (15 repeats) | 3e864a1, a5e63d5 | P and L at 2S: develop, wo, interleaved; paired and per-mode statistics | section 10 TTFT table |
+| 5898042 | node B | `bimodal` (16 runs) | a5e63d5 (`barrier`) | sha256 of `wo`; the bimodality capture | `wo` identical to develop; section 10 |
+| 5898043 | node B | `upi-window` | a5e63d5 | UPI over the prefill window: barrier, wo, interleaved, 5 repeats | section 10 UPI table |
+| 5898104 | node B | `wo-test` | 0727979 | final-tree merge gate: hardware `make test`, ThreadSanitizer tp tests | not run: cancelled by the maintenance drain of 2026-11-22 (deviation 16) |
+| 5904513 | node B | `wo-test` | f1c05b3 (pushed develop) | replacement of 5898104 | rc 0, every suite OK; TSAN tp 0 race reports (2026-11-23) |
 
 ## Gates
 
@@ -89,10 +89,10 @@
 | HF gate, RedHatAI import with the -128 mapping (`int8-rh-v4b.bin`, importer f30d00f) | as above | Batched path, job 5892459: 0.404 / 14.45 / 0.9985, 0.363 / 14.45 / 0.9996, 0.355 / 14.27 / 0.9985, 0.333 / 14.27 / 0.9996. Per-token path, job 5892438. 1S-2048: rms 0.390, max 14.50, argmax 0.9995. 1S-8192: 0.360, 14.50, 0.9999. 2S-2048: 0.368, 14.30, 0.9995. 2S-8192: 0.345, 14.30, 0.9999 | fail (rms) |
 | Importer unit test | `tests/test_reference.py ReferenceTests.test_w8a8_import`: stored int8 and scales equal the checkpoint's; logits against the dequantized HF model within argmax ≥ 0.9, rms < 0.05; a `float-quantized` checkpoint is rejected | job 5892418: errored before its checks (deviation 7). Job 5892427 (8038f12 version, socket 0): OK. Job 5892438 (f30d00f version, with a planted -128 that must arrive as -127): OK. Locally, the test needs torch, which the local Python lacks | pass |
 | Local suites (macOS, no AVX-512 or AMX hardware: scalar, AVX-512 and AMX emulation) | `make test` | 2470d30: C tests 0 failures. Python: `test_runtime` 40 OK, `test_numa` 28 OK (4 skipped), `test_tp` 30 OK at 7da79f8 and the new default-path test OK at 2470d30, `test_tools` 47 OK, `test_xengine` pass | pass |
-| Merge gate: hardware `make test` on hbm14, socket 0, engine knobs unset, plus ThreadSanitizer | rc 0, no test failure | job 5892433 (2470d30): fail, deviation 9. Job 5892458 (9abb7bd): `make test` rc 0, every suite OK; ThreadSanitizer kernel test 0 races. 0731531 (tools only): `test_tools` 48 OK on hardware, job 5892461 | pass (`make test`); ThreadSanitizer Q8 test pending, job 5892707 |
+| Merge gate: hardware `make test` on node A, socket 0, engine knobs unset, plus ThreadSanitizer | rc 0, no test failure | job 5892433 (2470d30): fail, deviation 9. Job 5892458 (9abb7bd): `make test` rc 0, every suite OK; ThreadSanitizer kernel test 0 races. 0731531 (tools only): `test_tools` 48 OK on hardware, job 5892461 | pass (`make test`); ThreadSanitizer Q8 test pending, job 5892707 |
 | Bitwise `LLAMA_TP_BATCH_REDUCE` (section 10) | sha256 of the logits as for the bitwise fixes, develop 3e864a1 against `interleaved`, `wo` and `barrier`, 1S and 2S | identical: jobs 5897940 (8f6fe06), 5898022 (e3b57af), 5898042 (a5e63d5, `wo`) | pass; the HF gate is not needed |
 | Interleaved reduction, local | `tests/q8.c` hooks check (every block stored and handed once, product bitwise); `test_tp` interleaved and `wo` bitwise to barrier on the portable and emulated AMX kernels | `test-q8` 17,817,798 checks and `test-q8-emul` 57,004,704 checks, 0 failures; `test_tp` test OK, and it fails when one block's add is perturbed | pass |
-| Merge gate, `perf/wo-2s-split` | hardware `make test`, socket 0, engine knobs unset; ThreadSanitizer two-socket tp tests | job 5898025 (e3b57af): rc 0, every suite OK; 0 race reports. Final tree 0727979: job 5898104 not run, still queued on hbm13, because CRESCO8 is down for scheduled maintenance from 2026-11-22 (about 3 days). Local `make test` on 0727979 (portable and emulated kernels): rc 0, every suite OK | last passing hardware gate e3b57af (5898025); final-tree gate passed on f1c05b3 (5904513, 2026-11-23; deviation 16) |
+| Merge gate, `perf/wo-2s-split` | hardware `make test`, socket 0, engine knobs unset; ThreadSanitizer two-socket tp tests | job 5898025 (e3b57af): rc 0, every suite OK; 0 race reports. Final tree 0727979: job 5898104 not run, still queued on node B, because CRESCO8 is down for scheduled maintenance from 2026-11-22 (about 3 days). Local `make test` on 0727979 (portable and emulated kernels): rc 0, every suite OK | last passing hardware gate e3b57af (5898025); final-tree gate passed on f1c05b3 (5904513, 2026-11-23; deviation 16) |
 
 ## Deviations
 
@@ -129,4 +129,4 @@
 13. **Wo/W2 interleaved reduction: the 5-repeat A/B could not resolve the gain** (job 5898023). Two-socket TTFT is bimodal by about 60-80 ms per process run, and the mode fractions change between jobs. The decision rests on two 15-repeat jobs (5898029, 5898041), read as paired diffs within each repeat and as medians within each mode (section 10).
 14. **Whole-run UPI counts** (jobs 5892710, 5897940, 5898022) include the model load, in which socket 1 reads its shards from the node-0 copy in `/dev/shm`. Subtracting the 86-token run leaves noise of about ±2 GB: one barrier run read 0.63 GB, below the 2.06 GB payload. The prefill-window counts (jobs 5898028, 5898043) replace them.
 15. **The bimodality capture** (job 5898042) slowed every run by its sampling (0.92-1.05 s), and only one of 16 runs fell in the slow mode. Its phase diff is a lead for the next task, not a result.
-16. **The final-tree hardware gate of `perf/wo-2s-split` did not run.** Job 5898104 (0727979: hardware `make test`, ThreadSanitizer tp tests) was queued on hbm13 when CRESCO8 was drained for scheduled maintenance on 2026-11-22. It stays queued and will run afterwards as late evidence. The last passing hardware gate is e3b57af (job 5898025). Since then the code has gained only the `wo` mode (a5e63d5), which the bitwise job 5898042 and the local `test_tp` cover. The local `make test` on 0727979 passes. The merge rests on these (coordinator decision). **Resolved 2026-11-23:** the maintenance cancelled 5898104; job 5904513 ran the same gate on the pushed tree f1c05b3 (same code as 0727979 plus documentation): `make test` rc 0, ThreadSanitizer 0 races.
+16. **The final-tree hardware gate of `perf/wo-2s-split` did not run.** Job 5898104 (0727979: hardware `make test`, ThreadSanitizer tp tests) was queued on node B when CRESCO8 was drained for scheduled maintenance on 2026-11-22. It stays queued and will run afterwards as late evidence. The last passing hardware gate is e3b57af (job 5898025). Since then the code has gained only the `wo` mode (a5e63d5), which the bitwise job 5898042 and the local `test_tp` cover. The local `make test` on 0727979 passes. The merge rests on these (coordinator decision). **Resolved 2026-11-23:** the maintenance cancelled 5898104; job 5904513 ran the same gate on the pushed tree f1c05b3 (same code as 0727979 plus documentation): `make test` rc 0, ThreadSanitizer 0 races.

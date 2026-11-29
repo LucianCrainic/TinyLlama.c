@@ -6,7 +6,7 @@
 
 | Item | Value |
 | --- | --- |
-| Hardware | CRESCO8 Flat/Quadrant node `cresco8-hbm14` for every result job, 2 x Xeon Max 9480, 55 cores per socket available to each engine |
+| Hardware | CRESCO8 Flat/Quadrant node A for every result job, 2 x Xeon Max 9480, 55 cores per socket available to each engine |
 | Model | Llama 3.1 70B Instruct, NousResearch mirror `d50656ee28e2c2906d317cbbb6fcb55eb4055a84`; FP32 widened exactly from BF16 |
 | Engines | llama3.x.c: the pre-port revision of the jobs below (hybrid research tree on `94e33c7`); llama.cpp `b1b770d90d94cad9e9ea5b993bdbc383a522fb28`; vLLM `0.34.0+cpu` from the pinned image |
 | Requests | 547 and 2,113 token IDs (SHA-256 in the document), 128 greedy tokens, context 8,192, batch 256, one warm-up and three measured requests |
@@ -29,7 +29,7 @@
 | Item | Value |
 | --- | --- |
 | Tree | `70eb8b8` (develop), `scripts/xengine70.sbatch` modes `c-q8` and `c-q8-hbm`, engine defaults, no `LEGACY` (`LLAMA_KERNELS=auto`, AMX prefill) |
-| Node | `cresco8-hbm14`, exclusive, after the gate job 5929402 |
+| Node | node A, exclusive, after the gate job 5929402 |
 | Jobs | 5929406 (gs32 checkpoint, the file of the old rows): DDR cell completed, `hbm-only` cell failed at startup; 5929407 (native gs64 checkpoint): same. 6 min 1 s and 4 min 48 s. 5935580: hybrid HBM cell for both files, 7 min 41 s. About 0.31 node-hours in all |
 | Workloads | the 547- and 2,113-token prompts of the earlier jobs (same SHA-256), 128 greedy tokens, context 8,192, batch 256, one warm-up and three measured requests, two sockets of 55 threads |
 | DDR gs32 | TTFT 2.689 s and 10.222 s, decode 5.928 and 5.755 tok/s (old 84.236 s, 326.208 s, 5.068, 4.489) |

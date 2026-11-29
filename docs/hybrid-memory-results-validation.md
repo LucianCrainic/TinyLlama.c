@@ -42,8 +42,8 @@ job ran beside another on the same node.
 
 ## 3. Checks
 
-* **Every medians table is regenerated from the raw `--json` reports of its directory** by the summary tool; the manager's independent derivation from the same files agrees to the digits shown for every cell reported
-  here. The only disagreement is the run count of the C3/C4 job: 106 runs (the manager's note said 126; the 106 report files and the 106 traces in the five groups agree).
+* **Every medians table is regenerated from the raw `--json` reports of its directory** by the summary tool; the independent re-derivation from the same files agrees to the digits shown for every cell reported
+  here. The only disagreement is the run count of the C3/C4 job: 106 runs (the note of the independent re-derivation said 126; the 106 report files and the 106 traces in the five groups agree).
   Rounding: the C6b 4096 gain of the 14-core split is +10.35% from the raw medians (5.4831 against 4.9688 tok/s), +10.3% when computed from the rounded 5.483 and 4.969, and is quoted as +10.4%.
 * **Placement:** every run of the jobs above, except one, passed `tools/check_placement.py --planned --allow-sampled` inside the job. The exception is run `r5-c7-amx-t2048` of job 5963862: the engine run completed
   (31 decode steps, 5.80 s prefill) and the script's post-run check failed because the Python of the shared file system could not be started ("No such device"); the check run afterwards on the saved report

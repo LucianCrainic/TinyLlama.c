@@ -12,7 +12,7 @@ W8A8 Q8_0 gs=64 batched prefill on AMX-INT8 (8B, `int8-v3.bin`, M = 1024). Befor
 | + row block outer within each K-block | `LLAMA_Q8_KB_ORDER=rows` (`chunks`) | **1.170 s** | **0.690 s** | **6.079 s** | **3.494 s** |
 | Change, both | | −10.2% | −9.3% | −8.3% | −8.5% |
 
-Medians of 15 interleaved repeats, job 5910223 (hbm13, tree e0964a5). Both changes are bitwise and on by default; the
+Medians of 15 interleaved repeats, job 5910223 (node B, tree e0964a5). Both changes are bitwise and on by default; the
 old behaviour is `LLAMA_Q8_GEMM=pipelined LLAMA_Q8_KB_ORDER=chunks`.
 
 The kernel change (the skewed store) gives 1–3%. The loop order gives the rest: the kernel was waiting on activation
@@ -83,7 +83,7 @@ run report as `build.q8_kb_order`.
 The pattern fits the earlier in-situ rates: W13 was the fastest gs64 matrix (32.4 TOP/s at 1S against 24–26) because
 SwiGLU runs w1 and w3 against the same activation tile, so each byte of A fetched from LLC does twice the work.
 
-## 3. Results (job 5910223, hbm13, tree e0964a5)
+## 3. Results (job 5910223, node B, tree e0964a5)
 
 ### 3.1 Bitwise
 

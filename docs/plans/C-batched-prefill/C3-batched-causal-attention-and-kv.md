@@ -118,7 +118,7 @@ the user's go-ahead to submit.
 
 ### Cluster results (2026-11-07)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `a44944f`, `STAGE=check`, `HF_GATE=0`. Job 5693938, same run as C2.
+Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `a44944f`, `STAGE=check`, `HF_GATE=0`. Job 5693938, same run as C2.
 
 - **Kernel parity on hardware.** The attention tests pass on teams of 1, 28 and 56.
 - **Agreement** (batched attention at M = 64 against the per-token path): max |Δlogit| 1.1e-5 (1B, 86 tokens), 3.1e-5

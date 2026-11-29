@@ -144,7 +144,7 @@ AMX-INT8 is compared with the per-token Q8 path there and with the batched AVX-5
 
 ### Cluster results (2026-11-08)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Jobs 5694396 (commit `8a159c9`), 5694401 and 5703346 (commit `7838bbd`, diagnostics).
+Node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Jobs 5694396 (commit `8a159c9`), 5694401 and 5703346 (commit `7838bbd`, diagnostics).
 
 - **Kernels on hardware.** `test-q8` passes with the AVX-512 VNNI tile kernel and AMX-INT8 on 1, 28 and 56 workers at
   real layer sizes (K up to 14336, N up to 14336, M up to 128; 34,360,924 checks, 0 failures); the batched AVX-512 Q8 path
@@ -165,7 +165,7 @@ cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=ch
   (first max 2.0, rms 0.15, argmax >= 0.9, from these values; revised on 8 November 2026 to max 16, rms 0.2, argmax >= 0.9 after
   the 8B measurements of D1/D3, where a plain kernel switch on one socket already gives rms 0.115 and max 7.58), and a strict W8A32 comparison of the AMX selection was added; both
   are in `phase_C6` and have not been run yet.
-- **Hugging Face recording of the Q8 variants (17 November 2026, job 5830324, 1 h 16 min, cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=1`, `SKIP_TEST=1` (`make test` had passed on the hardware in job 5713378), commit `1e6c63d` (`develop`)):** four `validate.py` prompts,
+- **Hugging Face recording of the Q8 variants (17 November 2026, job 5830324, 1 h 16 min, node A (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=1`, `SKIP_TEST=1` (`make test` had passed on the hardware in job 5713378), commit `1e6c63d` (`develop`)):** four `validate.py` prompts,
   per-token Q8 and AMX-INT8 prefill at M = 64, atol 1.0 / rtol 0.05, recorded. 1B: AMX-INT8 max 0.33-1.00, rms 0.065-0.152, argmax
   100% / 100% / 100% / 92.3%; per token max 0.37-1.17, rms 0.074-0.145, same argmax. 8B: AMX-INT8 max 1.43-2.08, rms 0.099-0.171,
   argmax 100% / 100% / 96.9% / 92.3%; per token max 1.41, rms 0.096-0.171, argmax 100% / 100% / 96.9% / 92.3%. Greedy continuations

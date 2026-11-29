@@ -2,7 +2,7 @@
 
 **Status: run (2026-11-21).** This is phase 2 of the prefill-gap work. Phase 1 was the diagnosis, which made no engine change. Phase 2 implements its ranked fixes on branch `perf/prefill-gap`.
 - Commits run from `8359df6` to `f30d00f`, on top of `develop` `1c77c18`.
-- Hardware: cresco8-hbm13 for the A/Bs, cresco8-hbm14 for gates, tests, exports and the attribution.
+- Hardware: node B for the A/Bs, node A for gates, tests, exports and the attribution.
 - Provenance of every job, the gates and the deviations: [the validation record](prefill-gap-validation.md).
 
 The workload is Llama 3.1 8B Instruct, W8A8 (`runq`, int8 weights and per-row int8 activations), weights on HBM, 56 threads per socket.
@@ -43,7 +43,7 @@ Fix 9, the per-channel format, removes that rescale:
 
 ## 1. Before and after (measured, job 5892439)
 
-One job on cresco8-hbm13 ran the three configurations interleaved within each of 5 repeats. Cells give the median, with min-max in brackets.
+One job on node B ran the three configurations interleaved within each of 5 repeats. Cells give the median, with min-max in brackets.
 - **develop**: tree 1c77c18 with `int8-v3.bin`.
 - **final gs64**: tree 4d52514 with `int8-v3.bin` and the new defaults. Its engine sources equal the merged head.
 - **final per-channel**: the same tree with `int8-pc-v4.bin`.

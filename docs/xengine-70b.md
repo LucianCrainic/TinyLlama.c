@@ -1,5 +1,7 @@
 # Llama 3.1 70B across three CPU inference engines
 
+llama3.x.c is the former name of TinyLlama.c; tables keep the name as it was recorded.
+
 > **Measured on an older tree (the earlier 70B comparison work, before the prefill, Wo/W2 and gs32/gs64 kernel work); numbers are not comparable with current-tree measurements.**
 
 Numbers are measured. [The validation record](xengine-70b-validation.md) lists the jobs. The llama3.x.c Q8 rows were re-measured on the current tree (`70eb8b8`; DDR jobs 5929406 and 5929407, HBM job 5935580). The HBM rows use a different configuration from the old ones (see the table note). Everything else was not re-run on the current tree.
@@ -33,11 +35,11 @@ All timings are medians [min–max] across the three measured requests. Rates us
 
 The C engine decoded 5.1–5.2% faster than vLLM and 1.70–1.72× as fast as llama.cpp on these requests. The C engine's time to first token was 36.0–40.3% longer than vLLM's and 40.0–40.2% shorter than llama.cpp's. Median submission-to-last-token time for the 547-token prompt was 85.53 s for llama3.x.c, 85.59 s for vLLM and 146.42 s for llama.cpp. The corresponding 2,113-token medians were 125.27 s, 113.79 s and 211.61 s. The entire 128-token greedy continuation agreed across all three engines and every measured repeat on both shapes.
 
-Jobs **5910133** (llama3.x.c), **5910177** (vLLM) and **5912354** (llama.cpp) ran on `cresco8-hbm14`. Resident memory samples place 271,904 MiB for the C process, 291,576 MiB across the two vLLM workers and 274,465 MiB for llama.cpp entirely in DDR. The C engine verified the active KV pages after the run. llama.cpp logged 8,192 cells and FP32 K and V. The vLLM API-client TTFT averaged 7.4 ms above the corresponding server metric across the eight requests. Slurm job 5910177 was stopped during container shutdown after all eight validated traces, the server metrics and worker NUMA samples were written.
+Jobs **5910133** (llama3.x.c), **5910177** (vLLM) and **5912354** (llama.cpp) ran on node A. Resident memory samples place 271,904 MiB for the C process, 291,576 MiB across the two vLLM workers and 274,465 MiB for llama.cpp entirely in DDR. The C engine verified the active KV pages after the run. llama.cpp logged 8,192 cells and FP32 K and V. The vLLM API-client TTFT averaged 7.4 ms above the corresponding server metric across the eight requests. Slurm job 5910177 was stopped during container shutdown after all eight validated traces, the server metrics and worker NUMA samples were written.
 
 ### Q8_0 with identical quantized weights
 
-**Re-measured on the current tree (`70eb8b8`, engine defaults, no `LEGACY`; jobs 5929406 gs32 and 5929407 gs64, node `cresco8-hbm14`) for the llama3.x.c rows (the HBM rows come from job 5935580, same node). **The llama3.x.c HBM rows are not the old configuration:** the old row was `hbm-only` with no packed prefill copy; since the AMX packed copy exists, `hbm-only` no longer fits, so the new row keeps weights and KV in HBM and the packed prefill copy in DDR. The llama.cpp rows are unaffected.**
+**Re-measured on the current tree (`70eb8b8`, engine defaults, no `LEGACY`; jobs 5929406 gs32 and 5929407 gs64, node A) for the llama3.x.c rows (the HBM rows come from job 5935580, same node). **The llama3.x.c HBM rows are not the old configuration:** the old row was `hbm-only` with no packed prefill copy; since the AMX packed copy exists, `hbm-only` no longer fits, so the new row keeps weights and KV in HBM and the packed prefill copy in DDR. The llama.cpp rows are unaffected.**
 
 | Memory | Engine | Prompt tokens | TTFT (s) | Decode (tok/s) |
 | --- | --- | ---: | ---: | ---: |
@@ -60,7 +62,7 @@ With the old (STALE) C-engine kernels and `hbm-only`, HBM raised the C engine's 
 
 The current-tree C engine's 128 output IDs equal the pre-port ones on all four requests of both workloads for the gs32 checkpoint (job 5929406 against job 5910211), and the hybrid HBM run (job 5935580) reproduces them exactly, so the numerics did not change for this file; the gs64 checkpoint gives the same long continuation but diverges from the gs32 one at the fourth ID of the short prompt (a different checkpoint, not a kernel change). Both engines matched their own output IDs across repeats and memory tiers. Across engines the output IDs match for all 128 long-prompt tokens. The short continuations share the first three IDs. The workloads use identical prompt IDs, 128 greedy output steps and the same attention depth at every step.
 
-Job **5910211** completed both DDR cells and the C HBM cell on `cresco8-hbm14`. It reached its time limit during the llama.cpp HBM cell. Job **5913407** repeated that cell on the same node with all eight requests. The DDR resident samples were 78,475 MiB for the C process and 85,109 MiB for llama.cpp, all on DDR. HBM resident samples were 78,462 MiB and 85,106 MiB, respectively, with under 13 MiB of DDR residency in either process. The C engine's final active KV page checks passed in both placements.
+Job **5910211** completed both DDR cells and the C HBM cell on node A. It reached its time limit during the llama.cpp HBM cell. Job **5913407** repeated that cell on the same node with all eight requests. The DDR resident samples were 78,475 MiB for the C process and 85,109 MiB for llama.cpp, all on DDR. HBM resident samples were 78,462 MiB and 85,106 MiB, respectively, with under 13 MiB of DDR residency in either process. The C engine's final active KV page checks passed in both placements.
 
 ## Reproduction
 

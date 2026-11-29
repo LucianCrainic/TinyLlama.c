@@ -83,7 +83,7 @@ The Phase 2 fixed-logit and CLI regressions also run with the selected kernels.
 
 ## Results on CRESCO8 flat mode
 
-Measured on 2026-11-01 on cresco8-hbm14 (Xeon Max 9480, flat mode, GCC 11.4.1,
+Measured on 2026-11-01 on node A (Xeon Max 9480, flat mode, GCC 11.4.1,
 `make CC=gcc OPENMP=1`, the build of that date) with
 `scripts/cresco8-kernels.sbatch` (at tag `campaigns-2026-11`), Slurm job
 5621182. Each run generates 128 tokens after an 86-token prompt. Weights are
@@ -160,7 +160,7 @@ synchronization is a visible part of each token's time.
 
 ### Q8_0 tuning
 
-Two changes followed the campaign above, each measured on hbm14.
+Two changes followed the campaign above, each measured on node A.
 
 **Accumulators in registers (`c296674`).** The VNNI and W8A32 kernels indexed
 fixed-size accumulator arrays with a runtime row count. Both GCC and Clang kept
@@ -232,7 +232,7 @@ wall time is the phase's time. Reports gain `profile_seconds` per stage, and
 `scripts/cresco8.sbatch STAGE=bench` records one profiled run per cell, and `tools/summarize_campaign.py` shows its top
 phases.
 
-The measurement used job 5621239 (`8924502`) on hbm14. Weights were on HBM
+The measurement used job 5621239 (`8924502`) on node A. Weights were on HBM
 node 2, with 56 threads on socket 0, 2 runs, and 127 decode steps after an
 86-token prompt. Unprofiled runs of the same configurations land within ±1.5%,
 so the profiler's own cost is in the noise.
