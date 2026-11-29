@@ -317,3 +317,5 @@ defaults unless engine knobs are exported job-wide:
 ad-hoc studies. The phase scripts and one-campaign summarizers of the finished tracks (A-E) are at tag `campaigns-2026-11`;
 each results document cites the commit, job IDs and node it was produced on, so an old campaign is reproduced from that
 commit.
+The P1 concurrent read-bandwidth study (`scripts/concurrent-tier.sbatch`, `tools/concurrent_tier.py`) is reproducible from merge
+`af75fac`; its successor, `scripts/concurrent-tiers.sbatch`, stays.
