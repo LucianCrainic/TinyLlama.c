@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from statistics import median
 
-from xengine_summary import DDR_CAS_BYTES, HBM_CAS_BYTES, NOMINAL_GHZ, parse_perf
+from perf_counters import DDR_CAS_BYTES, HBM_CAS_BYTES, NOMINAL_GHZ, parse_perf
 
 
 CAS = {"hbm": HBM_CAS_BYTES, "ddr": DDR_CAS_BYTES, "hbm_wr": HBM_CAS_BYTES, "ddr_wr": DDR_CAS_BYTES}

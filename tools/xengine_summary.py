@@ -36,78 +36,14 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import xengine_cell  # noqa: E402  (marker derivation shared with the job's helper)
+from perf_counters import (DDR_CAS_BYTES, EVENT_NAMES, HBM_CAS_BYTES, NOMINAL_GHZ, UPI_DATA_FLIT_BYTES,  # noqa: E402,F401
+                           _number, parse_perf)
 
-# ---- byte factors --------------------------------------------------------------------------------------------------
-DDR_CAS_BYTES = 64  # uncore_imc event 0x05 umask 0xcf (CAS_COUNT.RD): one 64-byte line per count
-# uncore_type_14 hbm_cas_rd counts 32-byte units, not 64: calibrated with `--calibrate` on c / 1S / D decode runs (check job
-# 5892172): 1S-DDR reads 7.87 GB/token (64 B per ddr_cas_rd), 1S-HBM 15.67 GB/token at 64 B but 7.84 GB/token at 32 B,
-# against the nominal 7.97 GB of weights. Override with --hbm-cas-bytes.
-HBM_CAS_BYTES = 32
-# UNC_UPI_RxL_FLITS.ALL_DATA / TxL: a 64-byte cache line travels as 9 data flits (8 payload flits + 1 header flit), so one
-# data flit stands for 64/9 bytes of payload (the convention of Intel PCM for Skylake-SP and later). ASSUMPTION: recalled
-# from PCM, not verified on this CPU; set --upi-flit-bytes (e.g. 8 for raw 8-byte payload per flit) to change it.
-UPI_DATA_FLIT_BYTES = 64 / 9
-NOMINAL_GHZ = 1.9  # Xeon Max 9480 base frequency = TSC = ref-cycles rate
 NOMINAL_GB_PER_TOKEN = 7.97  # INT8 weights of the 8B model read once per decoded token (7974764544 B per socket set)
-
-EVENT_NAMES = {
-    'ddr_cas_rd': 'ddr', 'hbm_cas_rd': 'hbm', 'ddr_cas_wr': 'ddr_wr', 'hbm_cas_wr': 'hbm_wr',
-    'unc_upi_rxl_flits.all_data': 'upi_rx', 'unc_upi_txl_flits.all_data': 'upi_tx',
-    'power/energy-pkg/': 'pkg_j', 'power/energy-ram/': 'ram_j', 'cycles': 'cycles', 'ref-cycles': 'ref_cycles',
-    'context-switches': 'context_switches', 'cpu-migrations': 'cpu_migrations',
-    'instructions': 'instructions', 'exe.amx_busy': 'amx_busy', 'amx_ops_retired.int8': 'amx_ops',
-}
 SOCKETS = (0, 1)
 
 
-# ---- perf parsing --------------------------------------------------------------------------------------------------
-def _number(text):
-    try:
-        return float(text)
-    except ValueError:
-        return None
-
-
-def parse_perf(path):
-    """{(socket, event): [(t0, t1, value|None, pct)]}. Per-socket and plain, with and without -I, are all accepted;
-    plain (system- or process-wide) counts go to socket 0."""
-    series = {}
-    last_t = {}
-    text = Path(path).read_text() if path and Path(path).exists() else ''
-    for line in text.splitlines():
-        if not line.strip() or line.startswith('#'):
-            continue
-        f = line.split(',')
-        t = None
-        socket = 0
-        i = 0
-        if re.fullmatch(r'S\d+', f[0]):  # S0,ncpu,value,...
-            socket, i = int(f[0][1:]), 2
-        elif len(f) > 1 and re.fullmatch(r'S\d+', f[1]):  # time,S0,ncpu,value,...
-            t, socket, i = _number(f[0]), int(f[1][1:]), 3
-        elif len(f) > 1 and _number(f[0]) is not None and (_number(f[1]) is not None or f[1].startswith('<')):
-            t, i = _number(f[0]), 1  # time,value,...
-        try:
-            value, event, run_ns, pct = f[i], f[i + 2], f[i + 3], f[i + 4]
-        except IndexError:
-            continue
-        event = re.sub(r':[A-Za-z]+$', '', event.strip()).lower()
-        name = EVENT_NAMES.get(event)
-        if name is None:
-            continue
-        v = _number(value)
-        p = _number(pct)
-        key = (socket, name)
-        if t is None:  # one count for the whole run: a single interval [0, run time]
-            rt = (_number(run_ns) or 0) / 1e9
-            series.setdefault(key, []).append((0.0, rt, v, p))
-            continue
-        t0 = last_t.get(key, 0.0)
-        last_t[key] = t
-        series.setdefault(key, []).append((t0, t, v, p))
-    return series
-
-
+# ---- perf windows --------------------------------------------------------------------------------------------------
 def window_sum(series, key, a, b):
     """(prorated sum of the counts in [a, b], covered seconds, min pct running) for one series."""
     total = cover = 0.0

@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hbm_ddr_results  # noqa: E402
-from xengine_summary import UPI_DATA_FLIT_BYTES  # noqa: E402
+from perf_counters import UPI_DATA_FLIT_BYTES  # noqa: E402
 import hybrid_limits as HL  # noqa: E402
 
 IDLE_FRACTION = 0.10   # pause scan: a 100 ms sample whose HBM+DDR reads are below this fraction of the run's busy median is idle
@@ -263,7 +263,7 @@ def run_metrics(directory, row, counters, guard=0.05):
         run[f'{tier}_prefill_gb'] = None if tier_sum(prefill, f'{tier}_gb_per_step') is None else \
             tier_sum(prefill, f'{tier}_gb_per_step') * tokens['processed_prompt']
     rx, tx = tier_sum(decode, 'upi_rx_mflits_per_step'), tier_sum(decode, 'upi_tx_mflits_per_step')
-    # derived: a data flit stands for 64/9 bytes of payload (tools/xengine_summary.py, an assumption recalled from Intel PCM)
+    # derived: a data flit stands for 64/9 bytes of payload (tools/perf_counters.py, an assumption recalled from Intel PCM)
     run['upi_gb_per_token'] = None if rx is None or tx is None else (rx + tx) * 1e6 * UPI_DATA_FLIT_BYTES / 1e9
     run['pkg_j_per_token'] = tier_sum(decode, 'pkg_j_per_step')
     run['ram_j_per_token'] = tier_sum(decode, 'ram_j_per_step')

@@ -1,5 +1,5 @@
-"""Tests of the 70B HBM/DDR research tools: tools/hbm_ddr_results.py, tools/hbm_worker_samples.py, the event names of
-tools/xengine_summary.py and the DRY_RUN output of scripts/hbm-ddr-research.sbatch. Synthetic fixtures only; no cluster, no
+"""Tests of the 70B HBM/DDR research tools: tools/hbm_ddr_results.py, tools/hbm_worker_samples.py, the perf parser of
+tools/perf_counters.py and the DRY_RUN output of scripts/hbm-ddr-research.sbatch. Synthetic fixtures only; no cluster, no
 engine, no numpy or matplotlib."""
 from pathlib import Path
 import os
@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools'))
 import hbm_ddr_results as results  # noqa: E402
 import hbm_worker_samples as samples  # noqa: E402
-import xengine_summary as summ  # noqa: E402
+import perf_counters as perf  # noqa: E402
 
 SCRIPT = ROOT/'scripts/hbm-ddr-research.sbatch'
 
@@ -44,8 +44,8 @@ class PhaseTests(unittest.TestCase):
         series = {(0, 'hbm'): window, (1, 'hbm'): window, (0, 'ddr'): window[:1], (1, 'ddr'): window[:1]}
         (start, end, hbm, ddr), = results.joint_read_bins(series, 0, 10**9, (0, 0), 0.0)
         self.assertEqual((start, end), (0.0, 0.2))
-        self.assertAlmostEqual(hbm, 2e8 * summ.HBM_CAS_BYTES / 0.2 / 1e9)  # 32-byte HBM CAS
-        self.assertAlmostEqual(ddr, 2e8 * summ.DDR_CAS_BYTES / 0.2 / 1e9)  # 64-byte DDR CAS
+        self.assertAlmostEqual(hbm, 2e8 * perf.HBM_CAS_BYTES / 0.2 / 1e9)  # 32-byte HBM CAS
+        self.assertAlmostEqual(ddr, 2e8 * perf.DDR_CAS_BYTES / 0.2 / 1e9)  # 64-byte DDR CAS
 
     def test_low_read_spans_merge_adjacent_bins_and_drop_short_ones(self):
         bins = [(0.0, 1.0, 100, 100), (1.0, 2.0, 1, 1), (2.0, 3.0, 1, 1), (3.0, 4.0, 1, 1), (4.0, 5.0, 100, 1),
@@ -74,15 +74,32 @@ class EventNameTests(unittest.TestCase):
     def test_write_and_scheduler_events_are_named(self):
         for event, name in (('ddr_cas_wr', 'ddr_wr'), ('hbm_cas_wr', 'hbm_wr'), ('context-switches', 'context_switches'),
                             ('cpu-migrations', 'cpu_migrations')):
-            self.assertEqual(summ.EVENT_NAMES[event], name)
+            self.assertEqual(perf.EVENT_NAMES[event], name)
 
     def test_perf_csv_with_write_events_parses_per_socket(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/'run.perf.csv'
             path.write_text('0.200,S0,1,10,,ddr_cas_wr,200000000,100.00,,\n0.200,S1,1,20,,hbm_cas_wr,200000000,100.00,,\n')
-            series = summ.parse_perf(path)
+            series = perf.parse_perf(path)
         self.assertEqual(series[(0, 'ddr_wr')], [(0.0, 0.2, 10.0, 100.0)])
         self.assertEqual(series[(1, 'hbm_wr')], [(0.0, 0.2, 20.0, 100.0)])
+
+    def test_parses_the_three_line_formats(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/'p.csv'
+            p.write_text('0.200218186,S0,1,5676023,,ddr_cas_rd,1761783200,100.00,,\n'
+                         '0.200218186,S1,1,60.53,Joules,power/energy-pkg/,215977383,100.00,,\n'
+                         '0.4,100,,cycles:u,1,100.00,,\n'
+                         'S0,1,300,,hbm_cas_rd,1000000000,100.00,,\n'
+                         '13960272868,,EXE.AMX_BUSY:u,163357823094,100.00,,\n'
+                         '0.4,<not counted>,,instructions,0,0.00,,\n')
+            s = perf.parse_perf(p)
+            self.assertEqual(s[(0, 'ddr')], [(0.0, 0.200218186, 5676023.0, 100.0)])
+            self.assertEqual(s[(1, 'pkg_j')][0][2], 60.53)
+            self.assertEqual(s[(0, 'cycles')][0][2], 100.0)
+            self.assertEqual(s[(0, 'hbm')][0][:2], (0.0, 1.0))
+            self.assertEqual(s[(0, 'amx_busy')][0][2], 13960272868.0)
+            self.assertIsNone(s[(0, 'instructions')][0][2])
 
 
 class WorkerSampleTests(unittest.TestCase):
