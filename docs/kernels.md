@@ -3,12 +3,12 @@
 > **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-results-validation.md)). Affected figures below are halved and marked †.
 
 The numerical hot paths of both engines live in
-[src/kernels_simd.c](../src/kernels_simd.c) (ISA selection, norm, RoPE),
-[src/gemv.c](../src/gemv.c) (GEMV, Q8 matmul, quantization) and
-[src/attention.c](../src/attention.c) (attention, K/V layout), declared in
-[include/kernels.h](../include/kernels.h); test-only hooks are in
-[include/testing.h](../include/testing.h). The engine (`src/engine.c`, for both
-formats) and its shard engine `src/tp.c` only lay out weights, caches and the order of operations. The motivation
+[src/kernels/kernels_simd.c](../src/kernels/kernels_simd.c) (ISA selection, norm, RoPE),
+[src/kernels/gemv.c](../src/kernels/gemv.c) (GEMV, Q8 matmul, quantization) and
+[src/kernels/attention.c](../src/kernels/attention.c) (attention, K/V layout), declared in
+[src/kernels/kernels.h](../src/kernels/kernels.h); test-only hooks are in
+[src/kernels/testing.h](../src/kernels/testing.h). The engine (`src/model/engine.c`, for both
+formats) and its shard engine `src/model/tp.c` only lay out weights, caches and the order of operations. The motivation
 and the roofline behind each kernel are in [hbm-roofline.md](hbm-roofline.md).
 
 ## Instruction set selection
@@ -71,7 +71,7 @@ repository's W8A8 Q8_0 rule.
 
 ## Validation
 
-`make test` builds and runs `tests/kernels.c`. It checks every available
+`make test` builds and runs `tests/unit/kernels.c`. It checks every available
 instruction set against double-precision references:
 
 - matmul variants, Q8 (both modes, group sizes 4–128, ties for `roundf`, an

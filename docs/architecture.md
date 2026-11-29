@@ -17,8 +17,8 @@ Two executables share every source file except the forward pass:
 
 | Executable | Checkpoint | Weights | Activations |
 | --- | --- | --- | --- |
-| `run` (`src/run.c`, `src/engine.c`) | FP32 v3 (`tools/export.py`) | FP32; optional BF16 packed copy for prefill | FP32 |
-| `runq` (`src/runq.c`, `src/engine.c`) | Q8_0 v3 | int8 with one FP32 scale per group of `gs` inputs | int8 per group (W8A8, default) or FP32 (W8A32) |
+| `run` (`src/model/format_fp32.c`, `src/model/engine.c`) | FP32 v3 (`tools/export.py`) | FP32; optional BF16 packed copy for prefill | FP32 |
+| `runq` (`src/model/format_q8.c`, `src/model/engine.c`) | Q8_0 v3 | int8 with one FP32 scale per group of `gs` inputs | int8 per group (W8A8, default) or FP32 (W8A32) |
 
 The checkpoint format, tokenizer format, chat template and the build modes are specified in [phase2.md](phase2.md).
 
@@ -29,7 +29,7 @@ exists for tests and measurements only and is never a deployment setting.
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
-| Scalar reference kernels (original llama2.c operation order) | Default where AVX-512 is absent | `tests/kernels.c` (double-precision references) |
+| Scalar reference kernels (original llama2.c operation order) | Default where AVX-512 is absent | `tests/unit/kernels.c` (double-precision references) |
 | AVX-512 GEMV / attention / norm kernels | Default on AVX-512 + VNNI CPUs | [kernels.md](kernels.md) |
 | Persistent worker teams | The only backend | [F2](plans/00-foundations/F2-worker-teams.md): decode +4% to +11% against OpenMP; one-socket A/B in [audit-2026-11.md](audit-2026-11.md) §6 |
 | Batched prefill (`LLAMA_PREFILL_BATCH=M`) | Default where the batched GEMM runs (AVX-512, AMX): section 2.1 | [batched-prefill.md](batched-prefill.md): 8B 2048-token TTFT 121 s to 10.5 s |
@@ -72,33 +72,35 @@ FP32), see [audit-2026-11.md](audit-2026-11.md) §6.
 ## 3. Source map
 
 ```
-src/app.c          CLI: options, prompt handling, prefill/decode loop, --warm-context, chat
-src/report.c       the schema-v1 JSON performance report (--json)
-src/engine.c       the engine API of both formats: checkpoint mapping, the prefill policy of each format, the
-                   per-token prefill loop; drives the shard engine
-src/run.c          the FP32 executable: engine_q8 = 0
-src/runq.c         the Q8_0 executable: engine_q8 = 1
-src/tp.c           the shard engine, the one forward pass (per token, batched GEMM; FP32, BF16, Q8) on 1 or 2
-                   sockets, packing (BF16, AMX-INT8), the two-socket coordinator and reductions
-src/prefill.c      prefill policy shared by both engines (batch size, GEMM on/off, precision guard)
-src/runtime.c      checkpoint validation and mapping, logging, fail(), accounted allocator
-src/shards.c       tensor manifest (file offset of every tensor) and the per-socket shard planner/loader
-src/loader.c       weight placement (file|ddr|hbm), run-state arena, packed-weight store, HBM budget
-src/numa.c         topology discovery from sysfs, bound regions (mmap+mbind), page verification (move_pages)
-src/workers.c      persistent pinned worker teams, barriers, the cross-socket exchange
-src/kernels_simd.c ISA selection, team setters, row segments, norm/RoPE kernels (scalar + AVX-512)
-src/gemv.c         GEMV and Q8 matmul drivers and kernels, row scheduling (static/hybrid), quantization
-src/attention.c    attention kernels and dispatch (split, group, tiled), K/V cache layout
-src/kernels_internal.h  private to the three kernel files: ISA macros, current team, row partitioning
-src/kernels.c      scalar reference rmsnorm/softmax/RoPE used by tests and the scalar path
-src/gemm.c         batched GEMMs: FP32 (AVX-512), BF16 and INT8 on AMX tiles, Q8 VNNI, packing
-src/tokenizer.c    Llama 3 BPE tokenizer (PCRE2 pre-tokenization when built with PCRE2=1), chat template
-src/sampler.c      temperature / top-p sampling
-src/profile.c      LLAMA_PROFILE phase timers
+src/app/app.c                  CLI: options, prompt handling, prefill/decode loop, --warm-context, chat
+src/app/report.c               the schema-v1 JSON performance report (--json)
+src/model/engine.c             the engine API of both formats: checkpoint mapping, the prefill policy of each format,
+                               the per-token prefill loop; drives the shard engine
+src/model/format_fp32.c        the format of the FP32 executable (run): engine_q8 = 0
+src/model/format_q8.c          the format of the Q8_0 executable (runq): engine_q8 = 1
+src/model/tp.c                 the shard engine, the one forward pass (per token, batched GEMM; FP32, BF16, Q8) on 1
+                               or 2 sockets, packing (BF16, AMX-INT8), the two-socket coordinator and reductions
+src/model/prefill.c            prefill policy shared by both engines (batch size, GEMM on/off, precision guard)
+src/model/shards.c             tensor manifest (file offset of every tensor) and the per-socket shard planner/loader
+src/model/loader.c             weight placement (file|ddr|hbm), run-state arena, packed-weight store, HBM budget
+src/core/runtime.c             checkpoint validation and mapping, logging, fail(), accounted allocator
+src/core/profile.c             LLAMA_PROFILE phase timers
+src/system/numa.c              topology discovery from sysfs, bound regions (mmap+mbind), page verification (move_pages)
+src/system/workers.c           persistent pinned worker teams, barriers, the cross-socket exchange
+src/kernels/kernels_simd.c     ISA selection, team setters, row segments, norm/RoPE kernels (scalar + AVX-512)
+src/kernels/gemv.c             GEMV and Q8 matmul drivers and kernels, row scheduling (static/hybrid), quantization
+src/kernels/attention.c        attention kernels and dispatch (split, group, tiled), K/V cache layout
+src/kernels/kernels_internal.h private to the three kernel files: ISA macros, current team, row partitioning
+src/kernels/kernels.c          scalar reference rmsnorm/softmax/RoPE used by tests and the scalar path
+src/kernels/gemm.c             batched GEMMs: FP32 (AVX-512), BF16 and INT8 on AMX tiles, Q8 VNNI, packing
+src/text/tokenizer.c           Llama 3 BPE tokenizer (PCRE2 pre-tokenization when built with PCRE2=1), chat template
+src/text/sampler.c             temperature / top-p sampling
 ```
 
-`include/*.h` holds one header per module; each header documents its contract. `include/testing.h` declares the
-hooks only tests and benches call (portable references, forced schedules, attention task hook).
+`src/` is the single include root (`-Isrc`). A public header is written `"module/name.h"` (for example
+`"core/runtime.h"`) and documents its contract; a private header (`kernels_internal.h`, `simd_exp.h`, the two emulation
+headers) is written bare and only from its own directory. `src/kernels/testing.h` declares the hooks only tests and
+benches call (portable references, forced schedules, attention task hook).
 
 ## 4. Execution paths
 
@@ -234,7 +236,7 @@ Weights are zero-padded to 16-row tiles and K to 32 (BF16) or 64 (INT8). The mic
 2 x 2 tiles. Packing runs on the worker team at load, into a bound region on the weights' node, and is counted in the HBM
 budget; decode keeps reading the original FP32 or int8 weights. `LLAMA_KERNELS=amx` on an FP32 checkpoint without
 `LLAMA_PRECISION=bf16` is refused, so FP32 never changes precision silently. The AMX code is compiled only on x86-64 with a
-compiler that has the AMX intrinsics (GCC 11 or later); `tests/amx_emul.h` is a software tile model that runs the same code everywhere in tests.
+compiler that has the AMX intrinsics (GCC 11 or later); `src/kernels/amx_emul.h` is a software tile model that runs the same code everywhere in tests.
 
 Attention becomes the next cost at long prompts (41% of the 8B AMX forward at 2048 tokens, 74% at 8192). The tiled kernel
 (`LLAMA_ATTN=tiled`) computes 16 query vectors per task against transposed key blocks in registers and streams V once per
@@ -280,8 +282,8 @@ The tests come in tiers, each a Make target that builds what it runs:
 
 | Target | Runs | Use |
 | --- | --- | --- |
-| `make -j4 test-quick` | one phony lane per group of suites, in parallel, with `LLAMA_TEST_TEAMS=3` and `LLAMA_TEST_QUICK=1` (smaller team sets, lighter `test_tp.py` methods), each command capped at `QUICK_LIMIT` seconds (default 1800, 14400 under `sanitize` and `tsan`) by `tests/time_limit.py` | about a minute on a laptop, while editing |
-| `make test` | everything below, serially, plus the `SYNTHETIC_KV=1` tests of `tests/test_tp.py` on `build/<mode>/synthetic-kv` | before a merge |
+| `make -j4 test-quick` | one phony lane per group of suites, in parallel, with `LLAMA_TEST_TEAMS=3` and `LLAMA_TEST_QUICK=1` (smaller team sets, lighter `test_tp.py` methods), each command capped at `QUICK_LIMIT` seconds (default 1800, 14400 under `sanitize` and `tsan`) by `tests/support/time_limit.py` | about a minute on a laptop, while editing |
+| `make test` | everything below, serially, plus the `SYNTHETIC_KV=1` tests of `tests/integration/test_tp.py` on `build/<mode>/synthetic-kv` | before a merge |
 | `make test-hw` | `make test`, then `test-q8` on the real 8B W1 shape (`LLAMA_TEST_LARGE=1`) | hosts with AVX-512 and AMX (the cluster check stage) |
 | `make test-reference` | comparison with Hugging Face | needs `torch` and a real model |
 | `make bench` | the benchmark programs of `bench/` | measurements, not tests |
@@ -291,11 +293,12 @@ The same tiers exist as CTest labels in the CMake build (`cmake/TinyLlamaTests.c
 does not build, so run `cmake --build --preset <mode>` first. For a mode other than release, use
 `ctest --test-dir build/<mode> -L '^quick$' -j4`.
 
-`make test` builds every engine and test binary and runs: kernel tests against references (native and on emulated AVX-512),
-GEMM/AMX/BF16/Q8 tests (native and on the emulated tile model), manifest, shard, region, worker and sizing tests, and the
-Python suites `tests/test_runtime.py`, `test_numa.py`, `test_tp.py` and `test_tools.py`, which run the real executables on
-synthetic checkpoints (`tests/fixtures.py`) with virtual topologies (`LLAMA_TOPOLOGY=virtual:2xT`) and fake sysfs trees, so
-the two-socket and placement logic is exercised on any machine. `MODE=sanitize` and `MODE=tsan` build the same targets with sanitizers.
+`make test` builds every engine and test binary and runs: kernel tests against references (native and on emulated
+AVX-512), GEMM/AMX/BF16/Q8 tests (native and on the emulated tile model), manifest, shard, region, worker and sizing
+tests, and the Python suites `tests/integration/test_runtime.py`, `test_numa.py`, `test_tp.py` and
+`tests/tools/test_tools.py`, which run the real executables on synthetic checkpoints (`tests/support/fixtures.py`) with
+virtual topologies (`LLAMA_TOPOLOGY=virtual:2xT`) and fake sysfs trees, so the two-socket and placement logic is
+exercised on any machine. `MODE=sanitize` and `MODE=tsan` build the same targets with sanitizers.
 
 ## 10. Cluster workflow
 
