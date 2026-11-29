@@ -748,6 +748,8 @@ static void test_gemv_rows(void) {
             }
             /* qkv: three projections of one input, each split at its own place */
             float *qkv = zeroed(3 * (size_t)d, sizeof(float)), *qkv_want = zeroed(3 * (size_t)d, sizeof(float));
+            for (int i = 0; i < 3 * d; i++) /* prefilled: the split STORE path must overwrite, not accumulate */
+              qkv[i] = qkv_want[i] = 0.25f * (float)(i % 7);
             k_matmul_q8_qkv_rows(qkv, qkv + d, qkv + 2 * d, &in, rw[0], rw[1], rw[0], n, d, d, gs);
             k_matmul_q8_qkv_rows(qkv_want, qkv_want + d, qkv_want + 2 * d, &in, one_place(whole[0], d),
                                  one_place(whole[1], d), one_place(whole[0], d), n, d, d, gs);
@@ -1408,6 +1410,7 @@ static void test_attention_tiled_workers(void) {
   attention_batch_case((AttnShape){2, 4, 64}, 13, 61, 0);
   attention_batch_case((AttnShape){2, 2, 40}, 9, 33, 0);
   attention_batch_case((AttnShape){2, 8, 64}, 5, 250, 0);
+  attention_batch_case((AttnShape){2, 2, 128}, 21, 200, 0);
   attn_force_workers = 0;
 }
 
