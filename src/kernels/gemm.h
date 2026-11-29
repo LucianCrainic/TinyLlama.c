@@ -33,9 +33,6 @@ enum { GEMM_MAX_SEGMENTS = 3 };
 
 void k_gemm_f32(const float *a, int lda, int m, int k, const GemmSegment *segments, int count);
 
-/* The K block the active instruction set uses (1024 on AVX-512, 0 = one block otherwise). */
-int k_gemm_kc(void);
-
 /* ---- AMX (C4) ------------------------------------------------------------------------------------------------------
  * LLAMA_KERNELS=amx selects AMX for the batched GEMM tiles only; everything else keeps running on the AVX-512 kernels.
  * Tile instructions need CPU support and, on Linux, the kernel's permission for tile data (arch_prctl). The amx level
