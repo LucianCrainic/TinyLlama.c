@@ -1,25 +1,23 @@
 """
-This script has functions and utilties for model export.
-Basically, we have a bunch of versions of the model, and we
-want to export them to .bin files to be read from and inferenced in C.
+Exporter of the model files the C engine reads (.bin).
 
-Among the "input" versions of PyTorch files/models:
-- Official Llama 2 weights released by Meta
-- Huggingface weights available on the hub
-- llama2.c (this repo) trained models
+Input models (one of --checkpoint, --meta-llama, --hf, --hf-w8a8):
+- a PyTorch training checkpoint (.pt) written for the model class in model.py
+- original Llama weights (a Meta consolidated checkpoint directory)
+- Hugging Face weights (a local snapshot directory)
+- a compressed-tensors W8A8 snapshot (per-channel int8 weights), imported exactly
 
-Among the "output" versions of .bin files:
-- v0: Legacy files of the original llama2.c repo (will eventually be DEPRECATED)
-- v1-vN: Improved .bin files with a proper header, cache alignment, etc.
-
-This script aspires to provide all of these conversions.
+Output versions of the .bin file (--version):
+- v0: legacy float32 file: 28-byte header of seven integers, then the weights and the rotary tables
+- v2: Q8_0 file in groups of 64 with a 256-byte header of the model sizes only (no rope or norm metadata)
+- v3: the default; 256-byte header carrying all model metadata, float32 payload,
+  or Q8_0 groups of 64 with --int8
+- v4: per-channel INT8 payload (--int8 --per-channel), written with the v3 header layout
 """
 
 import argparse
-import gzip
 import json
 import os
-import shutil
 import struct
 from pathlib import Path
 
@@ -145,7 +143,7 @@ def version3_header(model, precision, group_size, version=3):
 
 
 def legacy_export(model, filepath, version=0):
-    """Original export of llama2.c bin files, i.e. version v0"""
+    """Float32 export: the legacy file (version 0) or the version 3 header with a float32 payload"""
     out_file = open(filepath, "wb")
 
     # first write out the header
@@ -210,65 +208,6 @@ def legacy_export(model, filepath, version=0):
 
 # -----------------------------------------------------------------------------
 # new version
-
-
-def version1_export(model, filepath):
-    """
-    Export the model weights in full float32 .bin file to be read from C.
-    This is same as legacy_export, but with a proper header.
-    """
-    version = 1
-
-    out_file = open(filepath, "wb")
-    # first write out the header. the header will be 256 bytes
-    # 1) write magic, which will be uint32 of "ak42" in ASCII
-    out_file.write(struct.pack("I", 0x616B3432))
-    # 2) write version, which will be int
-    out_file.write(struct.pack("i", version))
-    # 3) write the params, which will be 7 ints
-    p = model.params
-    hidden_dim = model.layers[0].feed_forward.w1.weight.shape[0]
-    n_kv_heads = p.n_heads if p.n_kv_heads is None else p.n_kv_heads
-    header = struct.pack(
-        "iiiiiii",
-        p.dim,
-        hidden_dim,
-        p.n_layers,
-        p.n_heads,
-        n_kv_heads,
-        p.vocab_size,
-        p.max_seq_len,
-    )
-    out_file.write(header)
-    # 4) write some other flags
-    shared_classifier = torch.equal(model.tok_embeddings.weight, model.output.weight)
-    out_file.write(struct.pack("B", int(shared_classifier)))
-    pad = 256 - out_file.tell()  # pad rest with zeros; tell returns current pos
-    assert pad >= 0
-    out_file.write(b"\0" * pad)
-
-    # now let's write out all the params
-    weights = [
-        *[layer.attention_norm.weight for layer in model.layers],
-        *[layer.ffn_norm.weight for layer in model.layers],
-        model.norm.weight,
-        model.tok_embeddings.weight,
-        *[layer.attention.wq.weight for layer in model.layers],
-        *[layer.attention.wk.weight for layer in model.layers],
-        *[layer.attention.wv.weight for layer in model.layers],
-        *[layer.attention.wo.weight for layer in model.layers],
-        *[layer.feed_forward.w1.weight for layer in model.layers],
-        *[layer.feed_forward.w2.weight for layer in model.layers],
-        *[layer.feed_forward.w3.weight for layer in model.layers],
-    ]
-    if not shared_classifier:
-        weights.append(model.output.weight)
-    for w in weights:
-        serialize_fp32(out_file, w)
-
-    # write to binary file
-    out_file.close()
-    print(f"wrote {filepath}")
 
 
 def version2_export(model, filepath, group_size=64, version=2):
@@ -375,129 +314,6 @@ def version2_export(model, filepath, group_size=64, version=2):
     # write to binary file
     out_file.close()
     print(f"wrote {filepath}")
-
-
-def hf_export(llama_model, filepath, group_size=64, dtype=torch.float32):
-    """Generate the pytorch_model.bin state_dict and config.json for HuggingFace"""
-
-    try:
-        from transformers.models.llama.configuration_llama import LlamaConfig
-    except ImportError:
-        print("Error: transformers package is required to load huggingface models")
-        print("Please run `pip install transformers` to install it")
-        return None
-
-    # Generate LlamaModel state_dict
-    hf_state_dict = {}
-
-    # Sometimes we have repeated key values for the heads
-    dim = llama_model.params.dim
-    num_key_value_heads = llama_model.params.n_kv_heads
-    n_rep = llama_model.params.n_heads // num_key_value_heads
-    key_value_dim = dim // n_rep
-
-    # HuggingFace needs the weights permuted.
-    # See: https://github.com/huggingface/transformers/blob/b132c1703eb1c8bd9dfa4ad6a9be2bfd6ef819e9/src/transformers/models/llama/convert_llama_weights_to_hf.py#L122
-    def permute_original(w, n_heads=llama_model.params.n_heads, dim1=dim, dim2=dim):
-        return (
-            w.view(dim1, dim2)
-            .reshape(n_heads, dim1 // n_heads // 2, 2, dim2)
-            .transpose(1, 2)
-            .reshape(dim1, dim2)
-        )
-
-    # Transfer weights from llama model to the HF state dictionary format
-    hf_state_dict["model.embed_tokens.weight"] = (
-        llama_model.tok_embeddings.weight.clone().to(dtype)
-    )
-    hf_state_dict["model.norm.weight"] = llama_model.norm.weight.clone().to(dtype)
-
-    # Add each layer's weights to the HF state dictionary
-    for i, layer in enumerate(llama_model.layers):
-        layer_id = layer.layer_id
-        hf_state_dict[f"model.layers.{i}.input_layernorm.weight"] = (
-            llama_model.layers[layer_id].attention_norm.weight.clone().to(dtype)
-        )
-        hf_state_dict[f"model.layers.{i}.self_attn.q_proj.weight"] = permute_original(
-            llama_model.layers[layer_id].attention.wq.weight.clone()
-        ).to(dtype)
-        hf_state_dict[f"model.layers.{i}.self_attn.k_proj.weight"] = permute_original(
-            llama_model.layers[layer_id].attention.wk.weight.clone(),
-            num_key_value_heads,
-            key_value_dim,
-            dim,
-        ).to(dtype)
-        hf_state_dict[f"model.layers.{i}.self_attn.v_proj.weight"] = (
-            llama_model.layers[layer_id].attention.wv.weight.clone().to(dtype)
-        )
-        hf_state_dict[f"model.layers.{i}.self_attn.o_proj.weight"] = (
-            llama_model.layers[layer_id].attention.wo.weight.clone().to(dtype)
-        )
-        hf_state_dict[f"model.layers.{i}.post_attention_layernorm.weight"] = (
-            llama_model.layers[layer_id].ffn_norm.weight.clone().to(dtype)
-        )
-        hf_state_dict[f"model.layers.{i}.mlp.gate_proj.weight"] = (
-            llama_model.layers[layer_id].feed_forward.w1.weight.clone().to(dtype)
-        )
-        hf_state_dict[f"model.layers.{i}.mlp.down_proj.weight"] = (
-            llama_model.layers[layer_id].feed_forward.w2.weight.clone().to(dtype)
-        )
-        hf_state_dict[f"model.layers.{i}.mlp.up_proj.weight"] = (
-            llama_model.layers[layer_id].feed_forward.w3.weight.clone().to(dtype)
-        )
-
-    # llama2.c usually uses tied weights -> reference the embed_tokens.weights instead
-    hf_state_dict["lm_head.weight"] = hf_state_dict["model.embed_tokens.weight"]
-
-    # We check that the embeddings are tied, else use manual output weights
-    _embeddings_are_tied: bool = torch.equal(
-        llama_model.tok_embeddings.weight, llama_model.output.weight
-    )
-    if not _embeddings_are_tied:
-        hf_state_dict["lm_head.weight"] = llama_model.output.weight.clone().to(dtype)
-
-    # Generate LlamaConfig (seen in transformers.models.llama.configuration_llama)
-
-    # Extract necessary attributes from llama.c model
-    vocab_size = llama_model.params.vocab_size
-    hidden_size = llama_model.params.dim
-    intermediate_size = llama_model.layers[0].feed_forward.w1.weight.shape[0]
-    num_hidden_layers = llama_model.params.n_layers
-    num_attention_heads = llama_model.params.n_heads
-    num_key_value_heads = llama_model.params.n_kv_heads
-    max_position_embeddings = llama_model.params.max_seq_len
-    rms_norm_eps = llama_model.params.norm_eps
-
-    # TODO check values for:
-    # pretraining_tp, initializer_range, use_cache,
-    # rope_theta, and rope_scaling.
-
-    config = LlamaConfig(
-        vocab_size=vocab_size,
-        hidden_size=hidden_size,
-        intermediate_size=intermediate_size,
-        num_hidden_layers=num_hidden_layers,
-        num_attention_heads=num_attention_heads,
-        num_key_value_heads=num_key_value_heads,
-        max_position_embeddings=max_position_embeddings,
-        rms_norm_eps=rms_norm_eps,
-        tie_word_embeddings=_embeddings_are_tied,
-        rope_theta=llama_model.params.rope_theta,
-        rope_scaling=llama_model.params.rope_scaling,
-        bos_token_id=llama_model.params.bos_token_id,
-        eos_token_id=llama_model.params.eos_token_id,
-        # Text-only architecture
-        architectures=["LlamaForCausalLM"],
-        hidden_act="silu",
-    )
-
-    # Save files in directory filepath
-    # First make the directory if it doesn't exist
-    os.makedirs(filepath, exist_ok=True)
-
-    # Save the state dictionary in .bin format, and config as .json
-    torch.save(hf_state_dict, os.path.join(filepath, "pytorch_model.bin"))
-    config.save_pretrained(filepath)
 
 
 # -----------------------------------------------------------------------------
@@ -803,60 +619,25 @@ def model_from_hf(hc, hf_dict, model_path):
 # API entrypoint
 
 
-def model_export(model, filepath, version, dtype=torch.float32):
+def model_export(model, filepath, version):
     """
     Versions docs:
-    v-1:huggingface export, i.e. intended for use outside of this repo, in HF
-    v0: legacy llama2.c float format, DEPRECATED
-    v1: float32 export
+    v0: legacy float32 format, DEPRECATED
     v2: int8 quantized Q8_0 export, similar to llama.cpp, in groups
-    # TODO: add dtype export support for other versions (?)
+    v3: float32 export with the 256-byte metadata header
     """
     validate_model(model)
-    if version in (0, 1, 2) and (model.params.rope_scaling or model.params.rope_theta != 500000.0 or model.params.norm_eps != 1e-5):
+    if version in (0, 2) and (model.params.rope_scaling or model.params.rope_theta != 500000.0 or model.params.norm_eps != 1e-5):
         raise ValueError("legacy formats cannot represent model metadata; use --version 3")
     if version == 3:
         version3_header(model, 0, 0)  # validate all metadata before opening output
         legacy_export(model, filepath, version=3)
     elif version == 0:
         legacy_export(model, filepath)
-    elif version == 1:
-        version1_export(model, filepath)
     elif version == 2:
         version2_export(model, filepath)
-    elif version == -1:
-        hf_export(model, filepath, dtype=dtype)
     else:
         raise ValueError(f"unknown version {version}")
-
-
-def torchscript_export(model, filepath, zero_params=False, gzip_output=False):
-    """
-    (This was submitted via a PR earlier. Leaving it here, but "orphaned" for now)
-    Saves the model as a TorchScript.
-    The resulting file can be loaded in C++ code and then used for training or
-    inference with:
-        #include <torch/script.h>
-        torch::jit::Module module = torch::jit::load("model.pt")
-    Note that the serialized model includes the initial parameters and with the default
-    ModelArgs the file is 59M and gzips down to 55M. If you want to serialize/distribute
-    the model parameters separately you can zero out the parameters before saving it and
-    it will gzip down to 780K.
-    """
-
-    # If requested zero params before saving the model. This is useful in
-    # conjunction with gzip_output.
-    if zero_params:
-        for p in model.parameters():
-            p.detach().zero_()
-
-    torch.jit.save(torch.jit.script(model), filepath)
-
-    if gzip_output:
-        with open(filepath, "rb") as f_in:
-            with gzip.open(f"{filepath}.gz", "wb") as f_out:
-                shutil.copyfileobj(f_in, f_out)
-        os.unlink(filepath)
 
 
 # -----------------------------------------------------------------------------
@@ -883,7 +664,6 @@ if __name__ == "__main__":
                        help="compressed-tensors W8A8 snapshot (per-channel int8 weights, per-token int8 activations): "
                             "imported exactly as per-channel INT8 (needs --int8 --per-channel)")
     args = parser.parse_args()
-    dtype = {"fp16": torch.float16, "fp32": torch.float32}[args.dtype]
 
     if args.checkpoint:
         model = load_checkpoint(args.checkpoint)
@@ -910,6 +690,6 @@ if __name__ == "__main__":
         version3_header(model, 1, 0 if args.per_channel else 64, version)
         version2_export(model, args.filepath, version=version)
     else:
-        if args.dtype != "fp32" and args.version != -1:
+        if args.dtype != "fp32":
             parser.error("C checkpoints require --dtype fp32 (or --int8)")
-        model_export(model, args.filepath, args.version, dtype)
+        model_export(model, args.filepath, args.version)
