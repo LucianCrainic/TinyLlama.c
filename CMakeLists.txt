@@ -177,7 +177,7 @@ set(TL_TEST_BINS test-fp32 test-int8 test-kernels test-kernels-emul test-gemm te
     test-shards numa_probe test-regions test-workers test-sizing test-prefill-fp32 test-prefill-int8 probe-fp32
     probe-int8 probe-fp32-amx-emul probe-int8-amx-emul probe-fp32-avx512-emul probe-int8-avx512-emul xengine70-fp32
     xengine70-q8)
-set(TL_BENCH_BINS amx-bench gemm-bench gemm-bench-emul amx-bench-emul attention-bench stream-bench reduce-bench)
+set(TL_BENCH_BINS amx-bench gemm-bench gemm-bench-emul amx-bench-emul attention-bench stream-bench)
 set(TL_SYNTHETIC_KV_BINS synthetic-kv-runq synthetic-kv-probe-int8-amx-emul)
 set(TL_WANTED run runq)
 if(TINYLLAMA_BUILD_TESTS)
@@ -248,7 +248,6 @@ tl_binary(test-manifest SET native MAIN tests/unit/manifest.c PARTS common)
 tl_binary(test-sizing SET native MAIN tests/unit/sizing.c PARTS common)
 tl_binary(test-workers SET native MAIN tests/unit/workers.c PARTS common)
 tl_binary(stream-bench SET native MAIN bench/stream_bench.c PARTS common)
-tl_binary(reduce-bench SET native MAIN bench/reduce_bench.c PARTS common)
 tl_binary(test-shards SET native MAIN tests/unit/shards.c PARTS common)
 tl_binary(test-regions SET native MAIN tests/unit/regions.c PARTS common)
 tl_binary(numa_probe SET native MAIN tests/support/numa_probe.c PARTS common)

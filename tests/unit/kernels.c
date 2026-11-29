@@ -456,7 +456,7 @@ static void test_partial_f32(void) {
             fprintf(stderr, "row slice [%s]: row %d differs from the full product\n", current, i);
         }
       }
-      /* K_ADD with padded rows accumulates; SWIGLU on padded rows matches the unpadded pair form. */
+      /* K_ADD with padded rows accumulates. */
       memcpy(p1, base, d * sizeof(float));
       k_matmul_ld(p1, x, w0, ld, half, d, K_ADD);
       for (int i = 0; i < d; i++) {
@@ -467,24 +467,6 @@ static void test_partial_f32(void) {
         }
         check("partial.add", p1[i], base[i] + ref0, 2e-5 * (mag0 + fabs(base[i])) + 1e-6);
       }
-      float *gated = zeroed(d, sizeof(float)), *unpadded = zeroed(d, sizeof(float));
-      float *w3 = zeroed(ld * d, sizeof(float)), *w3_plain = zeroed((size_t)half * d, sizeof(float));
-      for (size_t i = 0; i < ld * d; i++)
-        w3[i] = NAN;
-      for (int i = 0; i < d; i++)
-        for (int j = 0; j < half; j++)
-          w3[i * ld + j] = w3_plain[(size_t)i * half + j] = uniform();
-      k_matmul_swiglu_ld(gated, x, w0, w3, ld, half, d);
-      float *w0_plain = zeroed((size_t)half * d, sizeof(float));
-      for (int i = 0; i < d; i++)
-        memcpy(w0_plain + (size_t)i * half, w0 + i * ld, half * sizeof(float));
-      k_matmul_swiglu(unpadded, x, w0_plain, w3_plain, half, d);
-      for (int i = 0; i < d; i++) {
-        checks++;
-        if (memcmp(&gated[i], &unpadded[i], sizeof(float)) && failures++ < 20)
-          fprintf(stderr, "swiglu_ld [%s]: padded and packed rows differ at %d\n", current, i);
-      }
-      free(gated), free(unpadded), free(w3), free(w3_plain), free(w0_plain);
       free(x), free(w), free(w0), free(w1), free(p0), free(p1), free(full), free(base), free(ref), free(mag);
     }
   }

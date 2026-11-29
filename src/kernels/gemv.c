@@ -710,12 +710,6 @@ void k_matmul_ld_worker(float *out, const float *x, const float *w, size_t ld, i
   else
     f32_team_static(&job, worker, workers);
 }
-void k_matmul_swiglu_ld(float *out, const float *x, const float *w1, const float *w3, size_t ld, int n, int d) {
-  if (ld < (size_t)n)
-    fail("k_matmul_swiglu_ld: row stride %zu is shorter than the %d inputs", ld, n);
-  F32Job job = {x, n, SWIGLU, 1, {{out, w1, w3, d}}, ld, 0, NULL, NULL};
-  f32_run(&job);
-}
 void k_matmul_q8_ld(float *out, const K8Input *x, const K8Weight *w, size_t ld, int n, int d, int gs, int kind) {
   check_epilogue(kind, "k_matmul_q8_ld");
   if (ld < (size_t)n || ld % (size_t)gs)
@@ -741,13 +735,6 @@ void k_matmul_q8_ld_worker_rows(float *out, const K8Input *x, const K8Rows *w, s
   Q8Job job = {x, n, gs, kind, 1, {q8_seg_rows(out, *w, (K8Rows){0}, d)}, ld, done, done_ctx};
   (void)claim;
   q8_team_static(&job, worker, workers);
-}
-void k_matmul_q8_swiglu_ld(float *out, const K8Input *x, const K8Weight *w1, const K8Weight *w3, size_t ld, int n,
-                           int d, int gs) {
-  if (ld < (size_t)n || ld % (size_t)gs)
-    fail("k_matmul_q8_swiglu_ld: row stride %zu must be at least %d and a multiple of the group size %d", ld, n, gs);
-  Q8Job job = {x, n, gs, SWIGLU, 1, {q8_seg(out, *w1, *w3, d)}, ld, NULL, NULL};
-  q8_run(&job);
 }
 
 void k_quantize(int8_t *q, float *s, const float *x, int n, int gs) {

@@ -79,7 +79,7 @@ float *exchange_partial(Exchange *exchange, int socket);
  * pointer exchange_partial returned. A no-op after an abort. */
 void exchange_reduce_add(Exchange *exchange, int socket, int worker, int workers, float *residual, int elements);
 /* Seconds (monotonic_seconds) at which one worker passed each step of exchange_reduce_add: left the first barrier, saw
- * the peer's partial, finished adding, left the closing barrier. For bench/reduce_bench.c. */
+ * the peer's partial, finished adding, left the closing barrier. */
 typedef struct {
   double after_barrier1, after_peer, after_add, after_barrier2;
 } ReduceStamps;

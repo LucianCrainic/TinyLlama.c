@@ -83,7 +83,7 @@ void k_matmul_swiglu(float *out, const float *x, const float *w1, const float *w
  * slices of a tensor use the ordinary entry points on the shard's rows; a column slice (Wo, W2) passes n = its column
  * count and the matching slice of the input. `kind` is K_STORE, K_ADD or K_PARTIAL: PARTIAL writes W*x like STORE into
  * a socket-local partial buffer, and the cross-socket reduction adds the residual once, so a two-socket Wo or W2 must
- * not use K_ADD. SWIGLU keeps its pair form. For Q8, ld must be a multiple of gs. */
+ * not use K_ADD. K_SWIGLU is internal to the SwiGLU entry points. For Q8, ld must be a multiple of gs. */
 typedef enum { K_STORE, K_ADD, K_PARTIAL, K_SWIGLU } KernelEpilogue;
 void k_matmul_ld(float *out, const float *x, const float *w, size_t ld, int n, int d, int kind);
 /* The share of k_matmul_ld / k_matmul_q8_ld of member `worker` of `workers`, for a caller that is already inside a team
@@ -96,7 +96,6 @@ void k_matmul_ld(float *out, const float *x, const float *w, size_t ld, int n, i
 typedef void (*RowsDoneFn)(void *ctx, int r0, int r1);
 void k_matmul_ld_worker(float *out, const float *x, const float *w, size_t ld, int n, int d, int kind, int worker,
                         int workers, atomic_int *claim, RowsDoneFn done, void *done_ctx);
-void k_matmul_swiglu_ld(float *out, const float *x, const float *w1, const float *w3, size_t ld, int n, int d);
 /* Q8_0: int8 rows with one FP32 scale per group of gs inputs. Values must lie in
  * [-127, 127] (the exporter and k_quantize guarantee it). An input with q == NULL
  * multiplies dequantized weights by the FP32 activations f (W8A32); otherwise
@@ -142,8 +141,6 @@ void k_matmul_q8_swiglu(float *out, const K8Input *x, K8Weight w1, K8Weight w3, 
 void k_matmul_q8_ld(float *out, const K8Input *x, const K8Weight *w, size_t ld, int n, int d, int gs, int kind);
 void k_matmul_q8_ld_worker(float *out, const K8Input *x, const K8Weight *w, size_t ld, int n, int d, int gs, int kind,
                            int worker, int workers, atomic_int *claim, RowsDoneFn done, void *done_ctx);
-void k_matmul_q8_swiglu_ld(float *out, const K8Input *x, const K8Weight *w1, const K8Weight *w3, size_t ld, int n,
-                           int d, int gs);
 
 /* Causal single-token attention over a layer's cache rows [position][kv_dim].
  * The AVX-512 path processes each GQA group together and splits positions into
