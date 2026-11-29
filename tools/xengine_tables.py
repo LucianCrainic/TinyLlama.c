@@ -92,7 +92,7 @@ def table(head, body):
 
 
 def prefill8192(rows, c):
-    """The 8192-token prefill: the prefill phase of L for llama3.x.c and vLLM, of LP for llama.cpp."""
+    """The 8192-token prefill: the prefill phase of L for TinyLlama.c and vLLM, of LP for llama.cpp."""
     return sel(rows, c, 'LP' if c[1] == 'llamacpp' else 'L', 'prefill')
 
 
