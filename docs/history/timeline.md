@@ -413,7 +413,7 @@ checkpoint manifest are in [cluster.md](../cluster.md).
 
 ### 29 Nov: documentation restructured
 
-- **Built.** This layout of `docs/`: current reference documents, one results document per
+- **Built.** This layout of `docs/` ([README.md](../README.md)): current reference documents, one results document per
   study with its validation record, research designs, this timeline, the decision records and the roadmap. The plans,
   the status file of 22 November and the campaign ledger were folded in and deleted; they stay readable at `2c91b0c`.
 - **Plan:** no committed plan.

@@ -12,6 +12,8 @@
 
 TinyLlama.c is a CPU inference engine for Llama 3 text models, written in C11 and tuned for Intel Xeon Max.
 
+The documentation (architecture, configuration, measurements and history) starts at [docs/README.md](docs/README.md).
+
 ## Build
 
 From the repository root, build with CMake (3.25 or later), a C11 compiler, `pkg-config`, and the PCRE2-8 development
