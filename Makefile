@@ -39,7 +39,7 @@ CPPFLAGS += -DLLAMA_PCRE2 $(shell pkg-config --cflags libpcre2-8)
 LDLIBS += $(shell pkg-config --libs libpcre2-8)
 endif
 COMMON = src/core/runtime.c src/kernels/kernels.c src/kernels/kernels_simd.c src/kernels/gemv.c src/kernels/attention.c src/core/profile.c src/system/numa.c src/model/shards.c src/system/workers.c src/model/tp.c src/kernels/gemm.c src/model/loader.c src/model/prefill.c src/text/tokenizer.c src/text/sampler.c
-APP = src/app.c src/report.c
+APP = src/app/app.c src/app/report.c
 HEADERS = include/runtime.h include/app.h include/kernels.h include/profile.h include/numa.h include/shards.h include/workers.h include/tp.h include/gemm.h include/loader.h include/prefill.h include/testing.h src/kernels/kernels_internal.h src/kernels/simd_exp.h
 # Regenerate the configuration stamp only when flags change; changing CC or MODE
 # must not silently reuse an executable from an earlier build.

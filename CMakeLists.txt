@@ -146,12 +146,12 @@ set(TL_SRC_common src/core/runtime.c src/kernels/kernels.c src/kernels/kernels_s
 set(TL_SRC_engine src/model/engine.c)
 set(TL_SRC_fp32 src/model/format_fp32.c)
 set(TL_SRC_int8 src/model/format_q8.c)
-set(TL_SRC_app src/app.c src/report.c)
+set(TL_SRC_app src/app/app.c src/app/report.c)
 
 # tl_define_set(<set> [DEFINES <macro>...] [OPTIONS <flag>...] PARTS <part>... [BUILD_FLAGS <string>])
 # One INTERFACE target tl_set_<set> (the set's extra defines and flags on top of tl_flags) and one OBJECT library
 # tl_<part>_<set> per part: every shared source is compiled once per define set. The app part carries BUILD_MODE and
-# BUILD_FLAGS (only src/report.c reads them). EXCLUDE_FROM_ALL: a part is built only when a wanted binary links it.
+# BUILD_FLAGS (only src/app/report.c reads them). EXCLUDE_FROM_ALL: a part is built only when a wanted binary links it.
 function(tl_define_set set)
   cmake_parse_arguments(A "" "BUILD_FLAGS" "DEFINES;OPTIONS;PARTS" ${ARGN})
   add_library(tl_set_${set} INTERFACE)
