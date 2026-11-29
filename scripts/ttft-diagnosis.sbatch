@@ -54,7 +54,7 @@ export LC_ALL=C
   stat -c '%n %s' "$CHECKPOINT_70B" "$CHECKPOINT_8B"
   printf 'cells=%s\ncontext=%s\ngeneration=%s\ncpus=%s\ninterval_ms=%s\nmem_events=%s\ncmp_events=%s\n' "$cells" "$context" "$generation" "$cpus" "$interval" "$mem_events" "$cmp_events"
 } > "$OUT/environment.txt"
-(cd "$ROOT" && find src include tests tools scripts Makefile -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum) > "$OUT/source.sha256"
+(cd "$ROOT" && find src tests tools scripts Makefile -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum) > "$OUT/source.sha256"
 
 # Every LLAMA_* variable of the caller is cleared, so a run sees exactly the environment of its command.
 unset_args=()

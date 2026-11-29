@@ -4,7 +4,7 @@ NATIVE ?= 0
 PCRE2 ?= 1
 SYNTHETIC_KV ?= 0
 BUILD_DIR ?= build/$(MODE)
-CPPFLAGS += -D_POSIX_C_SOURCE=200809L -D_GNU_SOURCE -D_DARWIN_C_SOURCE -D_FILE_OFFSET_BITS=64 -Iinclude
+CPPFLAGS += -D_POSIX_C_SOURCE=200809L -D_GNU_SOURCE -D_DARWIN_C_SOURCE -D_FILE_OFFSET_BITS=64 -Isrc/core -Isrc/system -Isrc/kernels -Isrc/model -Isrc/app
 CFLAGS ?= -std=c11 -Wall -Wextra -Wpedantic -pthread
 LDLIBS += -lm -pthread
 
@@ -40,7 +40,7 @@ LDLIBS += $(shell pkg-config --libs libpcre2-8)
 endif
 COMMON = src/core/runtime.c src/kernels/kernels.c src/kernels/kernels_simd.c src/kernels/gemv.c src/kernels/attention.c src/core/profile.c src/system/numa.c src/model/shards.c src/system/workers.c src/model/tp.c src/kernels/gemm.c src/model/loader.c src/model/prefill.c src/text/tokenizer.c src/text/sampler.c
 APP = src/app/app.c src/app/report.c
-HEADERS = include/runtime.h include/app.h include/kernels.h include/profile.h include/numa.h include/shards.h include/workers.h include/tp.h include/gemm.h include/loader.h include/prefill.h include/testing.h src/kernels/kernels_internal.h src/kernels/simd_exp.h
+HEADERS = src/core/runtime.h src/app/app.h src/kernels/kernels.h src/core/profile.h src/system/numa.h src/model/shards.h src/system/workers.h src/model/tp.h src/kernels/gemm.h src/model/loader.h src/model/prefill.h src/kernels/testing.h src/kernels/kernels_internal.h src/kernels/simd_exp.h
 # Regenerate the configuration stamp only when flags change; changing CC or MODE
 # must not silently reuse an executable from an earlier build.
 .PHONY: all clean test FORCE

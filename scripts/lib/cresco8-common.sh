@@ -68,7 +68,7 @@ record_environment() {
     printf 'STAGE=%s REPEATS=%s PRECISIONS=%s MODELS=%s\n' "$STAGE" "$REPEATS" "$PRECISIONS" "$MODELS"
     printf 'engine knobs exported job-wide: %s\n' "$(env | grep '^LLAMA_' | sort | tr '\n' ' ')"
   } > "$OUT/environment.txt"
-  (cd "$ROOT" && find src include tests tools scripts Makefile -type f ! -path '*/__pycache__/*' -print0 | sort -z |
+  (cd "$ROOT" && find src tests tools scripts Makefile -type f ! -path '*/__pycache__/*' -print0 | sort -z |
     xargs -0 sha256sum) > "$OUT/source-$(basename "$ROOT").sha256"
 }
 

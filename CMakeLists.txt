@@ -116,7 +116,9 @@ endif()
 
 add_library(tl_flags INTERFACE)
 target_compile_definitions(tl_flags INTERFACE ${TL_DEFINES} ${TL_DEFINES_LATE})
-target_include_directories(tl_flags INTERFACE "${PROJECT_SOURCE_DIR}/include" ${TL_INCLUDES})
+target_include_directories(tl_flags INTERFACE "${PROJECT_SOURCE_DIR}/src/core" "${PROJECT_SOURCE_DIR}/src/system"
+    "${PROJECT_SOURCE_DIR}/src/kernels" "${PROJECT_SOURCE_DIR}/src/model" "${PROJECT_SOURCE_DIR}/src/app"
+    ${TL_INCLUDES})
 target_compile_options(tl_flags INTERFACE ${TL_OPTIONS} ${TL_ARCH} ${TL_PREFIX_MAP} ${TL_CFLAGS_OTHER})
 target_link_options(tl_flags INTERFACE ${TL_LINK_OPTIONS})
 target_link_libraries(tl_flags INTERFACE ${TL_LIBS})
@@ -125,7 +127,7 @@ target_link_libraries(tl_flags INTERFACE ${TL_LIBS})
 # and BUILD_DIR/config ("$(CC) <the same>"), which tests/test_runtime.py reads to see whether PCRE2 is on.
 list(TRANSFORM TL_DEFINES PREPEND "-D" OUTPUT_VARIABLE _tl_d)
 list(TRANSFORM TL_DEFINES_LATE PREPEND "-D" OUTPUT_VARIABLE _tl_d_late)
-string(JOIN " " _tl_cppflags ${_tl_d} -Iinclude ${_tl_d_late})
+string(JOIN " " _tl_cppflags ${_tl_d} -Isrc/core -Isrc/system -Isrc/kernels -Isrc/model -Isrc/app ${_tl_d_late})
 string(JOIN " " _tl_cflags ${CMAKE_C11_STANDARD_COMPILE_OPTION} ${TL_OPTIONS} ${CMAKE_C_FLAGS}
        ${CMAKE_C_FLAGS_${_tl_cfg}} ${TL_ARCH})
 string(JOIN " " _tl_ldflags ${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${_tl_cfg}})
