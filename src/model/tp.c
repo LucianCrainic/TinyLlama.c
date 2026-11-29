@@ -22,7 +22,7 @@ enum { TP_WO_MM = PHASE_COUNT, TP_W2_MM, TP_SLOTS };
 typedef enum {
   CMD_SETUP, CMD_LOAD, CMD_PACK, CMD_PACK_CLS, CMD_FORWARD, CMD_FORWARD_BATCH, CMD_STOP,
 #ifdef LLAMA_ENABLE_SYNTHETIC_KV
-  CMD_SYNTHETIC_KV, /* opt-in build (SYNTHETIC_KV=1): fill the first `pos` positions of every K/V cache with a fixed pattern */
+  CMD_SYNTHETIC_KV, /* opt-in build (synthetic K/V): fill the first `pos` positions of every K/V cache with a fixed pattern */
 #endif
 } Command;
 

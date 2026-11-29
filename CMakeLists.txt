@@ -69,7 +69,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 # The lists keep the order of CPPFLAGS, CFLAGS and LDLIBS that BUILD_FLAGS has always recorded; the targets and
 # BUILD_FLAGS both come from them. -pthread is given explicitly to the compiler and the linker (no Threads package).
 set(TL_DEFINES _POSIX_C_SOURCE=200809L _GNU_SOURCE _DARWIN_C_SOURCE _FILE_OFFSET_BITS=64)
-set(TL_DEFINES_LATE)       # the CPPFLAGS appended after -Iinclude: SYNTHETIC_KV, then PCRE2
+set(TL_DEFINES_LATE)       # the CPPFLAGS appended after -Isrc: SYNTHETIC_KV, then PCRE2
 set(TL_OPTIONS -Wall -Wextra -Wpedantic -pthread)
 set(TL_ARCH)               # CFLAGS appended after the MODE flags: NATIVE
 set(TL_LINK_OPTIONS -pthread)

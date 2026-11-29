@@ -358,7 +358,7 @@ class CampaignSummaryTests(unittest.TestCase):
         self.assertIn('- 8b fp32 exit=0', table)
 
 
-@unittest.skipUnless(BUILD and (BUILD/'probe-int8').exists(), 'needs BUILD_DIR with probe-fp32/probe-int8 (cmake --build --preset release)')
+@unittest.skipUnless(BUILD and (BUILD/'probe-int8').exists(), 'needs BUILD_DIR with probe-fp32/probe-int8 (BUILD_DIR=build/release, as ctest sets it)')
 class CompareEnginesTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -559,7 +559,7 @@ class GenerationMathTests(unittest.TestCase):
         cls.cg = cg
 
     def test_synthetic_kv_token_traces_are_refused(self):
-        """A trace written by a SYNTHETIC_KV=1 run has no warm-up token ids: it cannot stand for a real generation."""
+        """A trace written by a synthetic-K/V run has no warm-up token ids: it cannot stand for a real generation."""
         import tempfile
         with tempfile.TemporaryDirectory() as temp:
             engine = Path(temp)/'engine.sh'
@@ -603,7 +603,7 @@ class GenerationMathTests(unittest.TestCase):
 
 
 @unittest.skipUnless(BUILD and (BUILD/'probe-fp32').exists() and (BUILD/'run').exists(),
-                     'needs BUILD_DIR with run and probe-fp32 (cmake --build --preset release)')
+                     'needs BUILD_DIR with run and probe-fp32 (BUILD_DIR=build/release, as ctest sets it)')
 class CompareGenerationTests(unittest.TestCase):
     STUB = ('#!{python}\n'
             'import json, os\n'
@@ -695,7 +695,7 @@ class CompareGenerationTests(unittest.TestCase):
         self.assertIsNone(data)
 
 
-@unittest.skipUnless(BUILD and (BUILD/'probe-fp32').exists(), 'needs BUILD_DIR with probe-fp32 (cmake --build --preset release)')
+@unittest.skipUnless(BUILD and (BUILD/'probe-fp32').exists(), 'needs BUILD_DIR with probe-fp32 (BUILD_DIR=build/release, as ctest sets it)')
 class MakePromptsTests(unittest.TestCase):
     def build(self, out, lengths):
         from fixtures import create

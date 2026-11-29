@@ -20,7 +20,8 @@ Two executables share every source file except the forward pass:
 | `run` (`src/model/format_fp32.c`, `src/model/engine.c`) | FP32 v3 (`tools/export.py`) | FP32; optional BF16 packed copy for prefill | FP32 |
 | `runq` (`src/model/format_q8.c`, `src/model/engine.c`) | Q8_0 v3 | int8 with one FP32 scale per group of `gs` inputs | int8 per group (W8A8, default) or FP32 (W8A32) |
 
-The checkpoint format, tokenizer format, chat template and the build modes are specified in [phase2.md](phase2.md).
+The checkpoint format, tokenizer format and chat template are specified in [phase2.md](phase2.md); the build modes are
+the CMake presets described in the [README](../README.md).
 
 ## 2. Status of every feature
 
@@ -93,7 +94,7 @@ src/kernels/attention.c        attention kernels and dispatch (split, group, til
 src/kernels/kernels_internal.h private to the three kernel files: ISA macros, current team, row partitioning
 src/kernels/kernels.c          scalar reference rmsnorm/softmax/RoPE used by tests and the scalar path
 src/kernels/gemm.c             batched GEMMs: FP32 (AVX-512), BF16 and INT8 on AMX tiles, Q8 VNNI, packing
-src/text/tokenizer.c           Llama 3 BPE tokenizer (PCRE2 pre-tokenization when built with PCRE2=1), chat template
+src/text/tokenizer.c           Llama 3 BPE tokenizer (PCRE2 pre-tokenization, on by default), chat template
 src/text/sampler.c             temperature / top-p sampling
 ```
 
@@ -284,7 +285,7 @@ The tests come in tiers, each a set of CTest labels selected by a test preset (`
 | Preset | Runs | Use |
 | --- | --- | --- |
 | `ctest --preset quick` | one lane per group of suites, in parallel (`-j4`), with `LLAMA_TEST_TEAMS=3` and `LLAMA_TEST_QUICK=1` (smaller team sets, lighter `test_tp.py` methods), each command capped at `QUICK_LIMIT` seconds (default 1800, 14400 under `sanitize` and `tsan`) by `tests/support/time_limit.py` | about a minute on a laptop, while editing |
-| `ctest --preset full` | everything below, serially, plus the `-DTINYLLAMA_SYNTHETIC_KV=ON` tests of `tests/integration/test_tp.py` on `build/<mode>/synthetic-kv` | before a merge |
+| `ctest --preset full` | everything below, serially, plus the synthetic K/V tests of `tests/integration/test_tp.py` on the `build/<mode>/synthetic-kv` binaries (built with `LLAMA_ENABLE_SYNTHETIC_KV` in every test build) | before a merge |
 | `ctest --preset hw` | the `full` tier, then `test-q8` on the real 8B W1 shape (`LLAMA_TEST_LARGE=1`) | hosts with AVX-512 and AMX (the cluster check stage) |
 | `ctest --preset reference` | comparison with Hugging Face | needs `torch` and a real model |
 

@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
 #ifdef LLAMA_ENABLE_SYNTHETIC_KV
   } else if (!strcmp(argv[1], "synthetic")) {
     /* synthetic MODEL PRIME POSITIONS tokens...: PRIME real positions (the tokens, repeated) through the batched
-     * prefill, then the synthetic fill of POSITIONS positions (SYNTHETIC_KV=1 builds), then the tokens as one batched
+     * prefill, then the synthetic fill of POSITIONS positions (synthetic-K/V builds), then the tokens as one batched
      * prefill from position POSITIONS. Writes that last prefill's logits. The result must not depend on PRIME. */
     if (argc < 6)
       return 2;

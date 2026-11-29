@@ -81,7 +81,7 @@ cell_env() { # cell_env "thp=off stagger=1" -> LLAMA_THP=off LLAMA_GEMV_STAGGER=
 }
 
 build() { # build TREE DIR
-  { CC=gcc cmake -S "$1" -B "$2" -DCMAKE_BUILD_TYPE=Release && cmake --build "$2" -j 56; } > "$2.build.log" 2>&1 ||
+  { CC=gcc cmake -S "$1" -B "$2" -DCMAKE_BUILD_TYPE=Release && cmake --build "$2" -j 56 --target run runq probe-int8; } > "$2.build.log" 2>&1 ||
     { tail -30 "$2.build.log"; exit 1; }
 }
 
@@ -99,7 +99,7 @@ stage_check() {
   # The reference tree may predate the CMake build: build it with its own Makefile then.
   if [[ -n ${BASE_ROOT:-} && -f $BASE_ROOT/CMakeLists.txt ]]; then
     { CC=gcc cmake -S "$BASE_ROOT" -B "$OUT/bin-base" -DCMAKE_BUILD_TYPE=Release &&
-      cmake --build "$OUT/bin-base" -j 56; } > "$OUT/build-base.log" 2>&1
+      cmake --build "$OUT/bin-base" -j 56 --target run runq probe-int8; } > "$OUT/build-base.log" 2>&1
   elif [[ -n ${BASE_ROOT:-} ]]; then
     make -C "$BASE_ROOT" -j 56 CC=gcc BUILD_DIR="$OUT/bin-base" all "$OUT/bin-base/probe-int8" > "$OUT/build-base.log" 2>&1
   fi

@@ -20,7 +20,7 @@
 # knobs below because those knobs are what the cell varies.
 # CAMPAIGN: baseline, packs, budget, diagnostics, profile, profile-fixed, tier-window, edge-auto, edge-exchange, edge-ddr,
 #   edge-group-real, stress, stress-group, stress-max, prime-check
-# The stress, stress-group, stress-max and prime-check campaigns build with SYNTHETIC_KV=1 and fill the warm context with
+# The stress, stress-group, stress-max and prime-check campaigns build with -DTINYLLAMA_SYNTHETIC_KV=ON and fill the warm context with
 # LLAMA_SYNTHETIC_KV=1 (primed by LLAMA_SYNTHETIC_KV_PRIME real positions). The packs, edge-* and stress cells that the study
 # ran with AMX-INT8 prefill check the report: they fail unless the engine selected the AMX kernels (set KERNELS=amx to force).
 # diagnostics: the serial/concurrent local-pair control of job 5904726 needed a stream-bench option that this tree does not

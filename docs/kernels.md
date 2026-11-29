@@ -84,7 +84,7 @@ The Phase 2 fixed-logit and CLI regressions also run with the selected kernels.
 ## Results on CRESCO8 flat mode
 
 Measured on 2026-11-01 on cresco8-hbm14 (Xeon Max 9480, flat mode, GCC 11.4.1,
-OpenMP build of that date) with
+`make CC=gcc OPENMP=1`, the build of that date) with
 `scripts/cresco8-kernels.sbatch` (at tag `campaigns-2026-11`), Slurm job
 5621182. Each run generates 128 tokens after an 86-token prompt. Weights are
 staged into `/dev/shm` with `numactl --membind=2` (HBM) or `--membind=0` (DDR),

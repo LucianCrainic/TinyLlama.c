@@ -11,7 +11,8 @@
 # serial layer-hybrid and ddr. Submit to one Flat node with both HBM nodes allowed; the cells of one job share the node.
 # Required: ROOT (tree under test), OUT (new directory), STAGE, PYTHON.
 #   STAGE=check   build ROOT, run the full ctest tier, then the bitwise checks: the per-position logits (decode and
-#                 batched prefill) of the 8B checkpoint through hbm-only, the layer hybrid and row splits, byte for byte, on one and two sockets, and
+#                 batched prefill) of the 8B checkpoint through hbm-only, the layer hybrid and row splits, byte for
+#                 byte, on one and two sockets, and
 #                 the token traces of 8B hbm-only against a row split, and of the 70B all-HBM hybrid against a row split.
 #   STAGE=bench   CONFIG cells, REPEATS interleaved repetitions, then one profiled run of each cell. CONFIG:
 #       8b-1s, 8b-2s, 70b-2s   fits: reference (hbm-only for 8B, the 80/80 hybrid for 70B), ddr, the 80/80 hybrid with row
@@ -267,12 +268,12 @@ PY
 stage_bench() {
   select_config "$CONFIG"
   mkdir "$OUT/bin"
-  { CC=gcc cmake -S "$ROOT" -B "$OUT/bin" -DCMAKE_BUILD_TYPE=Release && cmake --build "$OUT/bin" -j 56; } > "$OUT/build.log" 2>&1 ||
+  { CC=gcc cmake -S "$ROOT" -B "$OUT/bin" -DCMAKE_BUILD_TYPE=Release && cmake --build "$OUT/bin" -j 56 --target run runq; } > "$OUT/build.log" 2>&1 ||
     { tail -30 "$OUT/build.log"; exit 1; }
   if [[ $syn_build == 1 ]]; then
     mkdir "$OUT/bin-syn"
     { CC=gcc cmake -S "$ROOT" -B "$OUT/bin-syn" -DCMAKE_BUILD_TYPE=Release -DTINYLLAMA_SYNTHETIC_KV=ON &&
-        cmake --build "$OUT/bin-syn" -j 56; } > "$OUT/build-syn.log" 2>&1 || { tail -30 "$OUT/build-syn.log"; exit 1; }
+        cmake --build "$OUT/bin-syn" -j 56 --target run runq; } > "$OUT/build-syn.log" 2>&1 || { tail -30 "$OUT/build-syn.log"; exit 1; }
   fi
   sha256sum "$OUT/bin/runq" "$0" > "$OUT/executables.sha256"
   printf 'config=%s context=%s warm=%s generation=%s reference=%s\ncells: %s\nengine env: %s\n' "$CONFIG" "$context" "$warm" \

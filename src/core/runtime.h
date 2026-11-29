@@ -118,7 +118,7 @@ int engine_max_batch(const Model *model);
 /* Turns the phase profile (LLAMA_PROFILE) and the tensor-parallel exchange clock on or off together. */
 void engine_set_profiling(Model *model, int enabled);
 #ifdef LLAMA_ENABLE_SYNTHETIC_KV
-/* SYNTHETIC_KV=1 builds only: fills the first `positions` cache positions with a fixed pattern instead of forwarding
+/* Synthetic-K/V builds only: fills the first `positions` cache positions with a fixed pattern instead of forwarding
  * tokens. Needs LLAMA_KV_LAYOUT=head; works with every placement and keeps the BF16 K/V copy of LLAMA_ATTN=amx consistent. */
 void engine_synthetic_kv(Model *model, int positions);
 #endif
@@ -182,7 +182,7 @@ typedef struct {
   uint64_t prefill_start_ns, prefill_end_ns, decode_start_ns, decode_end_ns; /* epoch markers for generate mode */
   double placement_populate_s, placement_verify_s, verify_excluded_s;
 #ifdef LLAMA_ENABLE_SYNTHETIC_KV
-  double synthetic_step_max_s; /* slowest decode step (SYNTHETIC_KV=1 builds) and its index in the decode window */
+  double synthetic_step_max_s; /* slowest decode step (synthetic-K/V builds) and its index in the decode window */
   size_t synthetic_step_max_at;
   double synthetic_primer_s; /* real compute spent before the fill (primer plus the minimum-time repeats) */
 #endif

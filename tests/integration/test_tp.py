@@ -196,7 +196,7 @@ class TensorParallelTests(unittest.TestCase):
         real = json.loads(report_path.read_text())
         real_trace = json.loads(trace_path.read_text())
         if 'synthetic_kv' not in real['parameters']:
-            self.skipTest('build with SYNTHETIC_KV=1')
+            self.skipTest('needs a synthetic-kv build (build/<mode>/synthetic-kv, or -DTINYLLAMA_SYNTHETIC_KV=ON)')
         self.assertFalse(real['parameters']['synthetic_kv'])
         self.assertNotIn('synthetic_kv_prime', real['parameters'])
         self.assertNotIn('synthetic_kv', real_trace)
@@ -265,7 +265,7 @@ class TensorParallelTests(unittest.TestCase):
         with legacy and with split-tier planned KV."""
         self.need('probe-int8-amx-emul')
         if not (BUILD/'probe-int8-amx-emul').exists() or b'synthetic' not in (BUILD/'probe-int8-amx-emul').read_bytes():
-            self.skipTest('build with SYNTHETIC_KV=1')
+            self.skipTest('needs a synthetic-kv build (build/<mode>/synthetic-kv, or -DTINYLLAMA_SYNTHETIC_KV=ON)')
         suffix = [65 + (i * 7) % 20 for i in range(12)]
         positions = 44  # the BF16 copy packs blocks of 32 positions: a prime of 33 or more leaves block 0 valid
         planned = dict(LLAMA_PLACEMENT='hybrid', LLAMA_HYBRID_KV_HBM_LAYERS='1', LLAMA_HYBRID_WEIGHTS_HBM_LAYERS='1')

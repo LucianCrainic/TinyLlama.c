@@ -67,7 +67,7 @@ mkdir "$OUT"
   env | grep '^LLAMA_' | sort
 } > "$OUT/environment.txt"
 
-{ CC=gcc cmake -S "$ROOT" -B "$OUT/bin" -DCMAKE_BUILD_TYPE=Release && cmake --build "$OUT/bin" -j "$threads"; } > "$OUT/build.log" 2>&1
+{ CC=gcc cmake -S "$ROOT" -B "$OUT/bin" -DCMAKE_BUILD_TYPE=Release && cmake --build "$OUT/bin" -j "$threads" --target run runq; } > "$OUT/build.log" 2>&1
 binary="$OUT/bin/$engine"
 
 # Raw event definitions match the existing Flat-node calibration. HBM CAS is 32 bytes, DDR CAS is 64.

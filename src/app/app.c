@@ -488,7 +488,7 @@ static double bench_prewarm(const int *tokens, int n) {
 }
 
 /* --warm-context: fill positions [0, warm) with forward_warm_prefix. The time is kept apart in metrics.warm_s, so that the
- * timed prefill and decode start from a context of that length (B7 §4.1). A SYNTHETIC_KV=1 build with LLAMA_SYNTHETIC_KV=1
+ * timed prefill and decode start from a context of that length (B7 §4.1). A synthetic-K/V build with LLAMA_SYNTHETIC_KV=1
  * writes a fixed pattern into the caches instead (engine_synthetic_kv), after LLAMA_SYNTHETIC_KV_PRIME real positions
  * that touch the same kernels, pages and workers first; the pattern then replaces them. */
 static int warm_up(const int *tokens, int n) {

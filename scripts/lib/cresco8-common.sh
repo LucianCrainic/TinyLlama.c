@@ -95,7 +95,7 @@ PY
 build_tree() {
   local mode=$1
   shift
-  (cd "$ROOT" && CC=gcc cmake --preset "$mode" && cmake --build --preset "$mode" -j "$(nproc)" --target all "$@") \
+  (cd "$ROOT" && CC=gcc cmake --preset "$mode" && cmake --build --preset "$mode" -j "$(nproc)" --target run runq "$@") \
     > "$OUT/build-$(basename "$ROOT").log"
   cp "$ROOT/build/$mode/config" "$OUT/build-config-$(basename "$ROOT").txt"
 }
@@ -264,7 +264,7 @@ need_shm() {
 check_stage() {
   record_environment
   check_flat_mode
-  build_tree release probe-fp32 probe-int8
+  build_tree release all
   local status=0
   if [[ ${SKIP_TEST:-0} == 1 ]]; then
     echo 'SKIP_TEST=1: the full and hw test tiers were not run in this job' | tee "$OUT/test-skipped.txt"

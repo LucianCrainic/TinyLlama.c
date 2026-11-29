@@ -24,7 +24,7 @@
 # Nothing here names a host, a path or a credential: locations arrive through the environment.
 #
 # The engine takes one --warm-context per process: a "context ladder" is one process per (cell, context, repetition), each
-# loading the model again. Contexts above 32768 on the 70B fill the K/V synthetically (a SYNTHETIC_KV=1 build, 1024 real primer
+# loading the model again. Contexts above 32768 on the 70B fill the K/V synthetically (a -DTINYLLAMA_SYNTHETIC_KV=ON build, 1024 real primer
 # positions); a measurement named d<N>s is synthetic, d<N> real, and d32768s runs next to d32768 as the check.
 #
 # Steps (every cell: LLAMA_GEMV_STAGGER=1, LLAMA_PLACEMENT_STRICT=1, explicit topology, engine defaults otherwise):
