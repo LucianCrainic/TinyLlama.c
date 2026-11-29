@@ -1,6 +1,6 @@
 # Decode attention results (phase E5)
 
-Results of the decode attention phase of the faster attention track ([plan](../plans/E-followups/README.md), section E5). The
+Results of the decode attention phase of the faster attention track ([plan](../history/timeline.md#19-20-nov-m7-decode-attention-and-the-head-major-kv-cache), section E5). The
 baseline is the B7 decode campaign ([tensor-parallel.md](tensor-parallel.md)). Provenance, gates and gaps:
 [Validation record](decode-attention.md#validation-record). Every number is **measured** unless labelled
 **derived**.

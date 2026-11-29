@@ -3,7 +3,7 @@
 llama3.x.c is the former name of TinyLlama.c; tables keep the name as it was recorded.
 
 **Status: run (2026-11-21; Flat HBM job 5892201, Flat DDR job 5892202, Cache job 5892196).** Single request, batch 1, greedy, three repeats
-of every cell, 186 cells, all passed their checks. Plan: [plans/xengine-comparison.md](../plans/xengine-comparison.md). Provenance, checks and the
+of every cell, 186 cells, all passed their checks. Plan: [Plan](#plan). Provenance, checks and the
 source of every number: [the validation record](xengine-8b.md#validation-record). Branch: `feature/xengine-comparison`. The tables below are
 generated from `runs.csv` (`tools/xengine_summary.py`) by `tools/xengine_tables.py` and are not edited by hand.
 
@@ -569,7 +569,7 @@ on a repeated prompt) in every configuration. No engine produced garbage; the te
 ## Validation record
 
 **Status: run (2026-11-21).** Provenance, checks and the source of every number of [xengine-8b.md](xengine-8b.md). Plan:
-[plans/xengine-comparison.md](../plans/xengine-comparison.md). Raw data stays outside the repository in three campaign directories (small files only: JSON, CSV,
+[Plan](#plan). Raw data stays outside the repository in three campaign directories (small files only: JSON, CSV,
 text; 9.2, 9.3 and 5.2 MB); they are named below by role and time stamp, and files by their path inside the campaign directory.
 
 ### Provenance

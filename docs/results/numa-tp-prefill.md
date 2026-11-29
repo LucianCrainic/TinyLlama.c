@@ -5,7 +5,7 @@
 **Status: run (2026-11-17, jobs 5845031 and 5845032, commit 51fe649, node A).** The headline points of every feature ran
 from one commit and one node state, 3 interleaved repeats, 288 reports (1B and 8B), all `completed`, placement verified in every
 report. Provenance and deviations: [the validation record](numa-tp-prefill.md#validation-record). Plan:
-[D2](../plans/D-integration/D2-final-campaign-and-decision.md). Branch: `feature/integ-d2-final-campaign` (scripts and results documents
+[D2](../history/timeline.md#17-nov-m5-the-final-campaign-d2-and-the-gono-go-per-feature). Branch: `feature/integ-d2-final-campaign` (scripts and results documents
 only). The generated tables of both campaign directories are in [Generated summary tables](numa-tp-prefill.md#generated-summary-tables).
 
 Closes the plan (milestone M5): one controlled campaign over the whole feature set and a decision for each feature: a default, an

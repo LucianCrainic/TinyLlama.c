@@ -1,6 +1,6 @@
 # Prefill attention results (phases E2-E4)
 
-Results of the faster prefill attention track ([plan](../plans/E-followups/README.md)). The baseline and the bound come from
+Results of the faster prefill attention track ([plan](../history/timeline.md#18-20-november-2026-track-e-attention)). The baseline and the bound come from
 E0 ([attention-profile.md](attention-profile.md)). Provenance, gates and gaps:
 [Validation record](prefill-attention.md#validation-record). Every number is **measured** unless labelled otherwise.
 

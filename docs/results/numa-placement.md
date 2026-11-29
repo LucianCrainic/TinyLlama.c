@@ -5,7 +5,7 @@
 **Status: run (9 November 2026); the long-context point is covered by the B7 campaign (17 November 2026).** Job 5713411 on the Flat-mode node, tree 9753611, 31 minutes, exit 0, 107 reports,
 no failed run. The sections below carry the measured numbers; the 8192-token point of this job is invalid (cut at 4096 tokens by the engine's default step
 cap, fixed in 857d96f); the same configuration was measured in B7, see below. Provenance and gates go in
-[the validation record](numa-placement.md#validation-record). Plan: [A6](../plans/A-numa-placement/A6-one-socket-placement-campaign.md). Branch: `feature/numa-a6-campaign`.
+[the validation record](numa-placement.md#validation-record). Plan: [A6](../history/timeline.md#7-9-nov-a6-one-socket-placement-campaign). Branch: `feature/numa-a6-campaign`.
 
 Question: what does engine-owned placement (`LLAMA_PLACEMENT=ddr|hbm`, optional `LLAMA_THP=on`) achieve on one socket,
 compared with the existing staged-file baseline (`file`, a checkpoint staged in `/dev/shm` under `numactl --membind`), split into

@@ -8,7 +8,7 @@ node. **The value gate failed: the bench reproduces 77% of the profiled engine a
 is a *relative* instrument for split against tiled, and the engine's profiled attention time is the yardstick for E2's value
 gate (section 3). The hardware counters answer H1: prefill attention is instruction and compute bound inside the core, at 11-13%
 of the FP32 peak, not memory bound (section 2). Provenance, gates and gaps: [the validation record](attention-profile.md#validation-record).
-Plan: [E0](../plans/E-followups/README.md#e0-measure-attention-before-changing-it). Branch of the code: `feature/attn-e0-bench`.
+Plan: [E0](../history/timeline.md#18-nov-e0-attention-profile-and-e1-the-harness) (plan text: `2c91b0c:docs/plans/E-followups/README.md`). Branch of the code: `feature/attn-e0-bench`.
 
 Medians of 3 repetitions (decode: 200 calls), ranges in the source tables (`E0/summary.md` of the job). One socket, 56 threads unless
 a column says otherwise; K/V in HBM node 2; AVX-512 attention (`LLAMA_KERNELS=avx512`); FP32 peak 8.8 TFLOP/s and HBM 552 GB/s per socket

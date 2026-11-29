@@ -5,7 +5,7 @@
 **Status: run (2026-11-17, jobs 5839003 and 5839004, commit b09ecc9, node A).** The decode campaign of phase B7 ran to
 completion for the 1B and 8B models (FP32, W8A8 and W8A32) with 3 repeats: 8 of 8 correctness gates passed, and every profiled
 run is free of the revisit triggers. Provenance and gates: [the validation record](tensor-parallel.md#validation-record). Plan:
-[B7](../plans/B-tensor-parallel/B7-two-socket-decode-campaign.md). Branch: `feature/tp-b7-campaign` (scripts and results documents only).
+[B7](../history/timeline.md#8-17-nov-m3-two-socket-decode). Branch: `feature/tp-b7-campaign` (scripts and results documents only).
 The generated tables of the whole campaign (every run, profile and probe) are in [Generated summary tables](tensor-parallel.md#generated-summary-tables).
 
 Question: does splitting one model instance across both sockets (head and FFN-channel shards, socket-local KV, two cross-socket
@@ -271,8 +271,8 @@ Correctness gates run before any benchmark, and a failure stops it (`gate-failed
 | Placement of both sockets (weights, packed4 copy, KV) | 100% verified on the socket's node | weights, packed4 copy, KV and both work regions `full` on nodes 2 and 3; embedding on node 0 | pass |
 
 The Hugging Face gate with two sockets was not part of this job (`HF_GATE=0`); it passed in K2 and K4 (jobs 5830325, 5837867, see
-[B5](../plans/B-tensor-parallel/B5-two-socket-fp32-forward.md), [B6](../plans/B-tensor-parallel/B6-two-socket-q8.md),
-[D1](../plans/D-integration/D1-two-socket-batched-prefill.md)). `make test` was not run in this job (`SKIP_TEST=1`, `test-skipped.txt`); it
+[B5](phase-checks.md#b5-two-socket-fp32-forward-pass), [B6](phase-checks.md#b6-two-socket-q8_0-w8a8-and-w8a32),
+[D1](phase-checks.md#d1-two-socket-batched-prefill)). `make test` was not run in this job (`SKIP_TEST=1`, `test-skipped.txt`); it
 passed on the hardware in jobs 5704671 and 5713378 on trees that differ from this one by test and script changes only.
 
 ### How the run was submitted

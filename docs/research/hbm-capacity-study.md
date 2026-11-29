@@ -7,6 +7,11 @@ ceilings come from [`docs/research/hbm-roofline.md`](hbm-roofline.md), engine re
 [`docs/results/xengine-8b.md`](../results/xengine-8b.md) and [`docs/results/decode-attention.md`](../results/decode-attention.md).
 Results will go to `docs/hbm-capacity-results.md` with a validation companion, following the repository's pairs.
 
+**Status (29 November 2026): parked** by the owner's decision of 21 November 2026, which put the focus on prefill
+([timeline](../history/timeline.md#21-nov-hbm-capacity-study-planned-then-parked)); the results document named above was never
+written. The 70B measurements made since are in [hybrid-memory.md](../results/hybrid-memory.md) and, on an older tree,
+[hbm-ddr-70b.md](../results/hbm-ddr-70b.md).
+
 ## 1. Question and scope
 
 > What happens to decode speed, time to first token and energy when the model plus KV cache of a single stream grows

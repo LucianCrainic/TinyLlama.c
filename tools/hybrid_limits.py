@@ -359,7 +359,7 @@ def cal_key(m, S):
 # TTFT
 # ---------------------------------------------------------------------------------------------------------------------------
 
-AMX_PEAK_TOPS = 225.0       # measured, docs/research/hbm-roofline.md section 1 (AMX INT8, 56 cores, one socket), via the reference-numbers page
+AMX_PEAK_TOPS = 225.0       # measured, docs/research/hbm-roofline.md section 1 (AMX INT8, 56 cores, one socket)
 ONEDNN_M256_TOPS = 69.0     # measured, same source: oneDNN INT8 prefill shape, M = 256, local HBM, one socket
 BATCH_XENGINE = 256         # prefill batch of the xengine rows (docs/results/xengine-70b.md: "a prefill batch limit of 256")
 
@@ -808,7 +808,7 @@ def table_attention_rate():
     return md(['K/V read rate observation (70B 2S, FP32 K/V)', 'GB/s per socket (or ms)', 'source'], rows)
 
 
-CKPT_BYTES = 74967187712          # 70B Q8_0 v3 file, measured (older tree, docs/research/hbm-capacity-study.md / reference numbers 1.02)
+CKPT_BYTES = 74967187712          # 70B Q8_0 v3 file, measured (older tree, docs/research/hbm-capacity-study.md; docs/cluster.md manifest)
 LOAD_FIRST_S = 106.0              # first start, measured, job 5904620 (older tree)
 LOAD_LATER_S = (33.0, 36.0)       # later starts, measured, same job
 

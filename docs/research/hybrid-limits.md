@@ -4,7 +4,7 @@
 number is **measured** (job id, or a document that gives the jobs), **derived** (formula shown, computed by
 [`tools/hybrid_limits.py`](../../tools/hybrid_limits.py)), **modelled** (a prediction of a model whose inputs are listed) or **estimated** (a planning
 value). Tables between `hybrid-limits:begin` and `hybrid-limits:end` markers are generated: `python3 tools/hybrid_limits.py` prints them,
-`python3 tools/hybrid_limits.py --update-doc docs/research/hybrid-limits.md` rewrites them, and `tests/test_hybrid_limits.py` (part of `make test`) fails if
+`python3 tools/hybrid_limits.py --update-doc docs/research/hybrid-limits.md` rewrites them, and `tests/tools/test_hybrid_limits.py` (in the quick and full test tiers) fails if
 the page and the tool disagree. GB is 1e9 bytes, GiB is 2^30; "per socket" is one Xeon Max 9480 (56 cores, 64 GB HBM, about 512 GB DDR5, about 350 W
 package limit). Placement is `LLAMA_PLACEMENT=hbm-only|ddr|hybrid` (layer-granular).
 
@@ -61,7 +61,7 @@ The tier rates under concurrency are the P1 E1 table (`E1` in the tool; section 
 | 8B DDR decode, 1S and 2S (older tree) | 5892202 | [xengine-8b.md](../results/xengine-8b.md) |
 | 8B TTFT P and L, gs64 | 5910223 | [gs64-gemm.md](../results/gs64-gemm.md) |
 | 8B TTFT and in-situ GEMM rates, gs32 and gs64 | 5913457 | [gs32-amx.md](../results/gs32-amx.md) sections 4 and 6 |
-| 70B older-tree deep-context decode (8192 to 130,944 positions), load time | 5904621, 5904761, 5904763, 5904765, 5904620 | [hbm-ddr-70b.md](../results/hbm-ddr-70b.md), reference numbers of the campaign branch |
+| 70B older-tree deep-context decode (8192 to 130,944 positions), load time | 5904621, 5904761, 5904763, 5904765, 5904620 | [hbm-ddr-70b.md](../results/hbm-ddr-70b.md); `2c91b0c:docs/campaign/hybrid-memory/reference-numbers.md` |
 | P1 | 5916195, 5916213, 5923181, 5924010, 5924011, 5925935 | [concurrent-tier-bandwidth.md, Validation record](../results/concurrent-tier-bandwidth.md#validation-record) |
 
 The xengine rows ran 55 threads per socket, the stagger job 56.
@@ -612,7 +612,57 @@ close by construction too; the other rows are checks.
 python3 tools/hybrid_limits.py                 # every table of this page
 python3 tools/hybrid_limits.py anchor ctx_70b_2s
 python3 tools/hybrid_limits.py --check-doc docs/research/hybrid-limits.md
-python3 tests/test_hybrid_limits.py            # also run by make test
+python3 tests/tools/test_hybrid_limits.py      # also run by ctest --preset quick and full
 ```
 
 The tool holds the constants with their sources (`E1`, `HBM_STREAM`, `DDR_STREAM`, `ANCHOR_*`, `DECODE_CELLS`, `TTFT_CELLS`, `INSITU_8B`), so changing a measurement is one edit and a regenerate.
+
+## Appendix: values reported twice
+
+Section 4 and the notes of the reference page of the hybrid memory campaign, compiled on 24 November 2026 from `develop`
+at 63446d8 (`2c91b0c:docs/campaign/hybrid-memory/reference-numbers.md`), copied verbatim with the headings demoted. Row IDs
+are those of the reference page. The short names in the table are:
+
+| Short name | Source |
+| --- | --- |
+| capacity study | [hbm-capacity-study.md](hbm-capacity-study.md) |
+| status, status file | the status file of 22 November 2026, `2c91b0c:docs/status-2026-11-22.md` |
+| roofline | [hbm-roofline.md](hbm-roofline.md) |
+| xengine | [xengine-8b.md](../results/xengine-8b.md) |
+| prefill-gap | [prefill-gap.md](../results/prefill-gap.md) |
+| gs64 | [gs64-gemm.md](../results/gs64-gemm.md) |
+| gs32 | [gs32-amx.md](../results/gs32-amx.md) |
+| numa-tp | [numa-tp-prefill.md](../results/numa-tp-prefill.md) |
+| older tree pilot, older tree replicate | the earlier 70B comparison work, [hbm-ddr-70b.md](../results/hbm-ddr-70b.md) |
+
+### Values reported in two sources with different values
+
+Rows 4.01 to 4.14 list the same quantity with two or more values. Differences come from different trees, jobs or definitions, as the note states. Nothing here picks a winner.
+
+| ID | Quantity | Value A (source, job, label) | Value B (source, job, label) | Note |
+| --- | --- | --- | --- | --- |
+| 4.01 | 8B, Flat HBM, 1S decode | 51.9 tok/s (xengine, 5892201, measured, tree a3402b6) | 51.18 tok/s (prefill-gap develop 684489b, 5892439, measured); status file repeats 51.2 | Same tier and workload label, different tree and job. Both are measured. |
+| 4.02 | 8B, Flat HBM, 2S decode | 99.1 tok/s (xengine, 5892201, measured) | 97.71 tok/s (prefill-gap develop, 5892439, measured) | Different tree and job. |
+| 4.03 | 8B, Flat HBM, P TTFT 1S | 2.258 s (xengine, 5892201, measured) | 2.294 s (prefill-gap develop, 5892439, measured); 2.823 s (numa-tp AMX-INT8, 5845031 / 5845032, measured) | Three trees. The numa-tp value is the AMX-INT8 rung. |
+| 4.04 | 8B, Flat HBM, P TTFT 2S | 1.366 s (xengine, 5892201, measured) | 1.385 s (prefill-gap develop, 5892439); 1.623 s (numa-tp AMX-INT8, 5845031 / 5845032) | Three trees. |
+| 4.05 | 8B, Flat HBM, L TTFT 1S | 14.75 s (xengine, 5892201, measured) | 14.821 s (prefill-gap develop, 5892439); 24.443 s (numa-tp AMX-INT8, 5845031 / 5845032) | The numa-tp value is about 66% higher; no cause is given in the sources. |
+| 4.06 | 8B, Flat HBM, L TTFT 2S | 8.10 s (xengine, 5892201, measured) | 8.157 s (prefill-gap develop, 5892439); 11.756 s (numa-tp AMX-INT8) | Same as 4.05. |
+| 4.07 | gs64 final, P TTFT 1S | 1.312 s (prefill-gap, 5892439, measured) | 1.170 s (gs64, 5910223, measured); 1.186 s (gs32 A/B reference, 5913457, measured) | Same default described in three documents, different trees. |
+| 4.08 | gs64 final, L TTFT 1S | 6.668 s (prefill-gap, 5892439) | 6.079 s (gs64, 5910223); 6.124 s (gs32 reference, 5913457) | As 4.07. |
+| 4.09 | gs64 final, P TTFT 2S | 0.798 s (prefill-gap, 5892439) | 0.690 s (gs64, 5910223); 0.703 s (gs32 reference, 5913457) | As 4.07. |
+| 4.10 | gs64 final, L TTFT 2S | 3.960 s (prefill-gap, 5892439) | 3.494 s (gs64, 5910223); 3.558 s (gs32 reference, 5913457) | As 4.07. |
+| 4.11 | Decode 1S and 2S, gs64 | 51.12 and 96.58 tok/s (prefill-gap, 5892439) | 51.07 and 97.23 tok/s (gs32 section 6, 5913494); 51.13 and 97.9 tok/s (interleaved reduction, 5898023) | Repeats on different jobs. Differences are within the run-to-run ranges given. |
+| 4.12 | 70B HBM only decode, and hybrid and DDR only | 10.91 / 8.18 / 6.25 tok/s (older tree pilot, 5892715, measured) | 10.90 / 8.14 / 6.23 tok/s (older tree replicate, 5904620, measured) | Same configuration, two jobs. Also TTFT 0.83 s (pilot, 35-token prompt) and 0.816 s (replicate). |
+| 4.13 | 70B HBM only decode at depth | 10.91 tok/s at about 611 live positions (5892715, measured) | 9.4 tok/s at 8192 positions (capacity study, modelled) | Different depth, so not a conflict. Listed because both are the HBM-only decode of 70B. |
+| 4.14 | UPI flit size | 6.93 B, calibrated (prefill-gap section 10, job 5892713, measured) | 64/9 B = 7.11 B, a documented assumption (xengine section 4, estimated) | Different basis. xengine's UPI byte counts use the assumed value. |
+| 4.15 | Read rate per socket, 8B, 2S HBM weight stream | 397 GB/s (capacity study section 5, derived from 99.1 tok/s) | 354 GB/s per socket (xengine section 2, counter, measured; 707 total) | Derived from decode versus counter-measured bandwidth. |
+| 4.16 | Read rate per socket, 8B, 1S DDR weight stream | 238 GB/s (capacity study section 5, derived) | 232 GB/s (xengine section 2, counter, measured) | As 4.15. |
+| 4.17 | Group accumulations per 8B token | 218 million (xengine section 5, derived for 32-element groups) | 109 million (gs32 section 5 correction, 6.979e9 / 64; the 8B file uses group 64) | The xengine number assumed group 32. The gs32 document gives the correction. |
+| 4.18 | Roofline quoted in the capacity study | 550 GB/s per socket HBM (capacity study section 5) | 552 GB/s (roofline section 1, measured) | Rounding. |
+| 4.19 | Exchanged payload per direction, two-socket prefill | 2.06 GB (prefill-gap section 10, diagnosis, derived) | 2.15 GB (prefill-gap section 10, interleaved-reduction results, measured) | Same section, two values. |
+
+### Notes
+
+- The 70B decode and TTFT figures above come from the older tree at its own kernels. They are not re-measured on develop. The develop prefill kernels differ (see section 2.2).
+- The earlier 70B comparison work (older tree) has no P or L prompt. Its prompts are 35 or 547 tokens (pilot and warm-up, not a P or L workload), and 2113 tokens (the AMX campaign prompt). Its TTFT definition starts at request submission with token ids and stops at the first greedy token.
+- The earlier 70B comparison work (older tree) defines decode as 127 divided by the time from the first to the last generated token. xengine defines decode and TTFT per engine (native timers; vLLM over local HTTP); see its section 1 and note b.

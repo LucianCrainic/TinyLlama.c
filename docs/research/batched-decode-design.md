@@ -1,8 +1,8 @@
 # E6: batched decode design (design only)
 
-Phase E6 of the [follow-up plan](../plans/E-followups/README.md). It decides, with a model and a small experiment, whether multi-request batching
+Phase E6 of the [follow-up plan](../history/timeline.md#19-nov-e6-batched-decode-design) (plan text: `2c91b0c:docs/plans/E-followups/README.md`). It decides, with a model and a small experiment, whether multi-request batching
 is worth a full implementation plan. **Nothing here is implemented**: the only code added is a benchmark extension, an
-experiment script and the model script (`tools/e6_model.py`). The go/no-go (D-E3) belongs to the owner; this document prepares it.
+experiment script and the model script (`tools/e6_model.py`, kept at tag `campaigns-2026-11` only, see [cluster.md](../cluster.md#reproducing-a-finished-campaign)). The go/no-go (D-E3) belongs to the owner; this document prepares it.
 
 Every number is labelled **measured** (a benchmark or engine run, source named), **derived** (arithmetic on measured values),
 **modeled** (output of the model of section 3) or **assumed/estimated** (no measurement behind it). Provenance and gaps:

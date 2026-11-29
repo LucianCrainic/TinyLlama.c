@@ -4,7 +4,7 @@
 
 **Status: run (2026-11-09, job 5713857, commit ac0b8cb, node A).** All 32 correctness gates ran: 30 passed, 2 recorded
 deviations (AMX-BF16 on the 1B model, section "Gates"). The Hugging Face comparison for AMX-BF16 was **not** part of this job; it was run afterwards (17 November 2026, job 5830324) and fixed the BF16 gate (C5), under which the two recorded deviations pass. Provenance and gates: [the validation record](batched-prefill.md#validation-record). Plan:
-[C7](../plans/C-batched-prefill/C7-one-socket-prefill-campaign.md). Full generated table: [Generated summary tables](batched-prefill.md#generated-summary-tables).
+[C7](../history/timeline.md#7-9-nov-c4-c7-amx-prefill-and-the-c7-campaign). Full generated table: [Generated summary tables](batched-prefill.md#generated-summary-tables).
 Weights were read from the staged files (placement `file`), not from anonymous HBM; A6 measured that gap at 2.4% for 8B FP32 decode.
 
 Question: how much faster is prefill, and how much shorter the time to first token, on one socket for each rung of the ladder

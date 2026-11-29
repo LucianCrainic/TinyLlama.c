@@ -116,7 +116,7 @@ trees. The ratio (2.7–4.7x) is indicative, not a paired measurement.
 3. **The 70B comparison** repacks its Q8_0 GGUF to gs32 in the same way (the earlier 70B comparison work,
    [xengine-70b.md](xengine-70b.md); its llama3.x.c Q8 rows are marked STALE there). Its
    prefill runs should be rerun on this tree.
-4. **Correction to [xengine-8b.md](xengine-8b.md) §5 and [plans/xengine-comparison.md](../plans/xengine-comparison.md).**
+4. **Correction to [xengine-8b.md](xengine-8b.md) §5 and [xengine-8b.md, Plan](xengine-8b.md#plan).**
    Both say llama3.x.c's 8B file uses 32-element groups. `int8-v3.bin` uses 64, so the "218 M group accumulations per
    token" estimate should be 109 M (6.979e9 / 64).
 

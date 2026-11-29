@@ -14,7 +14,8 @@
  * run any more. Hybrid: each member first takes a contiguous share of three quarters of the rows, then all claim the
  * rest in small chunks. A claim starts on a multiple of BLOCK rows, so every row sits in the same four-row group
  * whatever the team size or the timing. FP32 runs hybrid for large jobs and static otherwise; Q8 always runs static, as
- * its kernels prefetch along long contiguous runs and lose 6-25% to any claiming (measured on Xeon Max 9480, docs/plans).
+ * its kernels prefetch along long contiguous runs and lose 6-25% to any claiming (measured on Xeon Max 9480,
+ * docs/results/phase-checks.md, B7 findings).
  * Dynamic, and the LLAMA_GEMV_SCHED knob that forced one policy everywhere, were removed after the sweep (F5). */
 typedef enum { SCHED_STATIC, SCHED_HYBRID } GemvSched;
 /* FP32: hybrid for a job that streams at least this many weight bytes (the 8B shards: 117-235 MiB; measured +14% on two

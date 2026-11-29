@@ -47,7 +47,7 @@ exists for tests and measurements only and is never a deployment setting.
 | Transparent huge pages for owned regions (`LLAMA_THP=on`) | Opt-in; measured neutral | [numa-placement.md](results/numa-placement.md) |
 | Profile (`LLAMA_PROFILE=1`), JSON report (`--json`), `LLAMA_TP_CHECK=1` | Diagnostic | section 9 |
 | Head-major K/V cache (`LLAMA_KV_LAYOUT=head`) | Default since E5.4 (owner decision 2026-11-20); `rows` is opt-in and bitwise equal | [decode-attention.md](results/decode-attention.md) §8, §9: 1B decode at 32768 one socket 1.34x FP32, 1.65x W8A8 |
-| AMX flash attention (E3) | Not implemented (postponed; the `LLAMA_ATTN=amx` placeholder was removed in F5) | [E-followups](plans/E-followups/README.md) |
+| AMX flash attention (E3) | Not implemented (postponed; the `LLAMA_ATTN=amx` placeholder was removed in F5) | [timeline, M6](history/timeline.md#18-19-nov-m6-tiled-prefill-attention) |
 
 Removed after measurement (setting their knobs is an error, see [audit-2026-11.md](history/audit-2026-11.md)): the packed4 FP32 decode
 layout, the unfused and two-barrier decode reductions, the counter team join, the reduction trace, the OpenMP backend
