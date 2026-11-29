@@ -266,7 +266,7 @@ static void test_attention(void) {
     fill(kc, (size_t)seq * kv_dim, 2);
     fill(vc, (size_t)seq * kv_dim, 1);
     AttentionWork work;
-    k_attention_init(&work, heads, kv_heads, hd, seq);
+    k_attention_init_rows(&work, heads, kv_heads, hd, seq, 1, NULL);
     k_attention(out, q, kc, vc, att, &work, heads, kv_heads, hd, seq, pos);
     for (int h = 0; h < heads; h++) {
       const float *kh = kc + (h / kv_mul) * hd, *vh = vc + (h / kv_mul) * hd;
@@ -899,8 +899,8 @@ static void *split_main(void *p) {
   }
   float *att = zeroed((size_t)hl * job->seq, sizeof(float));
   AttentionWork work; /* caller memory: memory_alloc's accounting belongs to one thread */
-  float *work_memory = zeroed(k_attention_bytes(hl, kl, hd, job->seq) / sizeof(float) + 1, sizeof(float));
-  k_attention_init_in(&work, hl, kl, hd, job->seq, work_memory); /* sized from this thread's team */
+  float *work_memory = zeroed(k_attention_bytes_rows(hl, kl, hd, job->seq, 1) / sizeof(float) + 1, sizeof(float));
+  k_attention_init_rows(&work, hl, kl, hd, job->seq, 1, work_memory); /* sized from this thread's team */
   k_attention(job->out + (size_t)job->socket * hl * hd, job->q + (size_t)job->socket * hl * hd, kl_cache, vl_cache, att,
               &work, hl, kl, hd, job->seq, job->pos);
   job->chunks = k_attention_chunk_count(&work, kl, job->pos);
@@ -938,7 +938,7 @@ static void test_attention_split(void) {
       fill(kc, (size_t)seq * kv_full, 2);
       fill(vc, (size_t)seq * kv_full, 1);
       AttentionWork work;
-      k_attention_init(&work, heads, kv_heads, hd, seq); /* main thread: no team bound, default backend */
+      k_attention_init_rows(&work, heads, kv_heads, hd, seq, 1, NULL); /* main thread: no team bound, default backend */
       k_attention(full, q, kc, vc, att, &work, heads, kv_heads, hd, seq, pos);
       k_attention_free(&work);
       SplitJob job[2];
@@ -1000,8 +1000,8 @@ static void *bench_attention_main(void *p) {
   fill(kc, (size_t)seq * kv_local, 2);
   fill(vc, (size_t)seq * kv_local, 1);
   AttentionWork work;
-  float *work_memory = zeroed(k_attention_bytes(hl, kl, hd, seq) / sizeof(float) + 1, sizeof(float));
-  k_attention_init_in(&work, hl, kl, hd, seq, work_memory);
+  float *work_memory = zeroed(k_attention_bytes_rows(hl, kl, hd, seq, 1) / sizeof(float) + 1, sizeof(float));
+  k_attention_init_rows(&work, hl, kl, hd, seq, 1, work_memory);
   atomic_fetch_add(job->go, 1);
   while (atomic_load(job->go) < 2)
     ;
@@ -1274,7 +1274,7 @@ static void attention_decode_case(AttnShape shape, const int *positions, int cou
   double *ref = zeroed(dim, sizeof(double)), *scores = zeroed(seq, sizeof(double));
   fill(q, dim, 2), fill(kc, (size_t)seq * kv_dim, 2), fill(vc, (size_t)seq * kv_dim, 1);
   AttentionWork work;
-  k_attention_init(&work, heads, kv_heads, hd, seq);
+  k_attention_init_rows(&work, heads, kv_heads, hd, seq, 1, NULL);
   char label[160];
   for (int p = 0; p < count; p++) {
     int position = positions[p];
@@ -1459,7 +1459,7 @@ static void attention_head_layout_case(AttnShape shape, const int *positions, in
   double *ref = zeroed(dim, sizeof(double)), *scores = zeroed(seq, sizeof(double));
   fill(q, dim, 2), fill(kc, (size_t)seq * kv_dim, 2), fill(vc, (size_t)seq * kv_dim, 1);
   AttentionWork work;
-  k_attention_init(&work, heads, kv_heads, hd, seq);
+  k_attention_init_rows(&work, heads, kv_heads, hd, seq, 1, NULL);
   char label[160];
   for (int p = 0; p < count; p++) {
     int position = positions[p];

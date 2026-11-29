@@ -20,7 +20,7 @@ const char *kernels_name(void);    /* NULL before kernels_init() */
 /* Execution backend: the engine starts one persistent worker team per socket (LLAMA_THREADS threads, else the allowed
  * CPUs; LLAMA_TOPOLOGY selects its CPUs) and every kernel runs on it (F2; the OpenMP backend was removed).
  * kernels_set_team routes kernels to a team (NULL = run serially on the calling thread, as the unit tests do); set it
- * before k_attention_init, which sizes the split-K workspace from the worker count. */
+ * before k_attention_init_rows, which sizes the split-K workspace from the worker count. */
 struct Team;
 void kernels_set_team(struct Team *team);
 /* Binds the calling thread's kernels to a team, overriding kernels_set_team for this thread only (NULL = back to the
@@ -175,12 +175,10 @@ void k_attention_set_kv_bf16_layers(AttentionWork *work, uint16_t *const *memory
 /* The persistent BF16 copy of the layer whose key cache is `key_cache` is current only below `position` from now on (no
  * effect without a copy). For writers of the FP32 cache that bypass the attention entry points. */
 void k_attention_kv_invalidate(AttentionWork *work, const float *key_cache, int position);
-void k_attention_init(AttentionWork *work, int n_heads, int n_kv_heads, int head_dim, int seq_len);
-/* Same, with the split-K workspace in caller memory of k_attention_bytes() bytes (zeroed, float-aligned). */
-size_t k_attention_bytes(int n_heads, int n_kv_heads, int head_dim, int seq_len);
-void k_attention_init_in(AttentionWork *work, int n_heads, int n_kv_heads, int head_dim, int seq_len, float *memory);
-/* The same for batched prefill of up to `rows` rows per call: room for as many rows of split-K partials as the budget
- * (32 MiB) allows, never less than one row. Longer batches run in waves of that many rows. */
+/* The split-K workspace for up to `rows` rows per call (1 for decode; more for batched prefill): room for as many rows
+ * of split-K partials as the budget (32 MiB) allows, never less than one row. Longer batches run in waves of that many
+ * rows. k_attention_init_rows uses caller memory of k_attention_bytes_rows() bytes (zeroed, float-aligned), or
+ * allocates it when memory is NULL. */
 size_t k_attention_bytes_rows_for(int n_heads, int n_kv_heads, int head_dim, int seq_len, int rows, int workers);
 size_t k_attention_bytes_rows(int n_heads, int n_kv_heads, int head_dim, int seq_len, int rows);
 void k_attention_init_rows(AttentionWork *work, int n_heads, int n_kv_heads, int head_dim, int seq_len, int rows,

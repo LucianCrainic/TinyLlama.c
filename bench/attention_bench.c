@@ -356,8 +356,8 @@ static void decode_cell(const Setup *s, int context, int reps, int cold_mib) {
     q[i] = uniform();
   region_mark_populated(&qr);
   AttentionWork work;
-  float *memory = carve(&wr, k_attention_bytes(heads, kv_heads, hd, context), ROLE_WORK, s->node);
-  k_attention_init_in(&work, heads, kv_heads, hd, context, memory);
+  float *memory = carve(&wr, k_attention_bytes_rows(heads, kv_heads, hd, context, 1), ROLE_WORK, s->node);
+  k_attention_init_rows(&work, heads, kv_heads, hd, context, 1, memory);
   region_mark_populated(&wr);
   double flops = 4.0 * heads * hd * context;
   Trace *trace = aligned_alloc(64, (sizeof(Trace) + 63) / 64 * 64);

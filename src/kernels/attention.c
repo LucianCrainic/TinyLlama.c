@@ -586,10 +586,6 @@ size_t k_attention_bytes_rows(int n_heads, int n_kv_heads, int head_dim, int seq
   return k_attention_bytes_rows_for(n_heads, n_kv_heads, head_dim, seq_len, rows, max_threads());
 }
 
-size_t k_attention_bytes(int n_heads, int n_kv_heads, int head_dim, int seq_len) {
-  return k_attention_bytes_rows(n_heads, n_kv_heads, head_dim, seq_len, 1);
-}
-
 void k_attention_init_rows(AttentionWork *work, int n_heads, int n_kv_heads, int head_dim, int seq_len, int rows,
                            float *memory) {
   /* The team must be set before this: it sizes the split-K workspace. */
@@ -609,14 +605,6 @@ void k_attention_init_rows(AttentionWork *work, int n_heads, int n_kv_heads, int
   work->kv_bf16 = bytes > checked_mul(work->capacity, sizeof(float))
                       ? (uint16_t *)((char *)work->partial + attention_amx_offset(work->capacity))
                       : NULL;
-}
-
-void k_attention_init_in(AttentionWork *work, int n_heads, int n_kv_heads, int head_dim, int seq_len, float *memory) {
-  k_attention_init_rows(work, n_heads, n_kv_heads, head_dim, seq_len, 1, memory);
-}
-
-void k_attention_init(AttentionWork *work, int n_heads, int n_kv_heads, int head_dim, int seq_len) {
-  k_attention_init_in(work, n_heads, n_kv_heads, head_dim, seq_len, NULL);
 }
 
 int k_attention_chunk_count(const AttentionWork *work, int n_kv_heads, int position) {
