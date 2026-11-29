@@ -391,8 +391,9 @@ static void fill_fn(const void *p, int worker, int workers) {
  * sockets of an E4 run overlap), run for `warm` unmeasured seconds, then `seconds` measured ones (kind=gemv:
  * warm_passes and passes over 40 layers). With --reps R the loop is `for rep: for cfg`, so configurations are
  * interleaved. One JSON line per window and socket. Idle gaps (--gap) separate the windows; the perf process started by
- * --perf-cmd prints interval counters, so tools/concurrent_tier.py attributes each burst of memory traffic to its
- * window and converts CAS counts to bytes. Configuration keys (all optional except kind): kind=split   ch cores read
+ * --perf-cmd prints interval counters, from which the P1 study's summarizer (merge af75fac) attributed each burst of
+ * memory traffic to its window and converted CAS counts to bytes. Configuration keys (all optional except kind):
+ * kind=split   ch cores read
  * HBM and cd cores read DDR at once (cores beyond ch+cd idle; alt=1 spreads the DDR cores) kind=shared  every core
  * reads both tiers in the byte ratio a:b, as chunks of `unit` lines (unit>=8) or, with unit=1, as two interleaved
  * streams (a lines of HBM, b lines of DDR) kind=inter   one region whose pages are placed HBM:DDR = a:b (per page,
