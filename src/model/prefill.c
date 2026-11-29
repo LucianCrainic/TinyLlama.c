@@ -1,5 +1,5 @@
-#include "kernels.h"
-#include "prefill.h"
+#include "kernels/kernels.h"
+#include "model/prefill.h"
 
 #include <errno.h>
 #include <limits.h>

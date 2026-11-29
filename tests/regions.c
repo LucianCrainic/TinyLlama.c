@@ -3,9 +3,9 @@
  *   test-regions fail3              reserve three regions, then fail(); prints what the exit path left behind
  *   test-regions bind NODE BYTES    reserve a region bound to NODE; exit 1 with the message on failure
  *   test-regions probe ...          see probe() */
-#include "numa.h"
-#include "runtime.h"
-#include "workers.h"
+#include "system/numa.h"
+#include "core/runtime.h"
+#include "system/workers.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>

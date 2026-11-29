@@ -1,7 +1,7 @@
 #ifndef LLAMA_KERNELS_H
 #define LLAMA_KERNELS_H
 
-#include "runtime.h"
+#include "core/runtime.h"
 #include <stdatomic.h>
 
 /* Compute kernels shared by both engines. kernels_init() selects one instruction

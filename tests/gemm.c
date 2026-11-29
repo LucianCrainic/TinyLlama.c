@@ -2,10 +2,10 @@
  * the per-row GEMV on the scalar instruction set. Built twice: against the real kernels (the AVX-512 microkernel runs
  * where the CPU has it) and with GEMM_EMULATE_AVX512, where the same microkernel code runs on an emulation.
  *   test-gemm             uses LLAMA_TEST_TEAMS (default 1,3,7) for worker teams on top of the single-thread path */
-#include "gemm.h"
-#include "kernels.h"
-#include "workers.h"
-#include "testing.h"
+#include "kernels/gemm.h"
+#include "kernels/kernels.h"
+#include "system/workers.h"
+#include "kernels/testing.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

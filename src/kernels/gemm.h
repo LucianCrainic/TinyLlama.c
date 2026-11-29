@@ -1,9 +1,9 @@
 #ifndef LLAMA_GEMM_H
 #define LLAMA_GEMM_H
 
-#include "kernels.h"
-#include "runtime.h"
-#include "shards.h"
+#include "kernels/kernels.h"
+#include "core/runtime.h"
+#include "model/shards.h"
 #include <stddef.h>
 #include <stdint.h>
 

@@ -1,9 +1,9 @@
 #ifndef LLAMA_LOADER_H
 #define LLAMA_LOADER_H
 
-#include "kernels.h"
-#include "numa.h"
-#include "shards.h"
+#include "kernels/kernels.h"
+#include "system/numa.h"
+#include "model/shards.h"
 
 /* Owned weight loader (A4). LLAMA_PLACEMENT selects where the checkpoint's tensors live while the model runs:
  *   file  the read-only file mapping, exactly as before (default);

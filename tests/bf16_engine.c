@@ -5,9 +5,9 @@
  *  3. The AMX path (tile model in the emulated build, hardware where present) agrees with the portable scalar BF16
  *     reference forward within the kernel budget; the error against FP32 is recorded, not gated.
  * The environment selects the batch size (LLAMA_PREFILL_BATCH) as in the other prefill tests. */
-#include "gemm.h"
-#include "kernels.h"
-#include "runtime.h"
+#include "kernels/gemm.h"
+#include "kernels/kernels.h"
+#include "core/runtime.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

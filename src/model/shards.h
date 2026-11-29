@@ -1,7 +1,7 @@
 #ifndef LLAMA_SHARDS_H
 #define LLAMA_SHARDS_H
 
-#include "runtime.h"
+#include "core/runtime.h"
 
 /* Tensor manifest: one descriptor per checkpoint tensor, built once after
  * checkpoint_map has validated the file. Every weight view (mapped, owned,

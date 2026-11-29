@@ -1,6 +1,6 @@
-#include "workers.h"
+#include "system/workers.h"
 
-#include "runtime.h"
+#include "core/runtime.h"
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>

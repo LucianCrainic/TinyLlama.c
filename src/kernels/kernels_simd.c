@@ -3,11 +3,11 @@
  * kernels_internal.h. Scalar paths reproduce the original per-engine loops exactly. Team jobs are plain functions;
  * ISA-specific work runs in target-attributed helpers called once per row block, so the dispatch code never needs
  * AVX-512 itself. */
-#include "gemm.h"
+#include "kernels/gemm.h"
 #include "kernels_internal.h"
-#include "numa.h"
-#include "tp.h"
-#include "workers.h"
+#include "system/numa.h"
+#include "model/tp.h"
+#include "system/workers.h"
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>

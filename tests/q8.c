@@ -7,10 +7,10 @@
  * from the dequantized operands; the AMX int32 group dots are exactly the scalar int32 dots, for gs % 64 == 0 and for
  * gs = 32 (half-shape tiles) with k % 64 == 0; other group sizes fall back.
  */
-#include "gemm.h"
-#include "kernels.h"
-#include "testing.h"
-#include "workers.h"
+#include "kernels/gemm.h"
+#include "kernels/kernels.h"
+#include "kernels/testing.h"
+#include "system/workers.h"
 #include <assert.h>
 #include <math.h>
 #include <stdatomic.h>

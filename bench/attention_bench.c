@@ -16,10 +16,10 @@
  * One extra pass per cell runs with the kernels' task hook on (k_attention_set_task_hook) to measure how the workers are
  * used: the timed repetitions run without it. --portable runs the batched driver with the scalar chunk kernel
  * (k_attention_batch_portable), the only way to see tasks on a host without AVX-512. */
-#include "kernels.h"
-#include "numa.h"
-#include "workers.h"
-#include "testing.h"
+#include "kernels/kernels.h"
+#include "system/numa.h"
+#include "system/workers.h"
+#include "kernels/testing.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>

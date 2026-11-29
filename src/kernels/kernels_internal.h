@@ -3,8 +3,8 @@
 
 /* Private to the kernel files (kernels_simd.c, gemv.c, attention.c): the instruction-set macros, the selected
  * instruction set, the team the kernels run on, and small helpers they share. Not part of the engine API. */
-#include "kernels.h"
-#include "workers.h"
+#include "kernels/kernels.h"
+#include "system/workers.h"
 #include <float.h>
 #include <stddef.h>
 

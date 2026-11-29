@@ -1,7 +1,7 @@
 /* Bitwise oracle: token-major forward versus layer-major prefill, including
  * continuation/decode and classifier-call counts. No model-library dependency. */
-#include "profile.h"
-#include "runtime.h"
+#include "core/profile.h"
+#include "core/runtime.h"
 #include <assert.h>
 #include <limits.h>
 #include <stdlib.h>

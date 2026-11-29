@@ -1,10 +1,10 @@
 /* Attention kernels: split-K decode (split, group), batched causal prefill attention (split, tiled), the variant
  * dispatch (LLAMA_ATTN, LLAMA_ATTN_DECODE) and the K/V cache layout (LLAMA_KV_LAYOUT). Moved out of kernels_simd.c
  * unchanged (F8). */
-#include "gemm.h"
+#include "kernels/gemm.h"
 #include "kernels_internal.h"
-#include "runtime.h"
-#include "testing.h"
+#include "core/runtime.h"
+#include "kernels/testing.h"
 #include <limits.h>
 #include <math.h>
 #include <stdatomic.h>

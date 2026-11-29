@@ -1,4 +1,4 @@
-#include "runtime.h"
+#include "core/runtime.h"
 #include <math.h>
 
 void rmsnorm(float *o, const float *x, const float *weight, int size) {

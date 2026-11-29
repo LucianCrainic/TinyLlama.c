@@ -8,9 +8,9 @@
  *  4. W8A32 never uses the batched GEMM, with or without amx; a group size AMX-INT8 cannot take falls back; group size
  *     32 runs AMX-INT8, independent of the split, and agrees with its portable batched forward up to activation
  *     rounding flips (below). */
-#include "gemm.h"
-#include "kernels.h"
-#include "runtime.h"
+#include "kernels/gemm.h"
+#include "kernels/kernels.h"
+#include "core/runtime.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

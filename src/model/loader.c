@@ -1,6 +1,6 @@
-#include "loader.h"
-#include "tp.h"
-#include "workers.h"
+#include "model/loader.h"
+#include "model/tp.h"
+#include "system/workers.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>

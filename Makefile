@@ -4,7 +4,7 @@ NATIVE ?= 0
 PCRE2 ?= 1
 SYNTHETIC_KV ?= 0
 BUILD_DIR ?= build/$(MODE)
-CPPFLAGS += -D_POSIX_C_SOURCE=200809L -D_GNU_SOURCE -D_DARWIN_C_SOURCE -D_FILE_OFFSET_BITS=64 -Isrc/core -Isrc/system -Isrc/kernels -Isrc/model -Isrc/app
+CPPFLAGS += -D_POSIX_C_SOURCE=200809L -D_GNU_SOURCE -D_DARWIN_C_SOURCE -D_FILE_OFFSET_BITS=64 -Isrc
 CFLAGS ?= -std=c11 -Wall -Wextra -Wpedantic -pthread
 LDLIBS += -lm -pthread
 

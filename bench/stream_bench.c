@@ -21,10 +21,10 @@
  * windows in which a socket's cores read its HBM and its DDR at the same time (split teams, shared cores, page-interleaved
  * regions, or the engine's Q8 GEMV over a 70B shard split across the two tiers). It is selected by --exp and leaves the
  * experiments above untouched; its options are listed in the section "concurrent-tier research mode" below. */
-#include "kernels.h"
-#include "numa.h"
-#include "runtime.h"
-#include "workers.h"
+#include "kernels/kernels.h"
+#include "system/numa.h"
+#include "core/runtime.h"
+#include "system/workers.h"
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>

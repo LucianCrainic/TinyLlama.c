@@ -5,9 +5,9 @@
  * tests/amx_emul.h, so the tile loops, VNNI indexing and accumulation order are executed and checked on any host. The
  * BF16 kernel is compared with a double reference on BF16-rounded inputs (accumulation error only, 2e-6 of sum |w x|);
  * the int8 kernel must equal a scalar int32 reference exactly. */
-#include "gemm.h"
-#include "kernels.h"
-#include "workers.h"
+#include "kernels/gemm.h"
+#include "kernels/kernels.h"
+#include "system/workers.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

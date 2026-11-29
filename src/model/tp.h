@@ -1,9 +1,9 @@
 #ifndef LLAMA_TP_H
 #define LLAMA_TP_H
 
-#include "loader.h"
-#include "runtime.h"
-#include "shards.h"
+#include "model/loader.h"
+#include "core/runtime.h"
+#include "model/shards.h"
 
 /* The shard engine: the one forward pass of both executables (F3). One socket runs it with S = 1, where every shard is
  * a whole tensor viewed in the loader's weight store and Wo/W2 add straight into the residual (tp_create_local). Two

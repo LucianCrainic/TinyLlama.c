@@ -4,10 +4,10 @@
  *   either form: [--sockets N] [--placement file|ddr|hbm] checks that the layout can run
  *   numa_probe --defaults 1             the engine's socket count and placement for this environment (LLAMA_SYSFS_ROOT
  *                                       stands in for /sys), as {"sockets": N, "placement": "..."} */
-#include "loader.h"
-#include "numa.h"
-#include "runtime.h"
-#include "tp.h"
+#include "model/loader.h"
+#include "system/numa.h"
+#include "core/runtime.h"
+#include "model/tp.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

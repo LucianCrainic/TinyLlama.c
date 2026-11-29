@@ -1,11 +1,11 @@
-#include "tp.h"
+#include "model/tp.h"
 
-#include "gemm.h"
-#include "kernels.h"
-#include "loader.h"
-#include "numa.h"
-#include "profile.h"
-#include "workers.h"
+#include "kernels/gemm.h"
+#include "kernels/kernels.h"
+#include "model/loader.h"
+#include "system/numa.h"
+#include "core/profile.h"
+#include "system/workers.h"
 #include <limits.h>
 #include <pthread.h>
 #include <sched.h>

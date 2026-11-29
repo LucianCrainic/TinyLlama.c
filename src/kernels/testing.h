@@ -5,8 +5,8 @@
  * directly, reach paths the engine takes only on large shapes, or run one backend regardless of the selected
  * instruction set. Only the files that implement them include it alongside the tests; no engine path calls them. */
 
-#include "gemm.h"
-#include "kernels.h"
+#include "kernels/gemm.h"
+#include "kernels/kernels.h"
 #include <stddef.h>
 #include <stdint.h>
 

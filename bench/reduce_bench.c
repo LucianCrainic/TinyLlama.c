@@ -15,10 +15,10 @@
  * 2 and join, and the skew between the sockets. Without LLAMA_TOPOLOGY pointing at two real sockets the threads are
  * unpinned and the memory unbound (--swap 1 puts team 0 on the second socket and team 1 on the first, to tell a slow
  * socket from a slow role; a laptop run only checks that the program works). One JSON line per run. */
-#include "kernels.h"
-#include "numa.h"
-#include "runtime.h"
-#include "workers.h"
+#include "kernels/kernels.h"
+#include "system/numa.h"
+#include "core/runtime.h"
+#include "system/workers.h"
 #include <assert.h>
 #include <pthread.h>
 #include <sched.h>

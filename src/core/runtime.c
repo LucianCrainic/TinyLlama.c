@@ -1,7 +1,7 @@
-#include "runtime.h"
+#include "core/runtime.h"
 
-#include "shards.h"
-#include "workers.h"
+#include "model/shards.h"
+#include "system/workers.h"
 
 #include <errno.h>
 #include <fcntl.h>

@@ -4,12 +4,12 @@
  * weights); runq with engine_q8 = 1 (Q8_0 checkpoints, W8A8 or W8A32 activations). This file maps the checkpoint, picks
  * the prefill policy of each format and drives the shard engine (tp.c), which holds the one forward pass of both: on one
  * socket over whole-tensor shards viewed in the weight store (tp_create_local), on two tensor-parallel (tp_create). */
-#include "loader.h"
-#include "prefill.h"
-#include "profile.h"
-#include "runtime.h"
-#include "shards.h"
-#include "tp.h"
+#include "model/loader.h"
+#include "model/prefill.h"
+#include "core/profile.h"
+#include "core/runtime.h"
+#include "model/shards.h"
+#include "model/tp.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>

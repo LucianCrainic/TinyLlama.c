@@ -6,9 +6,9 @@
  * Threads, pinning and the instruction set come from the engine's environment, as for gemm-bench:
  * LLAMA_KERNELS=amx LLAMA_BACKEND=teams LLAMA_THREADS=1|56 under numactl --cpunodebind=0. Compare the result with
  * the measured peaks of docs/hbm-roofline.md (112 TFLOP/s BF16 and 225 TOPS int8 for 56 cores). */
-#include "gemm.h"
-#include "kernels.h"
-#include "workers.h"
+#include "kernels/gemm.h"
+#include "kernels/kernels.h"
+#include "system/workers.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

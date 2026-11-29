@@ -9,9 +9,9 @@
  *   test-workers bench-exchange [GENS] [T] one reduction's latency (median, p99) for decode and prefill sizes
  *   test-workers exchange-fail-worker      a socket-1 worker calls fail() mid-generation: exit, not hang
  *   test-workers exchange-fail-leader      the socket-0 coordinator calls fail() while socket 1 waits for it */
-#include "workers.h"
-#include "numa.h"
-#include "runtime.h"
+#include "system/workers.h"
+#include "system/numa.h"
+#include "core/runtime.h"
 #include <assert.h>
 #include <pthread.h>
 #include <sched.h>

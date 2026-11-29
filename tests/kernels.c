@@ -1,10 +1,10 @@
 /* Kernel regression: every available instruction set against double-precision
  * references, and bitwise agreement for RoPE and activation quantization. */
-#include "kernels.h"
-#include "gemm.h"
-#include "numa.h"
-#include "testing.h"
-#include "workers.h"
+#include "kernels/kernels.h"
+#include "kernels/gemm.h"
+#include "system/numa.h"
+#include "kernels/testing.h"
+#include "system/workers.h"
 #include <assert.h>
 #include <float.h>
 #include <math.h>

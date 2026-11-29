@@ -3,9 +3,9 @@
  * Built twice, like test-amx: against the real kernels (the portable reference GEMM everywhere, the AMX tiles on a CPU
  * that has them) and with GEMM_EMULATE_AMX, where the AMX path runs on the software tile model and must equal the
  * portable reference bit for bit. */
-#include "gemm.h"
-#include "kernels.h"
-#include "workers.h"
+#include "kernels/gemm.h"
+#include "kernels/kernels.h"
+#include "system/workers.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

@@ -1,6 +1,6 @@
 #ifndef LLAMA_APP_H
 #define LLAMA_APP_H
-#include "runtime.h"
+#include "core/runtime.h"
 typedef struct {
   const char *checkpoint, *tokenizer, *prompt, *prompt_file, *mode, *system_prompt, *json;
   int plan_only;

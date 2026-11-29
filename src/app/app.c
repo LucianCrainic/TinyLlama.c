@@ -1,7 +1,7 @@
-#include "app.h"
-#include "loader.h"
-#include "profile.h"
-#include "tp.h"
+#include "app/app.h"
+#include "model/loader.h"
+#include "core/profile.h"
+#include "model/tp.h"
 #include <errno.h>
 #include <limits.h>
 #include <math.h>

@@ -2,7 +2,7 @@
  * splits, fused QKV and SwiGLU, worker entry points for tp.c) and activation quantization. Moved out of
  * kernels_simd.c unchanged (F8). */
 #include "kernels_internal.h"
-#include "testing.h"
+#include "kernels/testing.h"
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>

@@ -1,6 +1,6 @@
-#include "numa.h"
+#include "system/numa.h"
 
-#include "runtime.h"
+#include "core/runtime.h"
 #include <dirent.h>
 #include <errno.h>
 #include <stdarg.h>

@@ -2,9 +2,9 @@
  * loaders produced. The oracle below is that arithmetic, kept here only.
  *   test-manifest                    synthetic configs, no files
  *   test-manifest fp32|int8 <file>   checkpoint_map + manifest against the oracle */
-#include "loader.h"
-#include "runtime.h"
-#include "shards.h"
+#include "model/loader.h"
+#include "core/runtime.h"
+#include "model/shards.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

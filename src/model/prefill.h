@@ -1,7 +1,7 @@
 #ifndef LLAMA_PREFILL_H
 #define LLAMA_PREFILL_H
 
-#include "runtime.h"
+#include "core/runtime.h"
 
 /* Shared policy/validation; numerical work stays in the precision engines. Reads LLAMA_PREFILL_BATCH, _GEMM and
  * _LOGITS. With LLAMA_PREFILL_BATCH unset, the batch is `recommended` (the engine's D2 §7 value) where the batched GEMM

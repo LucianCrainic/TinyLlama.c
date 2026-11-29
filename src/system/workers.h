@@ -1,7 +1,7 @@
 #ifndef LLAMA_WORKERS_H
 #define LLAMA_WORKERS_H
 
-#include "numa.h"
+#include "system/numa.h"
 
 /* Persistent worker teams: the only scheduler. Threads are created once (pool_start) and wait for jobs; the caller
  * of team_run is worker 0 of its team and does its share instead of sleeping. Workers synchronize with a

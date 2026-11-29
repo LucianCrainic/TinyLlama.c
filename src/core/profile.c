@@ -1,5 +1,5 @@
-#include "profile.h"
-#include "runtime.h"
+#include "core/profile.h"
+#include "core/runtime.h"
 #include <stdlib.h>
 #include <string.h>
 

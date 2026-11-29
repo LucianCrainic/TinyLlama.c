@@ -4,12 +4,12 @@
  *   test-shards verify FILE fp32|int8 [ddr|hbm|file] [THREADS]
  *       shards a real checkpoint over two sockets (the machine's topology, or LLAMA_TOPOLOGY=virtual:2xT), compares
  *       every shard with the file bitwise, verifies the pages of each region, and prints one JSON object */
-#include "shards.h"
-#include "gemm.h"
-#include "loader.h"
-#include "numa.h"
-#include "runtime.h"
-#include "workers.h"
+#include "model/shards.h"
+#include "kernels/gemm.h"
+#include "model/loader.h"
+#include "system/numa.h"
+#include "core/runtime.h"
+#include "system/workers.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>

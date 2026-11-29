@@ -1,6 +1,6 @@
 /* Region sizes of the two-socket batched prefill (D1 §4.2): tp_work_bytes and tp_exchange_bytes on the 8B shape. No
  * files, no threads. */
-#include "tp.h"
+#include "model/tp.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

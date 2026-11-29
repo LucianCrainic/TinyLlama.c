@@ -1,7 +1,7 @@
-#include "shards.h"
+#include "model/shards.h"
 
-#include "loader.h"
-#include "workers.h"
+#include "model/loader.h"
+#include "system/workers.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,4 +1,4 @@
-#include "runtime.h"
+#include "core/runtime.h"
 #include "bench.h"
 
 static const float *forward(void *ctx, int *ids, int count, int pos, int logits) {

@@ -1,6 +1,6 @@
 /* Small subprocess bridge for numerical validation; no sampling or printing
  * transformations are applied to the forward logits. */
-#include "runtime.h"
+#include "core/runtime.h"
 #include <stdlib.h>
 #include <string.h>
 /* A text argument starting with '@' names a file to read: long prompts do not fit in one argv string. */

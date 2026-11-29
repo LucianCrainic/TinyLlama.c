@@ -5,9 +5,9 @@
  *
  * AMX (C4): ISA detection and the Linux tile-data permission, per-thread tile configuration, the BF16 and INT8 tile
  * microkernels and the VNNI packing helpers. The `amx` target attribute is used only in this file. */
-#include "gemm.h"
-#include "kernels.h"
-#include "testing.h"
+#include "kernels/gemm.h"
+#include "kernels/kernels.h"
+#include "kernels/testing.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
