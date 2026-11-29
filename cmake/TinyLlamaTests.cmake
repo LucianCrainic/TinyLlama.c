@@ -119,6 +119,6 @@ tl_test(full.test_xengine70 TIER full NEEDS ${TL_XENGINE70_BINS} COMMAND python3
 tl_test(hw.test-q8-large TIER hw ENV LLAMA_TEST_LARGE=1 NEEDS test-q8 COMMAND $<TARGET_FILE:test-q8>)
 
 # ------------------------------------------------------------------------------------ reference (make test-reference)
-# $(if $(PYTHON),$(PYTHON),python3): PYTHON from the environment at test time.
+# $(if $(PYTHON),$(PYTHON),python3): PYTHON from the environment at test time, split into words as make does.
 tl_test(reference.test_reference TIER reference NEEDS run runq probe-fp32 probe-int8
-        COMMAND sh -c "exec \"\${PYTHON:-python3}\" tests/test_reference.py \"\$1\"" tl-reference ${TL_B})
+        COMMAND sh -c "exec \${PYTHON:-python3} tests/test_reference.py \"\$1\"" tl-reference ${TL_B})

@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.25)
 
+# The Unix Makefiles generator writes a Makefile into the build directory, which in-source would replace the project's.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
+  message(FATAL_ERROR "An in-source build would overwrite the Makefile. Use a preset (cmake --preset release) or "
+                      "-B build/<mode>, and remove CMakeCache.txt and CMakeFiles/ from the source directory.")
+endif()
+
 # MODE flags (Makefile MODE=...). Cache entries made before project() take precedence over the platform defaults
 # (-O3 -DNDEBUG for Release, -g for Debug); a -D on the command line still overrides them. Release keeps asserts live.
 set(CMAKE_C_FLAGS_RELEASE "-O3" CACHE STRING "C flags of MODE=release")
@@ -29,7 +35,8 @@ if(NOT TL_MODE IN_LIST _tl_modes)
   message(FATAL_ERROR "MODE must be release, debug, profile, sanitize, or tsan")
 endif()
 
-# The Makefile's OPENMP guard: any value other than empty or 0, from -DOPENMP=... or the environment. The leading
+# The Makefile's OPENMP guard: any value other than empty or 0 (OFF and FALSE included), from -DOPENMP=... or the
+# environment. The value is dropped from the cache so that the next configure judges only what it is given. The leading
 # space keeps CMake from re-wrapping the message, so it prints on one line exactly as make prints it.
 if(DEFINED OPENMP)
   set(_tl_omp "${OPENMP}")
@@ -38,7 +45,8 @@ else()
 endif()
 separate_arguments(_tl_omp UNIX_COMMAND "${_tl_omp}")
 list(REMOVE_ITEM _tl_omp 0)
-if(_tl_omp)
+if(NOT _tl_omp STREQUAL "")
+  unset(OPENMP CACHE)
   message(FATAL_ERROR " OPENMP is no longer supported: the OpenMP backend was removed (docs/audit-2026-11.md F2); every build runs on the worker teams")
 endif()
 
@@ -56,51 +64,69 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 # --------------------------------------------------------------------------------------------------------- flags
-# One list per part of the Makefile's CPPFLAGS/CFLAGS/LDFLAGS/LDLIBS. The targets and BUILD_FLAGS both come from them.
-set(THREADS_PREFER_PTHREAD_FLAG ON)
-find_package(Threads REQUIRED)
+# The lists follow the Makefile's CPPFLAGS, CFLAGS and LDLIBS in their order; the targets and BUILD_FLAGS both come from
+# them. -pthread is given explicitly to the compiler and the linker, as in the Makefile (no Threads package).
 set(TL_DEFINES _POSIX_C_SOURCE=200809L _GNU_SOURCE _DARWIN_C_SOURCE _FILE_OFFSET_BITS=64)
-# -pthread explicitly: Threads::Threads is empty where libc has pthreads (macOS, glibc >= 2.34), the Makefile is not.
+set(TL_DEFINES_LATE)       # the CPPFLAGS appended after -Iinclude: SYNTHETIC_KV, then PCRE2
 set(TL_OPTIONS -Wall -Wextra -Wpedantic -pthread)
-# Keep __FILE__ relative to the source tree (src/gemv.c), as in the Makefile build, so assertion messages are the same.
-set(TL_PREFIX_MAP "-fmacro-prefix-map=${PROJECT_SOURCE_DIR}/=")
+set(TL_ARCH)               # CFLAGS appended after the MODE flags: NATIVE
 set(TL_LINK_OPTIONS -pthread)
 set(TL_LIBS m)
-set(TL_INCLUDES)
-set(TL_CFLAGS_OTHER)
+set(TL_PC_CFLAGS)          # pkg-config --cflags libpcre2-8, as printed
+set(TL_PC_LIBS)            # pkg-config --libs libpcre2-8, as printed
+set(TL_INCLUDES)           # the -I entries of TL_PC_CFLAGS (as -I, not -isystem)
+set(TL_CFLAGS_OTHER)       # the rest of TL_PC_CFLAGS
+# Keep __FILE__ relative to the source tree (src/gemv.c), as in the Makefile build, so assertion messages are the same.
+# It is left out of BUILD_FLAGS: it does not change the code, and the text would carry the checkout path.
+set(TL_PREFIX_MAP "-fmacro-prefix-map=${PROJECT_SOURCE_DIR}/=")
 if(TINYLLAMA_SYNTHETIC_KV)
-  list(APPEND TL_DEFINES LLAMA_ENABLE_SYNTHETIC_KV)
+  list(APPEND TL_DEFINES_LATE LLAMA_ENABLE_SYNTHETIC_KV)
 endif()
 if(TINYLLAMA_PCRE2)
   find_package(PkgConfig REQUIRED)
+  # Fails at configure time, with pkg-config's own message, when libpcre2-8 is missing.
   pkg_check_modules(PCRE2 REQUIRED libpcre2-8)
-  list(APPEND TL_DEFINES LLAMA_PCRE2)
-  # The raw pkg-config output, as the Makefile uses it: -I (not -isystem) and -L/-l (not a resolved path).
-  set(TL_INCLUDES ${PCRE2_INCLUDE_DIRS})
-  set(TL_CFLAGS_OTHER ${PCRE2_CFLAGS_OTHER})
-  list(APPEND TL_LIBS ${PCRE2_LDFLAGS})
+  list(APPEND TL_DEFINES_LATE LLAMA_PCRE2)
+  # The flags are pkg-config's own output, as the Makefile's $(shell pkg-config ...). The PCRE2_* results of
+  # pkg_check_modules are not: they are computed with PKG_CONFIG_ALLOW_SYSTEM_LIBS set (and, from CMake 4,
+  # PKG_CONFIG_ALLOW_SYSTEM_CFLAGS), which adds the system directories plain pkg-config omits, e.g. -L/usr/lib64.
+  foreach(_tl_kind cflags libs)
+    execute_process(COMMAND "${PKG_CONFIG_EXECUTABLE}" --${_tl_kind} libpcre2-8
+                    OUTPUT_VARIABLE _tl_out OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    string(TOUPPER ${_tl_kind} _tl_var)
+    separate_arguments(TL_PC_${_tl_var} UNIX_COMMAND "${_tl_out}")
+  endforeach()
+  foreach(_tl_flag IN LISTS TL_PC_CFLAGS)
+    if(_tl_flag MATCHES "^-I(.+)$")
+      list(APPEND TL_INCLUDES "${CMAKE_MATCH_1}")
+    else()
+      list(APPEND TL_CFLAGS_OTHER "${_tl_flag}")
+    endif()
+  endforeach()
+  list(APPEND TL_LIBS ${TL_PC_LIBS})
 endif()
 if(TINYLLAMA_NATIVE)
-  list(APPEND TL_OPTIONS -march=native)
+  list(APPEND TL_ARCH -march=native)
 endif()
 
 add_library(tl_flags INTERFACE)
-target_compile_definitions(tl_flags INTERFACE ${TL_DEFINES})
+target_compile_definitions(tl_flags INTERFACE ${TL_DEFINES} ${TL_DEFINES_LATE})
 target_include_directories(tl_flags INTERFACE "${PROJECT_SOURCE_DIR}/include" ${TL_INCLUDES})
-target_compile_options(tl_flags INTERFACE ${TL_OPTIONS} ${TL_PREFIX_MAP} ${TL_CFLAGS_OTHER})
+target_compile_options(tl_flags INTERFACE ${TL_OPTIONS} ${TL_ARCH} ${TL_PREFIX_MAP} ${TL_CFLAGS_OTHER})
 target_link_options(tl_flags INTERFACE ${TL_LINK_OPTIONS})
-target_link_libraries(tl_flags INTERFACE Threads::Threads ${TL_LIBS})
+target_link_libraries(tl_flags INTERFACE ${TL_LIBS})
 
-# BUILD_FLAGS (recorded in the --json report) in the Makefile's shape "$(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(LDLIBS)",
+# BUILD_FLAGS (recorded in the --json report) as the Makefile writes it, "$(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(LDLIBS)",
 # and BUILD_DIR/config ("$(CC) <the same>"), which tests/test_runtime.py reads to see whether PCRE2 is on.
 list(TRANSFORM TL_DEFINES PREPEND "-D" OUTPUT_VARIABLE _tl_d)
-list(TRANSFORM TL_INCLUDES PREPEND "-I" OUTPUT_VARIABLE _tl_i)
-list(TRANSFORM TL_LIBS REPLACE "^m$" "-lm" OUTPUT_VARIABLE _tl_l)
-string(JOIN " " TL_BUILD_FLAGS ${_tl_d} -Iinclude ${_tl_i} ${TL_CFLAGS_OTHER} ${CMAKE_C11_STANDARD_COMPILE_OPTION}
-       ${TL_OPTIONS} ${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${_tl_cfg}} ${CMAKE_EXE_LINKER_FLAGS}
-       ${CMAKE_EXE_LINKER_FLAGS_${_tl_cfg}} ${_tl_l} ${TL_LINK_OPTIONS})
-string(REGEX REPLACE "  +" " " TL_BUILD_FLAGS "${TL_BUILD_FLAGS}")
-string(STRIP "${TL_BUILD_FLAGS}" TL_BUILD_FLAGS)
+list(TRANSFORM TL_DEFINES_LATE PREPEND "-D" OUTPUT_VARIABLE _tl_d_late)
+string(JOIN " " _tl_cppflags ${_tl_d} -Iinclude ${_tl_d_late} ${TL_PC_CFLAGS})
+string(JOIN " " _tl_cflags ${CMAKE_C11_STANDARD_COMPILE_OPTION} ${TL_OPTIONS} ${CMAKE_C_FLAGS}
+       ${CMAKE_C_FLAGS_${_tl_cfg}} ${TL_ARCH})
+string(JOIN " " _tl_ldflags ${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${_tl_cfg}})
+string(JOIN " " _tl_ldlibs -lm ${TL_LINK_OPTIONS} ${TL_PC_LIBS})
+# One space between the four parts even when one is empty, as make expands them.
+set(TL_BUILD_FLAGS "${_tl_cppflags} ${_tl_cflags} ${_tl_ldflags} ${_tl_ldlibs}")
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/config" CONTENT "${CMAKE_C_COMPILER} ${TL_BUILD_FLAGS}\n" @ONLY)
 
 # ------------------------------------------------------------------------------------------------------- sources

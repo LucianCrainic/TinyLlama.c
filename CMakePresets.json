@@ -33,7 +33,7 @@
   ],
   "testPresets": [
     {"name": "base", "hidden": true, "configurePreset": "release",
-     "output": {"outputOnFailure": true}},
+     "output": {"outputOnFailure": true}, "execution": {"noTestsAction": "error"}},
     {"name": "quick", "inherits": "base", "filter": {"include": {"label": "^quick$"}}, "execution": {"jobs": 4}},
     {"name": "full", "inherits": "base", "filter": {"include": {"label": "^full$"}}},
     {"name": "hw", "inherits": "base", "filter": {"include": {"label": "^(full|hw)$"}}},
