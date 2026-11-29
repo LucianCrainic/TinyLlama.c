@@ -145,8 +145,9 @@ bench: $(BENCH_BINS)
 # Tiers. test-quick: the lanes below run in parallel under `make -jN test-quick` (about a minute at -j4 on a laptop), with
 # smaller worker-team sets and the lighter Python methods. test: every unit and suite. test-hw: test plus the Q8 shape of
 # the 8B model on the native kernels, for hosts with AVX-512 and AMX. test-reference: comparison with Hugging Face.
-# QUICK_LIMIT bounds the wall time in seconds of every command of a quick lane.
-QUICK_LIMIT ?= 300
+# QUICK_LIMIT bounds the wall time in seconds of every command of a quick lane. It is a guard against hangs, sized from
+# the slowest command measured with about 2x headroom: 779 s on a cluster node in release, 3788 s on a laptop under tsan.
+QUICK_LIMIT ?= $(if $(filter sanitize tsan,$(MODE)),14400,1800)
 QUICK_LANES := quick-q8-emul quick-tp quick-runtime quick-tools quick-kernels quick-numa quick-workers quick-units quick-suites
 .PHONY: test-quick test-hw bench test-bins $(QUICK_LANES)
 test-quick: $(QUICK_LANES)

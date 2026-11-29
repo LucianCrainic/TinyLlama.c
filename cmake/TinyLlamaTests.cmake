@@ -3,11 +3,22 @@
 # directory, as make does. ctest does not build: build first (cmake --build --preset <mode>).
 enable_testing()
 
-set(TINYLLAMA_QUICK_LIMIT 300 CACHE STRING
-    "Default wall-time limit in seconds of each quick-tier command; QUICK_LIMIT in the environment overrides it")
+set(TINYLLAMA_QUICK_LIMIT "" CACHE STRING
+    "Default wall-time limit in seconds of each quick-tier command (empty: by build type, as make sets it by MODE); QUICK_LIMIT in the environment overrides it")
+# Empty follows the build type, so a cache reconfigured from Release to Tsan gets the Tsan limit (see QUICK_LIMIT in the
+# Makefile for how the values were sized).
+if(TINYLLAMA_QUICK_LIMIT STREQUAL "")
+  if(TL_MODE MATCHES "^(sanitize|tsan)$")
+    set(TL_QUICK_LIMIT 14400)
+  else()
+    set(TL_QUICK_LIMIT 1800)
+  endif()
+else()
+  set(TL_QUICK_LIMIT "${TINYLLAMA_QUICK_LIMIT}")
+endif()
 # quick: python3 tests/time_limit.py $(QUICK_LIMIT) <command>, with QUICK_LIMIT read from the environment at test time
 # (as make reads it) and this cache value as the default.
-set(TL_QUICK sh -c "exec python3 tests/time_limit.py \"\${QUICK_LIMIT:-${TINYLLAMA_QUICK_LIMIT}}\" \"\$@\"" tl-quick)
+set(TL_QUICK sh -c "exec python3 tests/time_limit.py \"\${QUICK_LIMIT:-${TL_QUICK_LIMIT}}\" \"\$@\"" tl-quick)
 # <command> > /dev/null
 set(TL_DEVNULL sh -c "exec \"\$@\" > /dev/null" tl-devnull)
 set(TL_B "${CMAKE_BINARY_DIR}")
