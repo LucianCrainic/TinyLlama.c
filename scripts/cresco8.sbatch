@@ -10,10 +10,10 @@
 # the engine's defaults (architecture.md section 2.1) unless the submitter exports engine knobs job-wide. Submit with a
 # verified --partition/--nodelist and separate -o/-e paths. Required: ROOT (tree under test), OUT (new directory),
 # PYTHON. Optional: MODELS ("NAME:ARTIFACT_DIR:HF_SNAPSHOT ..."; the artifact directory holds fp32-v3.bin, int8-v3.bin,
-# tokenizer-v2.bin; without it only the build and `make test-hw` run), PRECISIONS ("fp32 int8"), REPEATS (3), DRY_RUN=1
+# tokenizer-v2.bin; without it only the build and the test tiers run), PRECISIONS ("fp32 int8"), REPEATS (3), DRY_RUN=1
 # (print the matrix, run nothing). The exit status is non-zero if any gate failed.
 #
-# STAGE=check (about 1.5 h for 1B and 8B): build, `make test-hw` on socket 0 (SKIP_TEST=1 skips it), then per model on the
+# STAGE=check (about 1.5 h for 1B and 8B): build, the full and hw ctest tiers on socket 0 (SKIP_TEST=1 skips it), then per model on the
 # 86-token chat prompt, logits at every position (tools/compare_engines.py):
 #   FP32  one socket against two, per token (max |dlogit| <= 1e-3, LLAMA_TP_CHECK=1); the defaults (two sockets, batched
 #         prefill M = 64, tiled attention) against the one-socket per-token reference (1e-3); the BF16 prefill
@@ -76,7 +76,7 @@ stage_check() {
   local dir="$OUT/check" entry name artifacts hf precision staged tokenizer
   mkdir -p "$dir"
   if [[ -z $MODELS ]]; then
-    echo 'MODELS is empty: only the build and make test-hw ran' | tee "$dir/no-models.txt"
+    echo 'MODELS is empty: only the build and the test tiers ran' | tee "$dir/no-models.txt"
     return 0
   fi
   need_shm

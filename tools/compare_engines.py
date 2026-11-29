@@ -1,6 +1,6 @@
 """Compare two engine configurations on the same checkpoint and tokens, at every position.
 
-Runs the raw-logits probe (tests/probe.c) twice, once under each environment, and reports per position the
+Runs the raw-logits probe (tests/support/probe.c) twice, once under each environment, and reports per position the
 maximum absolute difference, the RMS difference, the maximum relative difference and whether the argmax agrees.
 Relative differences use max(|reference logit|, 1) as the denominator, so near-zero logits do not dominate.
 Config A is the reference. The exit status is non-zero when any position is over budget or its argmax differs.

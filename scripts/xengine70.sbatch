@@ -122,7 +122,8 @@ PY
         precision=q8
         model="$models/q8-gguf-v3.bin"
       fi
-      make -C "$root" -j 8 CC=gcc BUILD_DIR="$build" "$build/xengine70-$precision" > "$out/build.log" 2>&1
+      { CC=gcc cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE=Release &&
+          cmake --build "$build" -j 8 --target "xengine70-$precision"; } > "$out/build.log" 2>&1
       unset LLAMA_TOPOLOGY LLAMA_KERNELS LLAMA_PRECISION LLAMA_Q8_ACTIVATIONS LLAMA_KV_LAYOUT LLAMA_ATTN LLAMA_ATTN_DECODE LLAMA_THP
       if [[ ${LEGACY:-0} == 1 ]]; then
         : "${KERNELS=avx512}" "${ATTN=tiled}" "${ATTN_DECODE=group}" "${KV_LAYOUT=head}" "${THP=off}" "${Q8_ACTIVATIONS=int8}"

@@ -68,7 +68,7 @@ record_environment() {
     printf 'STAGE=%s REPEATS=%s PRECISIONS=%s MODELS=%s\n' "$STAGE" "$REPEATS" "$PRECISIONS" "$MODELS"
     printf 'engine knobs exported job-wide: %s\n' "$(env | grep '^LLAMA_' | sort | tr '\n' ' ')"
   } > "$OUT/environment.txt"
-  (cd "$ROOT" && find src include tests tools scripts Makefile -type f ! -path '*/__pycache__/*' -print0 | sort -z |
+  (cd "$ROOT" && find src tests bench tools scripts cmake CMakeLists.txt CMakePresets.json -type f ! -path '*/__pycache__/*' -print0 | sort -z |
     xargs -0 sha256sum) > "$OUT/source-$(basename "$ROOT").sha256"
 }
 
@@ -90,11 +90,13 @@ print(json.dumps(dict(mode='flat', ddr_nodes=[0, 1], hbm_nodes=[2, 3], nodes=nod
 PY
 }
 
-# build_tree MODE [targets...]; the log and the build configuration go to OUT.
+# build_tree MODE [targets...]; the log and the build configuration go to OUT. Configures the preset MODE (CC=gcc applies at
+# the first configure of a build directory) and builds everything, plus the named targets (all is the default target).
 build_tree() {
   local mode=$1
   shift
-  make -C "$ROOT" CC=gcc MODE="$mode" all "$@" > "$OUT/build-$(basename "$ROOT").log"
+  (cd "$ROOT" && CC=gcc cmake --preset "$mode" && cmake --build --preset "$mode" -j "$(nproc)" --target run runq "$@") \
+    > "$OUT/build-$(basename "$ROOT").log"
   cp "$ROOT/build/$mode/config" "$OUT/build-config-$(basename "$ROOT").txt"
 }
 
@@ -256,21 +258,21 @@ need_shm() {
   fi
 }
 
-# check_stage: environment, Flat-mode check, build, `make test-hw` (with the engine knobs unset, so the tests see the
-# engine's own defaults). SKIP_TEST=1 builds but does not run `make test-hw` (recorded as skipped): for a follow-up job on
-# a tree whose full test run already passed on the same hardware.
+# check_stage: environment, Flat-mode check, build, the full and hw ctest tiers (`ctest --preset hw`, with the engine knobs
+# unset, so the tests see the engine's own defaults). SKIP_TEST=1 builds but does not run the tests (recorded as skipped):
+# for a follow-up job on a tree whose full test run already passed on the same hardware.
 check_stage() {
   record_environment
   check_flat_mode
-  build_tree release build/release/probe-fp32 build/release/probe-int8
+  build_tree release all
   local status=0
   if [[ ${SKIP_TEST:-0} == 1 ]]; then
-    echo 'SKIP_TEST=1: make test-hw was not run in this job' | tee "$OUT/test-skipped.txt"
+    echo 'SKIP_TEST=1: the full and hw test tiers were not run in this job' | tee "$OUT/test-skipped.txt"
   else
     (cd "$ROOT" && env -u LLAMA_ATTN -u LLAMA_ATTN_DECODE -u LLAMA_KV_LAYOUT -u LLAMA_SOCKETS -u LLAMA_PREFILL_BATCH \
       -u LLAMA_KERNELS -u LLAMA_BACKEND -u LLAMA_PRECISION -u LLAMA_PLACEMENT \
       -u LLAMA_TEST_QUICK -u LLAMA_TEST_TEAMS -u LLAMA_TEST_LARGE numactl --cpunodebind=0 --membind=0 \
-      make CC=gcc test-hw) > "$OUT/test.log" 2>&1 || status=$?
+      ctest --preset hw) > "$OUT/test.log" 2>&1 || status=$?
     if [[ $status -eq 0 ]]; then record_result make-test PASS; else record_result make-test FAIL "exit=$status"; fi
   fi
   perf_available

@@ -3,12 +3,12 @@
 > **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-results-validation.md)). Affected figures below are halved and marked †.
 
 The numerical hot paths of both engines live in
-[src/kernels_simd.c](../src/kernels_simd.c) (ISA selection, norm, RoPE),
-[src/gemv.c](../src/gemv.c) (GEMV, Q8 matmul, quantization) and
-[src/attention.c](../src/attention.c) (attention, K/V layout), declared in
-[include/kernels.h](../include/kernels.h); test-only hooks are in
-[include/testing.h](../include/testing.h). The engine (`src/engine.c`, for both
-formats) and its shard engine `src/tp.c` only lay out weights, caches and the order of operations. The motivation
+[src/kernels/kernels_simd.c](../src/kernels/kernels_simd.c) (ISA selection, norm, RoPE),
+[src/kernels/gemv.c](../src/kernels/gemv.c) (GEMV, Q8 matmul, quantization) and
+[src/kernels/attention.c](../src/kernels/attention.c) (attention, K/V layout), declared in
+[src/kernels/kernels.h](../src/kernels/kernels.h); test-only hooks are in
+[src/kernels/testing.h](../src/kernels/testing.h). The engine (`src/model/engine.c`, for both
+formats) and its shard engine `src/model/tp.c` only lay out weights, caches and the order of operations. The motivation
 and the roofline behind each kernel are in [hbm-roofline.md](hbm-roofline.md).
 
 ## Instruction set selection
@@ -23,9 +23,9 @@ and the roofline behind each kernel are in [hbm-roofline.md](hbm-roofline.md).
 `LLAMA_KERNELS=auto|scalar|avx512` overrides the choice. Requesting `avx512` on a
 CPU without it fails rather than falling back silently. Reports record the active
 set as `build.kernels`. No compiler flag is required: AVX-512 functions use
-`target` attributes and are dispatched at runtime, so the default
-`make CC=gcc` binary is portable. The parallel drivers are plain C and call one
-ISA-specific function per row block.
+`target` attributes and are dispatched at runtime, so the default binary
+(`cmake --preset release` with GCC) is portable. The parallel drivers are plain C
+and call one ISA-specific function per row block.
 
 The measurements below (K campaign) ran on the OpenMP backend, which was later
 replaced by the engine's worker teams and then removed
@@ -71,7 +71,7 @@ repository's W8A8 Q8_0 rule.
 
 ## Validation
 
-`make test` builds and runs `tests/kernels.c`. It checks every available
+`ctest --preset full` runs `tests/unit/kernels.c`. It checks every available
 instruction set against double-precision references:
 
 - matmul variants, Q8 (both modes, group sizes 4–128, ties for `roundf`, an
@@ -84,7 +84,7 @@ The Phase 2 fixed-logit and CLI regressions also run with the selected kernels.
 ## Results on CRESCO8 flat mode
 
 Measured on 2026-11-01 on cresco8-hbm14 (Xeon Max 9480, flat mode, GCC 11.4.1,
-`make CC=gcc OPENMP=1`) with
+`make CC=gcc OPENMP=1`, the build of that date) with
 `scripts/cresco8-kernels.sbatch` (at tag `campaigns-2026-11`), Slurm job
 5621182. Each run generates 128 tokens after an 86-token prompt. Weights are
 staged into `/dev/shm` with `numactl --membind=2` (HBM) or `--membind=0` (DDR),

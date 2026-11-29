@@ -19,7 +19,7 @@
 #           windows are cut from the request start epoch and TTFT (tools/ttft_diagnosis_summary.py).
 #   prof-*  tools/xengine70/native_profile.c, the same requests with the engine's phase profile reset before and read after each
 #           prefill (warm process, exact fixture ids), 8 greedy tokens; the perf group is the compute events (cycles, instructions,
-#           EXE.AMX_BUSY). It is built here with an extra makefile fragment: no engine file is touched.
+#           EXE.AMX_BUSY). It is built by the xengine70-profile-q8 CMake target (not part of all): no engine file is touched.
 # Nothing here names a host, a path or a credential: locations arrive through the environment.
 set -uo pipefail
 
@@ -54,7 +54,7 @@ export LC_ALL=C
   stat -c '%n %s' "$CHECKPOINT_70B" "$CHECKPOINT_8B"
   printf 'cells=%s\ncontext=%s\ngeneration=%s\ncpus=%s\ninterval_ms=%s\nmem_events=%s\ncmp_events=%s\n' "$cells" "$context" "$generation" "$cpus" "$interval" "$mem_events" "$cmp_events"
 } > "$OUT/environment.txt"
-(cd "$ROOT" && find src include tests tools scripts Makefile -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum) > "$OUT/source.sha256"
+(cd "$ROOT" && find src tests bench tools scripts cmake CMakeLists.txt CMakePresets.json -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum) > "$OUT/source.sha256"
 
 # Every LLAMA_* variable of the caller is cleared, so a run sees exactly the environment of its command.
 unset_args=()
@@ -62,13 +62,9 @@ while IFS= read -r name; do unset_args+=(-u "$name"); done < <(env | sed -n 's/^
 
 build="$OUT/bin"
 mkdir "$OUT/extra"
-cp "$ROOT/tools/xengine70/native_profile.c" "$OUT/extra/native_profile.c" 2> /dev/null || cp "${PROFILE_SRC:?native_profile.c not in the staged tree: set PROFILE_SRC}" "$OUT/extra/native_profile.c"
-cat > "$OUT/extra/profile.mk" << 'MK'
-$(BUILD_DIR)/xengine70-profile-q8: $(PROFILE_SRC) src/runq.c src/engine.c $(COMMON) $(HEADERS) $(BUILD_DIR)/config
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PROFILE_SRC) src/runq.c src/engine.c $(COMMON) $(LDFLAGS) $(LDLIBS) -o $@
-MK
-make -C "$ROOT" -f Makefile -f "$OUT/extra/profile.mk" -j 56 CC=gcc BUILD_DIR="$build" PROFILE_SRC="$OUT/extra/native_profile.c" \
-  "$build/runq" "$build/xengine70-q8" "$build/xengine70-profile-q8" > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; exit 1; }
+cp "$ROOT/tools/xengine70/native_profile.c" "$OUT/extra/native_profile.c"
+{ CC=gcc cmake -S "$ROOT" -B "$build" -DCMAKE_BUILD_TYPE=Release &&
+    cmake --build "$build" -j 56 --target runq xengine70-q8 xengine70-profile-q8; } > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; exit 1; }
 sha256sum "$build/runq" "$build/xengine70-q8" "$build/xengine70-profile-q8" "$OUT/extra/native_profile.c" > "$OUT/executables.sha256"
 
 # Prompts: the exact id arrays, in the whitespace-delimited form the native drivers read.

@@ -11,10 +11,10 @@
  * which the engine pays once per linear and which is not part of best_s / median_s. Weights and activations are random.
  * Threads, pinning and the instruction set come from the engine's own environment: LLAMA_BACKEND=teams
  * LLAMA_THREADS=56 (under numactl --cpunodebind=0), LLAMA_KERNELS. */
-#include "gemm.h"
-#include "kernels.h"
-#include "numa.h"
-#include "workers.h"
+#include "kernels/gemm.h"
+#include "kernels/kernels.h"
+#include "system/numa.h"
+#include "system/workers.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

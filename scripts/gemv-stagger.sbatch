@@ -9,7 +9,7 @@
 
 # LLAMA_GEMV_STAGGER and 2 MiB pages (docs/gemv-stagger.md). Submit to one Flat node with both HBM nodes allowed.
 # Required: ROOT (tree under test), OUT (new directory), STAGE, PYTHON.
-#   STAGE=check   build ROOT (and BASE_ROOT, the reference tree, when given), `make test` in ROOT, then the bitwise probes:
+#   STAGE=check   build ROOT (and BASE_ROOT, the reference tree, when given), the full ctest tier in ROOT, then the bitwise probes:
 #                 the per-position logits of the checkpoint through the reference binary, the tree with the knob off and the
 #                 tree with the knob on, byte for byte, on 4 KiB and on 2 MiB pages.
 #   STAGE=ab      decode benchmark cells (page size x knob), interleaved over REPEATS repetitions, then one profiled run of
@@ -67,7 +67,7 @@ exec > >(tee "$OUT/job.stdout") 2> >(tee "$OUT/job.stderr" >&2)
   printf 'checkpoint=%s\ntokenizer=%s\n' "${CHECKPOINT:-}" "${TOKENIZER:-}"
   printf 'engine env: %s\n' "${cfg[*]-}"
 } > "$OUT/environment.txt"
-(cd "$ROOT" && find src include tests tools scripts Makefile -type f ! -path '*/__pycache__/*' -print0 | sort -z |
+(cd "$ROOT" && find src tests bench tools scripts cmake CMakeLists.txt CMakePresets.json -type f ! -path '*/__pycache__/*' -print0 | sort -z |
   xargs -0 sha256sum) > "$OUT/source.sha256"
 
 # Every LLAMA_* variable of the caller is cleared, so a cell sees exactly the engine environment written down above.
@@ -81,18 +81,28 @@ cell_env() { # cell_env "thp=off stagger=1" -> LLAMA_THP=off LLAMA_GEMV_STAGGER=
 }
 
 build() { # build TREE DIR
-  make -C "$1" -j 56 CC=gcc BUILD_DIR="$2" all "$2/probe-int8" > "$2.build.log" 2>&1 || { tail -30 "$2.build.log"; exit 1; }
+  { CC=gcc cmake -S "$1" -B "$2" -DCMAKE_BUILD_TYPE=Release && cmake --build "$2" -j 56 --target run runq probe-int8; } > "$2.build.log" 2>&1 ||
+    { tail -30 "$2.build.log"; exit 1; }
 }
 
 stage_check() {
   mkdir "$OUT/bin"
   build_dir="$OUT/bin"
   # the gate as the campaign check stage runs it: engine knobs unset, one socket (CPUs and memory of node 0)
-  clean numactl --cpunodebind=0 --membind=0 make -C "$ROOT" -j 56 CC=gcc BUILD_DIR="$build_dir" test > "$OUT/make-test.log" 2>&1 &&
+  local bound=(clean numactl --cpunodebind=0 --membind=0)
+  { CC=gcc "${bound[@]}" cmake -S "$ROOT" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release &&
+      "${bound[@]}" cmake --build "$build_dir" -j 56 &&
+      "${bound[@]}" ctest --test-dir "$build_dir" -L '^full$' --output-on-failure; } > "$OUT/make-test.log" 2>&1 &&
     gate=0 || gate=$?
-  printf 'make test rc=%s\n' "$gate" | tee "$OUT/make-test.rc"
+  printf 'full tier rc=%s\n' "$gate" | tee "$OUT/make-test.rc"
   tail -5 "$OUT/make-test.log"
-  [[ -z ${BASE_ROOT:-} ]] || make -C "$BASE_ROOT" -j 56 CC=gcc BUILD_DIR="$OUT/bin-base" all "$OUT/bin-base/probe-int8" > "$OUT/build-base.log" 2>&1
+  # The reference tree may predate the CMake build: build it with its own Makefile then.
+  if [[ -n ${BASE_ROOT:-} && -f $BASE_ROOT/CMakeLists.txt ]]; then
+    { CC=gcc cmake -S "$BASE_ROOT" -B "$OUT/bin-base" -DCMAKE_BUILD_TYPE=Release &&
+      cmake --build "$OUT/bin-base" -j 56 --target run runq probe-int8; } > "$OUT/build-base.log" 2>&1
+  elif [[ -n ${BASE_ROOT:-} ]]; then
+    make -C "$BASE_ROOT" -j 56 CC=gcc BUILD_DIR="$OUT/bin-base" all "$OUT/bin-base/probe-int8" > "$OUT/build-base.log" 2>&1
+  fi
   [[ -n ${CONFIG:-} ]] || return "$gate"
   status=0
   for name in $CONFIG; do

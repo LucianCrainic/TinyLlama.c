@@ -6,9 +6,10 @@ sampled id (the stop token included). Config A is the reference. The comparison 
 is 0 whenever both runs complete.
 
 Where the two generations diverge and --probe is given, the top-2 logit margin of config A at the divergence position
-is read from the probe (tests/probe.c, `batch` mode, last row only) under config A's environment, on the token sequence
-prompt + generated_a[:first_divergence]. A small margin means the reference was close to a tie there. The margin is
-taken from the one-token-at-a-time path (LLAMA_PREFILL_BATCH=--probe-batch, default 1), which is the decode path.
+is read from the probe (tests/support/probe.c, `batch` mode, last row only) under config A's environment, on the token
+sequence prompt + generated_a[:first_divergence]. A small margin means the reference was close to a tie there. The
+margin is taken from the one-token-at-a-time path (LLAMA_PREFILL_BATCH=--probe-batch, default 1), which is the
+decode path.
 
     compare_generation.py --engine build/release/run --checkpoint fp32-v3.bin --tokenizer tokenizer-v2.bin \\
         --prompt-file prompt.txt --steps 128 --env-a LLAMA_SOCKETS=1 --env-b LLAMA_SOCKETS=2 \\

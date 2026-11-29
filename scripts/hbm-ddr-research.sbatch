@@ -20,7 +20,7 @@
 # knobs below because those knobs are what the cell varies.
 # CAMPAIGN: baseline, packs, budget, diagnostics, profile, profile-fixed, tier-window, edge-auto, edge-exchange, edge-ddr,
 #   edge-group-real, stress, stress-group, stress-max, prime-check
-# The stress, stress-group, stress-max and prime-check campaigns build with SYNTHETIC_KV=1 and fill the warm context with
+# The stress, stress-group, stress-max and prime-check campaigns build with -DTINYLLAMA_SYNTHETIC_KV=ON and fill the warm context with
 # LLAMA_SYNTHETIC_KV=1 (primed by LLAMA_SYNTHETIC_KV_PRIME real positions). The packs, edge-* and stress cells that the study
 # ran with AMX-INT8 prefill check the report: they fail unless the engine selected the AMX kernels (set KERNELS=amx to force).
 # diagnostics: the serial/concurrent local-pair control of job 5904726 needed a stream-bench option that this tree does not
@@ -69,7 +69,7 @@ build="$out/bin"
 build_args=()
 run_env=()
 if [[ $campaign == stress || $campaign == stress-group || $campaign == stress-max || $campaign == prime-check ]]; then
-  build_args=(SYNTHETIC_KV=1)
+  build_args=(-DTINYLLAMA_SYNTHETIC_KV=ON)
   run_env=(LLAMA_SYNTHETIC_KV=1 LLAMA_SYNTHETIC_KV_PRIME=1024)
 fi
 unset LLAMA_HYBRID_WEIGHTS_HBM_LAYERS LLAMA_HYBRID_KV_HBM_LAYERS LLAMA_HYBRID_CLASSIFIER LLAMA_HYBRID_PACKED
@@ -90,8 +90,8 @@ unset LLAMA_HYBRID_WEIGHTS_HBM_LAYERS LLAMA_HYBRID_KV_HBM_LAYERS LLAMA_HYBRID_CL
   env | sort | grep '^LLAMA_'
 } > "$out/environment.txt"
 
-make -C "$root" -j 8 "${build_args[@]}" CC=gcc BUILD_DIR="$build" "$build/runq" "$build/stream-bench" "$build/attention-bench" \
-  > "$out/build.log" 2>&1
+{ CC=gcc cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE=Release "${build_args[@]}" &&
+    cmake --build "$build" -j 8 --target runq stream-bench attention-bench; } > "$out/build.log" 2>&1
 binary="$build/runq"
 sha256sum "$binary" "$0" > "$out/executables.sha256"
 

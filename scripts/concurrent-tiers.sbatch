@@ -10,8 +10,9 @@
 # Concurrent placement of the decode GEMV weights (docs/concurrent-tiers.md): LLAMA_HYBRID_SPLIT=rows against hbm-only,
 # serial layer-hybrid and ddr. Submit to one Flat node with both HBM nodes allowed; the cells of one job share the node.
 # Required: ROOT (tree under test), OUT (new directory), STAGE, PYTHON.
-#   STAGE=check   build ROOT, `make test`, then the bitwise checks: the per-position logits (decode and batched prefill) of the
-#                 8B checkpoint through hbm-only, the layer hybrid and row splits, byte for byte, on one and two sockets, and
+#   STAGE=check   build ROOT, run the full ctest tier, then the bitwise checks: the per-position logits (decode and
+#                 batched prefill) of the 8B checkpoint through hbm-only, the layer hybrid and row splits, byte for
+#                 byte, on one and two sockets, and
 #                 the token traces of 8B hbm-only against a row split, and of the 70B all-HBM hybrid against a row split.
 #   STAGE=bench   CONFIG cells, REPEATS interleaved repetitions, then one profiled run of each cell. CONFIG:
 #       8b-1s, 8b-2s, 70b-2s   fits: reference (hbm-only for 8B, the 80/80 hybrid for 70B), ddr, the 80/80 hybrid with row
@@ -151,7 +152,7 @@ exec > >(tee "$OUT/job.stdout") 2> >(tee "$OUT/job.stderr" >&2)
   grep -E '^(Cpus|Mems)_allowed_list' /proc/self/status
   perf --version || true
 } > "$OUT/environment.txt"
-(cd "$ROOT" && find src include tests tools scripts Makefile -type f ! -path '*/__pycache__/*' -print0 | sort -z |
+(cd "$ROOT" && find src tests bench tools scripts cmake CMakeLists.txt CMakePresets.json -type f ! -path '*/__pycache__/*' -print0 | sort -z |
   xargs -0 sha256sum) > "$OUT/source.sha256"
 
 # Every LLAMA_* variable of the caller is cleared, so a cell sees exactly the environment written down.
@@ -169,9 +170,12 @@ perf=(sudo -n /usr/bin/perf stat -a --per-socket -I "$interval" -x, -e "$events"
 stage_check() {
   mkdir "$OUT/bin"
   # the gate as the campaign check stage runs it: engine knobs unset, one socket (CPUs and memory of node 0)
-  clean numactl --cpunodebind=0 --membind=0 make -C "$ROOT" -j 56 CC=gcc BUILD_DIR="$OUT/bin" test > "$OUT/make-test.log" 2>&1 &&
+  local bound=(clean numactl --cpunodebind=0 --membind=0)
+  { CC=gcc "${bound[@]}" cmake -S "$ROOT" -B "$OUT/bin" -DCMAKE_BUILD_TYPE=Release &&
+      "${bound[@]}" cmake --build "$OUT/bin" -j 56 &&
+      "${bound[@]}" ctest --test-dir "$OUT/bin" -L '^full$' --output-on-failure; } > "$OUT/make-test.log" 2>&1 &&
     gate=0 || gate=$?
-  printf 'make test rc=%s\n' "$gate" | tee "$OUT/make-test.rc"
+  printf 'full tier rc=%s\n' "$gate" | tee "$OUT/make-test.rc"
   tail -5 "$OUT/make-test.log"
   status=$gate
   # the raw logits: a fixed 97-token input, decode path (probe) and batched prefill path (probe batch, every position)
@@ -264,10 +268,12 @@ PY
 stage_bench() {
   select_config "$CONFIG"
   mkdir "$OUT/bin"
-  make -C "$ROOT" -j 56 CC=gcc BUILD_DIR="$OUT/bin" all > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; exit 1; }
+  { CC=gcc cmake -S "$ROOT" -B "$OUT/bin" -DCMAKE_BUILD_TYPE=Release && cmake --build "$OUT/bin" -j 56 --target run runq; } > "$OUT/build.log" 2>&1 ||
+    { tail -30 "$OUT/build.log"; exit 1; }
   if [[ $syn_build == 1 ]]; then
     mkdir "$OUT/bin-syn"
-    make -C "$ROOT" -j 56 CC=gcc SYNTHETIC_KV=1 BUILD_DIR="$OUT/bin-syn" all > "$OUT/build-syn.log" 2>&1 || { tail -30 "$OUT/build-syn.log"; exit 1; }
+    { CC=gcc cmake -S "$ROOT" -B "$OUT/bin-syn" -DCMAKE_BUILD_TYPE=Release -DTINYLLAMA_SYNTHETIC_KV=ON &&
+        cmake --build "$OUT/bin-syn" -j 56 --target run runq; } > "$OUT/build-syn.log" 2>&1 || { tail -30 "$OUT/build-syn.log"; exit 1; }
   fi
   sha256sum "$OUT/bin/runq" "$0" > "$OUT/executables.sha256"
   printf 'config=%s context=%s warm=%s generation=%s reference=%s\ncells: %s\nengine env: %s\n' "$CONFIG" "$context" "$warm" \

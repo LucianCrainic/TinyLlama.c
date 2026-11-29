@@ -3,8 +3,8 @@
  * reset before and printed after each request's prefill. The per-phase seconds are therefore those of a warm process on exactly the
  * fixture ids. Usage: native_profile MODEL SHORT_IDS LONG_IDS CAPACITY BATCH WORKLOADS GENERATION
  *   WORKLOADS is short, long or both; GENERATION is the number of greedy tokens after the first (the decode is not profiled). */
-#include "profile.h"
-#include "runtime.h"
+#include "core/profile.h"
+#include "core/runtime.h"
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>

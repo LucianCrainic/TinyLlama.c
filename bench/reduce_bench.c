@@ -2,9 +2,9 @@
  *   reduce-bench [--sockets 1|2] [--threads N] [--model 8b|1b] [--precision fp32|q8] [--layers L] [--passes P]
  *                [--red fused|flags|bars|none|xonly] [--stamps 0|1] [--tier hbm|ddr] [--gap-us U] [--swap 0|1]
  * Runs P passes over L synthetic decoder layers, one pinned team per socket, each layer being the three projections that
- * carry 85% of the weight bytes of a token, with the engine's kernels, row scheduling and exchange (src/tp.c does the same
- * sequence): quantize + Wo(+reduction), rmsnorm + quantize + W1/W3 (SwiGLU), quantize + W2(+reduction). Shard shapes are
- * those of one socket of a two-socket split. Weights are distinct per layer so nothing stays in cache.
+ * carry 85% of the weight bytes of a token, with the engine's kernels, row scheduling and exchange (src/model/tp.c does
+ * the same sequence): quantize + Wo(+reduction), rmsnorm + quantize + W1/W3 (SwiGLU), quantize + W2(+reduction). Shard
+ * shapes are those of one socket of a two-socket split. Weights are distinct per layer so nothing stays in cache.
  *   --red fused  the engine's fused form: every member projects its rows, then exchange_reduce_add (two sockets only)
  *   --red bars   the projection and the two local team barriers, no cross-socket exchange (isolates the local sync)
  *   --red none   the projection alone (isolates the kernel, its dispatch and join, and the row split)
@@ -15,10 +15,10 @@
  * 2 and join, and the skew between the sockets. Without LLAMA_TOPOLOGY pointing at two real sockets the threads are
  * unpinned and the memory unbound (--swap 1 puts team 0 on the second socket and team 1 on the first, to tell a slow
  * socket from a slow role; a laptop run only checks that the program works). One JSON line per run. */
-#include "kernels.h"
-#include "numa.h"
-#include "runtime.h"
-#include "workers.h"
+#include "kernels/kernels.h"
+#include "system/numa.h"
+#include "core/runtime.h"
+#include "system/workers.h"
 #include <assert.h>
 #include <pthread.h>
 #include <sched.h>
