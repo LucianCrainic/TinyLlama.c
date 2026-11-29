@@ -108,7 +108,7 @@ not tested further. Per-token forward time: 8B one socket -4.6%, 70B -5.6%.
 
 ## 4b. Replication on the second Flat node and on gs32 (measured)
 
-Job 5935737, the same script (`scripts/gemv-stagger.sbatch` STAGE=ab), the same engine code (tree 59f6bc6), the same five interleaved repetitions and the same four cells, on the
+Job 5935737, the same script (`scripts/gemv-stagger.sbatch` STAGE=ab), the same engine code (tree cf26544), the same five interleaved repetitions and the same four cells, on the
 second Flat node ("node B"; section 4 is node A, the first). THP is `[always]` on both. gs32 uses the checkpoints named in the validation record (8B: the Q8_0 GGUF repacked to v3;
 70B: the cross-engine `q8-gguf-v3.bin`). Decode tok/s, median [min-max] of 5; the delta is knob on against off.
 

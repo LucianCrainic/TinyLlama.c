@@ -1,7 +1,7 @@
 # Prefill gap to vLLM: fixes and results
 
 **Status: run (2026-11-21).** This is phase 2 of the prefill-gap work. Phase 1 was the diagnosis, which made no engine change. Phase 2 implements its ranked fixes on branch `perf/prefill-gap`.
-- Commits run from `6bc7722` to `75daab3`, on top of `develop` `684489b`.
+- Commits run from `8359df6` to `f30d00f`, on top of `develop` `1c77c18`.
 - Hardware: cresco8-hbm13 for the A/Bs, cresco8-hbm14 for gates, tests, exports and the attribution.
 - Provenance of every job, the gates and the deviations: [the validation record](prefill-gap-validation.md).
 
@@ -44,8 +44,8 @@ Fix 9, the per-channel format, removes that rescale:
 ## 1. Before and after (measured, job 5892439)
 
 One job on cresco8-hbm13 ran the three configurations interleaved within each of 5 repeats. Cells give the median, with min-max in brackets.
-- **develop**: tree 684489b with `int8-v3.bin`.
-- **final gs64**: tree 23cac73 with `int8-v3.bin` and the new defaults. Its engine sources equal the merged head.
+- **develop**: tree 1c77c18 with `int8-v3.bin`.
+- **final gs64**: tree 4d52514 with `int8-v3.bin` and the new defaults. Its engine sources equal the merged head.
 - **final per-channel**: the same tree with `int8-pc-v4.bin`.
 
 The vLLM column is from job 5892201 ([xengine-results.md](xengine-results.md), section 1); its TTFT is client-side over HTTP.
@@ -89,10 +89,10 @@ Accuracy against the Hugging Face FP32 logits (rms ≤ 0.2, argmax ≥ 0.9, max 
 
 | Configuration | Path | 1S-2048 | 1S-8192 | 2S-2048 | 2S-8192 | Gate | Job |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| develop (684489b, M=256) | batched | 0.131 / 9.44 | 0.117 / 10.06 | 0.133 / 8.30 | 0.110 / 8.30 | pass | 5892460 |
-| final gs64 (08d934c, M=1024, AMX attention, vector exp) | batched | 0.137 / 9.01 | 0.119 / 9.01 | 0.138 / 7.28 | 0.116 / 8.91 | pass | 5892459 |
-| develop numerics (9ca3e7e defaults) | per token | 0.131 / 9.44 | 0.117 / 10.06 | 0.133 / 8.30 | 0.110 / 8.30 | pass | 5892395 |
-| final gs64 (23cac73) | per token | 0.128 / 8.90 | 0.111 / 8.90 | 0.129 / 9.23 | 0.113 / 9.23 | pass | 5892418 |
+| develop (1c77c18, M=256) | batched | 0.131 / 9.44 | 0.117 / 10.06 | 0.133 / 8.30 | 0.110 / 8.30 | pass | 5892460 |
+| final gs64 (9abb7bd, M=1024, AMX attention, vector exp) | batched | 0.137 / 9.01 | 0.119 / 9.01 | 0.138 / 7.28 | 0.116 / 8.91 | pass | 5892459 |
+| develop numerics (d8daa2d defaults) | per token | 0.131 / 9.44 | 0.117 / 10.06 | 0.133 / 8.30 | 0.110 / 8.30 | pass | 5892395 |
+| final gs64 (4d52514) | per token | 0.128 / 8.90 | 0.111 / 8.90 | 0.129 / 9.23 | 0.113 / 9.23 | pass | 5892418 |
 | final per-channel RTN | batched | 0.394 / 14.24 | 0.361 / 14.24 | 0.356 / 14.34 | 0.342 / 14.34 | fail | 5892459 |
 | final per-channel RTN | per token | 0.385 / 14.40 | 0.361 / 14.40 | 0.352 / 14.16 | 0.336 / 14.16 | fail | 5892418 |
 
@@ -113,14 +113,14 @@ Each row comes from its own A/B on the tree that introduced the fix (1S P TTFT, 
 
 | # | Fix | Commit(s) | Bitwise | Modelled (s) | Measured 1S P TTFT (s) | Δ measured | Job | Decision |
 | ---: | --- | --- | --- | ---: | --- | ---: | --- | --- |
-| 2, 3, 6 | balanced Q8 GEMM partition; parallel K/V store with K/V caches written once at load; embedding rows and RoPE tables on the team | f6713ca, 6bc7722, 116e95c | yes | -0.31 | 2.294 → 1.971 | -0.32 | 5892371 | default |
-| 1 | pipelined AMX-INT8 Q8_0 kernel on tile-ordered activations, transposed weight scales | bbb1f26, de25e40 | yes | -0.55 to -0.6 | 1.966 → 1.778 | -0.19 | 5892377 | default (`LLAMA_Q8_GEMM=chunk` is the way back) |
-| 5 | RMSNorm fused with the tile-order quantizer | 86b151b | yes | -0.08 to -0.1 | 1.846 → 1.772 | -0.07 | 5892393 | default |
-| 4 | AVX-512 exponential in the SwiGLU epilogue | fba28e6, 870a803 | no (gate) | -0.08 to -0.12 | 1.957 → 1.891 | -0.07 | 5892386 | default (`LLAMA_SWIGLU_EXP=libm` is the way back) |
-| 7 | AMX-BF16 flash attention, persistent BF16 K/V copy, fused O update | 15acaa1, 5debcf4, 870a803 | no (gate) | -0.33 to -0.37 | 1.697 → 1.366 | -0.33 | 5892399 (first version 5892387: -0.17) | default for W8A8 (`LLAMA_ATTN=tiled` is the way back) |
-| 8 | K-blocked Q8 GEMM (2048 per block, worker-held FP32 accumulators); M = 1024 on AMX-INT8 | bb817cf, 870a803 | yes (every M) | -0.05 | 1.688 → 1.659 (K block); 1.822 → 1.675 (M 256 → 1024) | -0.03; -0.15 | 5892400; 5892402 | default (`LLAMA_PREFILL_BATCH` overrides M) |
-| 9 | per-channel INT8 (format 4): one weight scale per output channel, per-token activations | 9ca3e7e, c426ca2, 75daab3 | no (new format) | -0.3 after 1-5 | 1.299 → 0.905 (same tree, `int8-v3.bin` → `int8-pc-v4.bin`) | -0.39 | 5892421 | opt-in through the model file: fails the HF gate |
-| 1-8 | all | 6bc7722-23cac73 (engine sources) | - | 2.19 → ~0.77 prefill | 2.294 → 1.312 (prefill 2.233 → 1.253, derived from tok/s) | -0.98 | 5892439 (5 repeats; 5892420: 2.292 → 1.474) | - |
+| 2, 3, 6 | balanced Q8 GEMM partition; parallel K/V store with K/V caches written once at load; embedding rows and RoPE tables on the team | 6b8264c, 8359df6, a7b3ac9 | yes | -0.31 | 2.294 → 1.971 | -0.32 | 5892371 | default |
+| 1 | pipelined AMX-INT8 Q8_0 kernel on tile-ordered activations, transposed weight scales | 8357854, 3d6b058 | yes | -0.55 to -0.6 | 1.966 → 1.778 | -0.19 | 5892377 | default (`LLAMA_Q8_GEMM=chunk` is the way back) |
+| 5 | RMSNorm fused with the tile-order quantizer | 05ee021 | yes | -0.08 to -0.1 | 1.846 → 1.772 | -0.07 | 5892393 | default |
+| 4 | AVX-512 exponential in the SwiGLU epilogue | c27d1e9, edad5a4 | no (gate) | -0.08 to -0.12 | 1.957 → 1.891 | -0.07 | 5892386 | default (`LLAMA_SWIGLU_EXP=libm` is the way back) |
+| 7 | AMX-BF16 flash attention, persistent BF16 K/V copy, fused O update | f86afeb, 0f0cb44, edad5a4 | no (gate) | -0.33 to -0.37 | 1.697 → 1.366 | -0.33 | 5892399 (first version 5892387: -0.17) | default for W8A8 (`LLAMA_ATTN=tiled` is the way back) |
+| 8 | K-blocked Q8 GEMM (2048 per block, worker-held FP32 accumulators); M = 1024 on AMX-INT8 | 82f3b90, edad5a4 | yes (every M) | -0.05 | 1.688 → 1.659 (K block); 1.822 → 1.675 (M 256 → 1024) | -0.03; -0.15 | 5892400; 5892402 | default (`LLAMA_PREFILL_BATCH` overrides M) |
+| 9 | per-channel INT8 (format 4): one weight scale per output channel, per-token activations | d8daa2d, 8038f12, f30d00f | no (new format) | -0.3 after 1-5 | 1.299 → 0.905 (same tree, `int8-v3.bin` → `int8-pc-v4.bin`) | -0.39 | 5892421 | opt-in through the model file: fails the HF gate |
+| 1-8 | all | 8359df6-4d52514 (engine sources) | - | 2.19 → ~0.77 prefill | 2.294 → 1.312 (prefill 2.233 → 1.253, derived from tok/s) | -0.98 | 5892439 (5 repeats; 5892420: 2.292 → 1.474) | - |
 
 Where the model was wrong:
 
@@ -141,8 +141,8 @@ TOP/s = 2 × tokens × 32 layers × N × K / phase seconds. Each phase includes 
 
 | Configuration | Job | S | Wqkv | Wo | W13 | W2 | Attention s | Forward s |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| develop 684489b (chunk kernel, M=256, tiled attention) | 5892439 | 1 | 14.6 | 18.4 | 20.3 | 17.7 | 0.465 | 2.342 |
-| develop 684489b | 5892439 | 2 | 19.7 | 18.9 | 44.1 | 31.3 | 0.240 | 1.321 |
+| develop 1c77c18 (chunk kernel, M=256, tiled attention) | 5892439 | 1 | 14.6 | 18.4 | 20.3 | 17.7 | 0.465 | 2.342 |
+| develop 1c77c18 | 5892439 | 2 | 19.7 | 18.9 | 44.1 | 31.3 | 0.240 | 1.321 |
 | final gs64 (pipelined + K blocks, M=1024, AMX attention) | 5892439 | 1 | 21.4 | 21.7 | 26.6 | 22.5 | 0.150 | 1.409 |
 | final gs64 | 5892439 | 2 | 43.9 | 22.6 | 67.1 | 44.8 | 0.083 | 0.733 |
 | final per-channel RTN (`int8-pc-v4.bin`) | 5892439 | 1 | 37.0 | 39.6 | 59.8 | 45.2 | 0.151 | 0.847 |
@@ -169,7 +169,7 @@ The instrumented build counts TSC cycles per phase in each worker (`LLAMA_ATTN_P
 - **phase columns**: worker-seconds / 56 (derived, mean per worker);
 - **sync/idle**: wall minus the mean task time.
 
-`amx0` is commit 15acaa1's kernel and `amx3` the committed one (5debcf4). They give bitwise the same logits.
+`amx0` is commit f86afeb's kernel and `amx3` the committed one (0f0cb44). They give bitwise the same logits.
 
 | Kernel | Prompt, S | Wall s | Pack K/V | Q convert | QK tiles | Mask | Softmax | PV tiles | PV add (O update) | Out | Sync/idle |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -232,9 +232,9 @@ Version 4 checkpoints store one FP32 weight scale per output channel (header gro
 | Artifact | How it was made | Bytes | sha256 | HF gate (rms ≤ 0.2, argmax ≥ 0.9, max ≤ 16) |
 | --- | --- | ---: | --- | --- |
 | `int8-v3.bin` (Q8_0, gs=64) | `export.py --hf … --version 3 --int8` | 8,532,934,912 | (phase 2 artifact) | pass: batched rms 0.116-0.138 (job 5892459), per token 0.111-0.129 (job 5892418) |
-| `int8-pc-v4.bin` (RTN per-channel) | `export.py --hf … --version 3 --int8 --per-channel` (commit 9ca3e7e) | 8,037,591,296 | `64cd68ff…b39abffbc` | **fail**: batched rms 0.342-0.394 (job 5892459), per token 0.336-0.385 (job 5892418), argmax ≥ 0.998, max 14.4 |
-| `int8-rh-v4.bin` (RedHatAI GPTQ W8A8 imported, -128 passed through) | `export.py --hf-w8a8 … --version 3 --int8 --per-channel` (commit c426ca2) | 8,037,591,296 | `c213b9d1…94205cf67a7` | **fail**: batched rms 0.339-0.394 (job 5892459); per token 0.76-0.84 (job 5892418), the -128 values on the VNNI decode GEMV; superseded |
-| `int8-rh-v4b.bin` (the same, -128 → -127) | the same command (commit 75daab3) | 8,037,591,296 | `e1c50e78…cb721061c36` | **fail**: batched rms 0.333-0.404 (job 5892459), per token 0.345-0.390 (job 5892438), argmax ≥ 0.998, max 14.5 |
+| `int8-pc-v4.bin` (RTN per-channel) | `export.py --hf … --version 3 --int8 --per-channel` (commit d8daa2d) | 8,037,591,296 | `64cd68ff…b39abffbc` | **fail**: batched rms 0.342-0.394 (job 5892459), per token 0.336-0.385 (job 5892418), argmax ≥ 0.998, max 14.4 |
+| `int8-rh-v4.bin` (RedHatAI GPTQ W8A8 imported, -128 passed through) | `export.py --hf-w8a8 … --version 3 --int8 --per-channel` (commit 8038f12) | 8,037,591,296 | `c213b9d1…94205cf67a7` | **fail**: batched rms 0.339-0.394 (job 5892459); per token 0.76-0.84 (job 5892418), the -128 values on the VNNI decode GEMV; superseded |
+| `int8-rh-v4b.bin` (the same, -128 → -127) | the same command (commit f30d00f) | 8,037,591,296 | `e1c50e78…cb721061c36` | **fail**: batched rms 0.333-0.404 (job 5892459), per token 0.345-0.390 (job 5892438), argmax ≥ 0.998, max 14.5 |
 
 Export commands (the snapshot paths are local):
 
@@ -264,7 +264,7 @@ What the checkpoint holds, compared with the Hugging Face original:
 - **Weights.** Every int8 matrix is [out, in] with a BF16 [out, 1] scale, about 0.997x of the RTN scale (median). The weights use the full range -128..127.
 - **Weight error is not the measure.** GPTQ minimizes the layer output error, not the weight error. Its weights are farther from the original than RTN's: 0.0206 against 0.0163 relative error for `q_proj` of layer 0, 0.0127 against 0.0118 for `down_proj`. The fake-quant rows below decide.
 
-**The -128 values.** The engine's VNNI kernels (decode GEMV in `src/gemv.c`, the AVX-512 Q8 GEMM in `src/gemm.c`) negate the weight where the activation is negative (`vpdpbusd` multiplies unsigned |x| by signed bytes). Negating -128 wraps to -128, so those kernels assume no weight is -128. The RTN export never writes one. The AMX `tdpbssd` path of the batched prefill is exact for -128: the file with the -128 values passes through gives batched rms 0.339-0.394, against 0.333-0.404 for the mapped file (job 5892459). The per-token path is not: its VNNI GEMV gave 0.76-0.84 on the same file (job 5892418). A model file runs on every path, decode included, so commit 75daab3 maps the checkpoint's -128 values to -127, and the import is no longer exact for them.
+**The -128 values.** The engine's VNNI kernels (decode GEMV in `src/gemv.c`, the AVX-512 Q8 GEMM in `src/gemm.c`) negate the weight where the activation is negative (`vpdpbusd` multiplies unsigned |x| by signed bytes). Negating -128 wraps to -128, so those kernels assume no weight is -128. The RTN export never writes one. The AMX `tdpbssd` path of the batched prefill is exact for -128: the file with the -128 values passes through gives batched rms 0.339-0.394, against 0.333-0.404 for the mapped file (job 5892459). The per-token path is not: its VNNI GEMV gave 0.76-0.84 on the same file (job 5892418). A model file runs on every path, decode included, so commit f30d00f maps the checkpoint's -128 values to -127, and the import is no longer exact for them.
 
 | Tensor type | Values of -128 | Share of the values | Rows holding one | Share of the rows |
 | --- | ---: | ---: | ---: | ---: |
@@ -314,15 +314,15 @@ W2 is the largest single contributor; with GPTQ weights, `all:rh,w2:g64` gives 0
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `int8-pc-v4.bin` (RTN) | - | batched | 0.394 / 14.24 / 0.9985 | 0.361 / 14.24 / 0.9996 | 0.356 / 14.34 / 0.9990 | 0.342 / 14.34 / 0.9998 | fail |
 | `int8-pc-v4.bin` (RTN) | - | per token | 0.385 / 14.40 / 0.9980 | 0.361 / 14.40 / 0.9995 | 0.352 / 14.16 / 0.9985 | 0.336 / 14.16 / 0.9996 | fail |
-| `int8-rh-v4.bin` | c426ca2 (-128 passed through) | batched | 0.394 / 14.39 / 0.9971 | 0.369 / 14.39 / 0.9993 | 0.365 / 14.25 / 0.9995 | 0.339 / 14.25 / 0.9999 | fail |
-| `int8-rh-v4.bin` | c426ca2 (-128 passed through) | per token | 0.798 / 13.88 / 0.9980 | 0.837 / 13.88 / 0.9995 | 0.760 / 11.39 / 0.9980 | 0.795 / 12.13 / 0.9995 | fail |
-| `int8-rh-v4b.bin` | 75daab3 (-128 → -127) | batched | 0.404 / 14.45 / 0.9985 | 0.363 / 14.45 / 0.9996 | 0.355 / 14.27 / 0.9985 | 0.333 / 14.27 / 0.9996 | fail |
-| `int8-rh-v4b.bin` | 75daab3 (-128 → -127) | per token | 0.390 / 14.50 / 0.9995 | 0.360 / 14.50 / 0.9999 | 0.368 / 14.30 / 0.9995 | 0.345 / 14.30 / 0.9999 | fail |
+| `int8-rh-v4.bin` | 8038f12 (-128 passed through) | batched | 0.394 / 14.39 / 0.9971 | 0.369 / 14.39 / 0.9993 | 0.365 / 14.25 / 0.9995 | 0.339 / 14.25 / 0.9999 | fail |
+| `int8-rh-v4.bin` | 8038f12 (-128 passed through) | per token | 0.798 / 13.88 / 0.9980 | 0.837 / 13.88 / 0.9995 | 0.760 / 11.39 / 0.9980 | 0.795 / 12.13 / 0.9995 | fail |
+| `int8-rh-v4b.bin` | f30d00f (-128 → -127) | batched | 0.404 / 14.45 / 0.9985 | 0.363 / 14.45 / 0.9996 | 0.355 / 14.27 / 0.9985 | 0.333 / 14.27 / 0.9996 | fail |
+| `int8-rh-v4b.bin` | f30d00f (-128 → -127) | per token | 0.390 / 14.50 / 0.9995 | 0.360 / 14.50 / 0.9999 | 0.368 / 14.30 / 0.9995 | 0.345 / 14.30 / 0.9999 | fail |
 
-Batched rows: job 5892459 (tree 08d934c, M=1024). Per-token rows: jobs 5892418 and 5892438. Cells give rms / max / argmax against the Hugging Face FP32 logits.
+Batched rows: job 5892459 (tree 9abb7bd, M=1024). Per-token rows: jobs 5892418 and 5892438. Cells give rms / max / argmax against the Hugging Face FP32 logits.
 
 Notes on the import:
-- **The first import was wrong for decode.** Its check for values outside -127..127 took `abs()` of an int8 tensor, which wraps -128 to -128, so the -128 values reached the engine unchanged. On the per-token path the VNNI GEMV negates them wrongly: rms 0.76-0.84, twice the Hugging Face model of the same scheme (0.395), which exposed it. On the batched path the AMX tiles are exact and the same file gives 0.339-0.394. Mapping -128 to -127 (75daab3) brings the per-token path to 0.345-0.390.
+- **The first import was wrong for decode.** Its check for values outside -127..127 took `abs()` of an int8 tensor, which wraps -128 to -128, so the -128 values reached the engine unchanged. On the per-token path the VNNI GEMV negates them wrongly: rms 0.76-0.84, twice the Hugging Face model of the same scheme (0.395), which exposed it. On the batched path the AMX tiles are exact and the same file gives 0.339-0.394. Mapping -128 to -127 (f30d00f) brings the per-token path to 0.345-0.390.
 - **The engine matches the model.** The exact import on the batched path (0.394 at 1S-2048) lands where the Hugging Face model of the same weights and inputs predicts (0.395), and where our RTN file lands. The importer is correct; the scheme fails the gate.
 - **Decision.** Format 4 stays opt-in: a version 3 file runs as before, and a version 4 file must be asked for by name. It does not become a default, because no per-channel file passes the Hugging Face gate. Its speed (P TTFT 0.908 s against 1.312 s for gs=64 on one socket, job 5892439) is the measured price of the gs=64 accuracy.
 
@@ -357,9 +357,9 @@ Notes on the import:
 
 ## 10. Two-socket Wo/W2: the reduction interleaved with the projection (branch `perf/wo-2s-split`)
 
-Commits d8948d2 (profiling), 66bae9a, 9f54e92 and 2da8e3c, on `develop` d1b45bf. The validation rows are in [the validation record](prefill-gap-validation.md), jobs 5892710-5898043.
+Commits a5601ee (profiling), 8f6fe06, e3b57af and a5e63d5, on `develop` 3e864a1. The validation rows are in [the validation record](prefill-gap-validation.md), jobs 5892710-5898043.
 
-### Diagnosis (measured, job 5892710, d8948d2)
+### Diagnosis (measured, job 5892710, a5601ee)
 
 The Wo/W2 phase of P2048 at 2S, split into its parts. Values are ms per prefill (64 calls of M=1024), medians of the 6 socket-runs of 3 profiled runs:
 
@@ -396,9 +396,9 @@ How the interleaved mode works:
 
 ### Results
 
-**Bitwise (measured, jobs 5898022 and 5898042, 9f54e92 / 2da8e3c).** The logits sha256 of develop, `interleaved`, `wo` and `barrier` are identical: 1S and 2S, all 2048 positions of prompt-2048 and the last of prompt-8192. The Hugging Face gate is therefore not needed.
+**Bitwise (measured, jobs 5898022 and 5898042, e3b57af / a5e63d5).** The logits sha256 of develop, `interleaved`, `wo` and `barrier` are identical: 1S and 2S, all 2048 positions of prompt-2048 and the last of prompt-8192. The Hugging Face gate is therefore not needed.
 
-**Where the time went (measured, job 5898024, 9f54e92).** P2048 2S, ms per prefill, medians of the 20 socket-runs of 10 profiled runs. In the interleaved mode the kernel is the phase minus the leader's checks, waits, adds and close (derived).
+**Where the time went (measured, job 5898024, e3b57af).** P2048 2S, ms per prefill, medians of the 20 socket-runs of 10 profiled runs. In the interleaved mode the kernel is the phase minus the leader's checks, waits, adds and close (derived).
 
 | Matrix | Mode | Phase | Kernel | Flag checks | Wait for peer | Add | Close |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -437,7 +437,7 @@ The mode split is per configuration: develop at 0.81 s, the interleaved modes at
 
 **Decode** (job 5898023, 5 repeats) is flat. It takes no new code. 2S: develop 98.5, barrier 97.2, interleaved 97.9 tok/s. 1S: 51.28, 51.21, 51.13.
 
-**UPI bytes rise** (measured over the prefill window, perf stat -I 20, 5 repeats each, 2da8e3c, job 5898043). GB per direction, socket 0 to 1 / socket 1 to 0:
+**UPI bytes rise** (measured over the prefill window, perf stat -I 20, 5 repeats each, a5e63d5, job 5898043). GB per direction, socket 0 to 1 / socket 1 to 0:
 
 | Mode | Socket 0 → 1 | Socket 1 → 0 |
 | --- | ---: | ---: |

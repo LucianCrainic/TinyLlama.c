@@ -2,14 +2,14 @@
 
 > **Measured on an older tree (the earlier 70B comparison work, before the prefill, Wo/W2 and gs32/gs64 kernel work); numbers are not comparable with current-tree measurements.**
 
-Numbers are measured. [The validation record](xengine-70b-validation.md) lists the jobs. The llama3.x.c Q8 rows were re-measured on the current tree (`ee24659`; DDR jobs 5929406 and 5929407, HBM job 5935580). The HBM rows use a different configuration from the old ones (see the table note). Everything else was not re-run on the current tree.
+Numbers are measured. [The validation record](xengine-70b-validation.md) lists the jobs. The llama3.x.c Q8 rows were re-measured on the current tree (`70eb8b8`; DDR jobs 5929406 and 5929407, HBM job 5935580). The HBM rows use a different configuration from the old ones (see the table note). Everything else was not re-run on the current tree.
 
 This comparison pins the same source snapshot, input token IDs, output length and CPU resources. All three engines run FP32 on DDR. llama3.x.c and llama.cpp also run identical numeric Q8_0 weights.
 
 ## Setup
 
 - **Model.** Llama 3.1 70B Instruct, NousResearch mirror revision `d50656ee28e2c2906d317cbbb6fcb55eb4055a84`. The FP32 conversions widen the original BF16 values exactly. llama3.x.c loads v3, llama.cpp loads an F32 GGUF, and vLLM widens the same snapshot at load. [Pinned snapshot](https://huggingface.co/NousResearch/Meta-Llama-3.1-70B-Instruct/tree/d50656ee28e2c2906d317cbbb6fcb55eb4055a84)
-- **Engine versions.** llama3.x.c ran the pre-port revision of jobs **5910133**, **5910211** and **5913407** (the hybrid research tree on top of `1bc9189`) with the project's default Release flags, AVX-512 dispatch and grouped decode attention. llama.cpp uses `b1b770d90d94cad9e9ea5b993bdbc383a522fb28`, built in Release mode with GCC Toolset 14, `GGML_NATIVE=ON`, `GGML_OPENMP=OFF` and `GGML_BLAS=OFF`. vLLM is stock `0.34.0+cpu` from the pinned image. Build and allocation details live in the raw run logs.
+- **Engine versions.** llama3.x.c ran the pre-port revision of jobs **5910133**, **5910211** and **5913407** (the hybrid research tree on top of `94e33c7`) with the project's default Release flags, AVX-512 dispatch and grouped decode attention. llama.cpp uses `b1b770d90d94cad9e9ea5b993bdbc383a522fb28`, built in Release mode with GCC Toolset 14, `GGML_NATIVE=ON`, `GGML_OPENMP=OFF` and `GGML_BLAS=OFF`. vLLM is stock `0.34.0+cpu` from the pinned image. Build and allocation details live in the raw run logs.
 - **Node and memory.** Exclusive CRESCO8 Flat/Quadrant node, two Xeon Max 9480 sockets, 55 cores per socket available to each engine. The three-way track uses DDR and FP32 weights, activations and K/V storage. The C and vLLM engines use socket-local tensor parallelism. The llama.cpp CPU worker pool is pinned across the same cores and uses memory interleaving across the chosen tier.
 - **Requests.** The 547-ID input is the concatenated 512-position warm-up and 35-token prompt from the hybrid pilot. The 2,113-ID input is the AMX campaign prompt. Every engine receives each array as one request, generates 128 greedy tokens, ignores EOS, caps the context at 8,192 and uses a prefill batch limit of 256. One warm-up request per shape precedes three measurements. Prefix caching is disabled for vLLM and each native request starts with an empty logical cache.
 - **Timing.** TTFT starts at request submission with token IDs and stops at the first greedy token. Decode is 127 divided by the time from first to last generated token. The native drivers use the same in-process timer. vLLM uses local streaming HTTP, so its client timings include local server and transport overhead. Startup and checkpoint conversion are outside these measurements.
@@ -37,7 +37,7 @@ Jobs **5910133** (llama3.x.c), **5910177** (vLLM) and **5912354** (llama.cpp) ra
 
 ### Q8_0 with identical quantized weights
 
-**Re-measured on the current tree (`ee24659`, engine defaults, no `LEGACY`; jobs 5929406 gs32 and 5929407 gs64, node `cresco8-hbm14`) for the llama3.x.c rows (the HBM rows come from job 5935580, same node). **The llama3.x.c HBM rows are not the old configuration:** the old row was `hbm-only` with no packed prefill copy; since the AMX packed copy exists, `hbm-only` no longer fits, so the new row keeps weights and KV in HBM and the packed prefill copy in DDR. The llama.cpp rows are unaffected.**
+**Re-measured on the current tree (`70eb8b8`, engine defaults, no `LEGACY`; jobs 5929406 gs32 and 5929407 gs64, node `cresco8-hbm14`) for the llama3.x.c rows (the HBM rows come from job 5935580, same node). **The llama3.x.c HBM rows are not the old configuration:** the old row was `hbm-only` with no packed prefill copy; since the AMX packed copy exists, `hbm-only` no longer fits, so the new row keeps weights and KV in HBM and the packed prefill copy in DDR. The llama.cpp rows are unaffected.**
 
 | Memory | Engine | Prompt tokens | TTFT (s) | Decode (tok/s) |
 | --- | --- | ---: | ---: | ---: |

@@ -179,8 +179,8 @@ cresco8-hbm14 (`environment.txt`, `flat-mode.json`, `test.log`, `phase-results.t
 the Flat-mode check passed and the v2 reports of the 24 benchmark runs were summarized by `summarize_campaign.py`
 (`F2/summary.md`). `PHASE` lists, `expect`, `HF_GATE` and the optional `MODELS` came out of these runs. Not done: the
 acceptance comparison with a `cresco8-kernels.sbatch STAGE=check` run of the same commit. It is not a criterion of
-milestone M1 and stays open. `make test` is green on Linux after the last test fix (jobs 5622322, commit `bc7da43`,
-and 5693907, commit `4385a8a`: `phase-results.txt` records `PASS make-test`; the second job's `test.log` ends with
+milestone M1 and stays open. `make test` is green on Linux after the last test fix (jobs 5622322, commit `4d4a4ee`,
+and 5693907, commit `e192866`: `phase-results.txt` records `PASS make-test`; the second job's `test.log` ends with
 the Python tool tests 22 OK, 1 skipped). Job 5693907 also added `GATE_ENV`/`GATE_TAG` to `validate_models`, so the
 Hugging Face gate can run the engine under another backend environment.
 ## 7. Exit criteria

@@ -1,7 +1,7 @@
 # C1 local validation
 
 Date: 1 November 2026. Branch: the C1 batch-API branch.
-Base: `develop` at `446b680`; reused tensor-manifest implementation: `962dc11`.
+Base: `develop` at `6d21a91`; reused tensor-manifest implementation: `5cdcfbc`.
 Platform: macOS arm64, Apple Clang 21.0.0, `OPENMP=0`, scalar kernels.
 
 ## Results
@@ -11,7 +11,7 @@ Platform: macOS arm64, Apple Clang 21.0.0, `OPENMP=0`, scalar kernels.
 | `make -j4 test` | Pass: 50,314 kernel checks, 20 runtime tests; tooling checks also pass |
 | `make -j4 MODE=sanitize test` | Pass: AddressSanitizer/UndefinedBehaviorSanitizer, 20 runtime and 3 tooling tests |
 | `make test-reference` with existing Python environment | Pass: 4 integration tests, Torch 2.15.0, Transformers 4.57.1 |
-| Independent build of `develop` at `446b680` vs new batched probe | All 12 comparisons bitwise identical, max absolute logit difference 0, argmax agreement 100% |
+| Independent build of `develop` at `6d21a91` vs new batched probe | All 12 comparisons bitwise identical, max absolute logit difference 0, argmax agreement 100% |
 
 The independent-build matrix covers shared and unshared classifiers, FP32, Q8
 W8A8 and Q8 W8A32, 33-token prefixes, and M = 7 and 32. The baseline was built

@@ -93,7 +93,7 @@ user's go-ahead to submit.
 
 ### Cluster results (2026-11-08)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Job 5694402 (commit `4677bd5`).
+cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Job 5694402 (commit `7838bbd`).
 
 - **W8A32** (activations stay FP32, no requantization): one socket against two agrees to 8.3e-6 (1B) and 6.7e-5 (8B),
   argmax 100%, inside the strict 1e-3 budget.
@@ -109,7 +109,7 @@ cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=ch
   8B 86.6 against 49.1 (1.76×).
 - **Re-run of the checks on the final tree** (job 5703488, `repo-decodefix7`): the W8A32 comparison (strict 1e-3) and the
   W8A8 comparison (statistical gate) pass for 1B and 8B, and the placement check passes.
-- **Hugging Face deviation with `LLAMA_SOCKETS=2` (17 November 2026, job 5830325, cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=1`, `SKIP_TEST=1` (`make test` had passed on the hardware in job 5713378), commit `3c554cd` (`develop`)):** recorded against the unchanged
+- **Hugging Face deviation with `LLAMA_SOCKETS=2` (17 November 2026, job 5830325, cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=1`, `SKIP_TEST=1` (`make test` had passed on the hardware in job 5713378), commit `1e6c63d` (`develop`)):** recorded against the unchanged
   atol 1.0 / rtol 0.05 budget, four prompts, per token. W8A32: 1B max 0.28-0.76 (rms 0.046-0.097), 8B max 0.64 (rms 0.055-0.096),
   within the budget, greedy continuations identical. W8A8: 1B max 0.42-1.24 (rms 0.070-0.156), 8B max 1.44 (rms 0.099-0.177), argmax
   100% except one flip on the 13-token multilingual prompt (92.3%, the same flip as one socket); the 1B and 8B W8A8 records exceed

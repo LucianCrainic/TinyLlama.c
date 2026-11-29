@@ -171,7 +171,7 @@ The workload is identical to `scripts/cresco8-kernels.sbatch:116-136` (`short.tx
 
 ### Cluster results (2026-11-01)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`. Job 5622314, commit `58f091a`,
+cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`. Job 5622314, commit `b224487`,
 `results/m1-check-20261101-1..-3` under `~/PFS/lpor` (first job 5622296 failed and is kept as the record of two bugs:
 an `OMP_PROC_BIND` launcher pin and a topology allocation counted as a leak, both fixed). Weights staged in `/dev/shm`
 on HBM node 2, `numactl --cpunodebind=0`, 56 threads, `short.txt`, 128 generated tokens, 3 launches (median [range]).
@@ -192,7 +192,7 @@ on HBM node 2, `numactl --cpunodebind=0`, 56 threads, `short.txt`, 128 generated
   3.5 at 56. `barrier 1000000 56` (random delays) passes.
 - **Hugging Face gate, direct (2026-11-07).** The shared `llama_env` on the cluster already provides torch 2.8.0+xpu,
   transformers 4.55.0 and tiktoken; the earlier "no torch environment" was a wrong lookup. Job 5693907, commit
-  `4385a8a`, 56 threads on socket 0, `LLAMA_BACKEND=teams LLAMA_THREADS=56` (the engine logs `LLAMA_BACKEND=teams`
+  `e192866`, 56 threads on socket 0, `LLAMA_BACKEND=teams LLAMA_THREADS=56` (the engine logs `LLAMA_BACKEND=teams`
   in every probe), budget atol/rtol 1e-3, FP32:
 
   | Model | Prompts | max abs Δlogit | Argmax agreement | Tokenizer / chat template | Generated tokens vs HF |
@@ -200,7 +200,7 @@ on HBM node 2, `numactl --cpunodebind=0`, 56 threads, `short.txt`, 128 generated
   | 1B FP32 | 4 | 2.5e-5 | 100% | match | match (base and instruct) |
   | 8B FP32 | 4 | 1.0e-4 | 100% | match | match (base and instruct) |
 
-  The same gate under the default OpenMP backend (job 5622322, commit `bc7da43`) gave 2.0e-5 (1B) and 1.6e-4 (8B),
+  The same gate under the default OpenMP backend (job 5622322, commit `4d4a4ee`) gave 2.0e-5 (1B) and 1.6e-4 (8B),
   so `teams` is at least as close to Hugging Face as OpenMP. Q8_0 is not repeated under `teams`: it is bitwise
   identical to OpenMP at every position (above), and its Hugging Face deviation is recorded without gating (1B w8a32
   passes its budget; 1B w8a8 exceeds it by 17% on one prompt, 92% argmax agreement, as an OpenMP-backend result;

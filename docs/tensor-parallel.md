@@ -2,7 +2,7 @@
 
 > **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-results-validation.md)). Affected figures below are halved and marked †.
 
-**Status: run (2026-11-17, jobs 5839003 and 5839004, commit 2aad124, node cresco8-hbm14).** The decode campaign of phase B7 ran to
+**Status: run (2026-11-17, jobs 5839003 and 5839004, commit b09ecc9, node cresco8-hbm14).** The decode campaign of phase B7 ran to
 completion for the 1B and 8B models (FP32, W8A8 and W8A32) with 3 repeats: 8 of 8 correctness gates passed, and every profiled
 run is free of the revisit triggers. Provenance and gates: [the validation record](tensor-parallel-validation.md). Plan:
 [B7](plans/B-tensor-parallel/B7-two-socket-decode-campaign.md). Branch: `feature/tp-b7-campaign` (scripts and results documents only).

@@ -1,6 +1,6 @@
 # 70B cross-engine comparison: validation record
 
-**Status: carried over; the llama3.x.c Q8 DDR rows were re-run on `ee24659` (jobs 5929406, 5929407) and HBM rows (job 5935580, a different configuration; see "Re-run on the current tree"), everything else is not re-run.** Provenance of [xengine-70b.md](xengine-70b.md) and of the harness ported with it (`tools/xengine70/`, `scripts/xengine70.sbatch`, the `xengine70-fp32` and `xengine70-q8` targets of the Makefile). The measurements were made on an older tree; the port ran no cluster job (0 node-hours).
+**Status: carried over; the llama3.x.c Q8 DDR rows were re-run on `70eb8b8` (jobs 5929406, 5929407) and HBM rows (job 5935580, a different configuration; see "Re-run on the current tree"), everything else is not re-run.** Provenance of [xengine-70b.md](xengine-70b.md) and of the harness ported with it (`tools/xengine70/`, `scripts/xengine70.sbatch`, the `xengine70-fp32` and `xengine70-q8` targets of the Makefile). The measurements were made on an older tree; the port ran no cluster job (0 node-hours).
 
 ## Provenance
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | Hardware | CRESCO8 Flat/Quadrant node `cresco8-hbm14` for every result job, 2 x Xeon Max 9480, 55 cores per socket available to each engine |
 | Model | Llama 3.1 70B Instruct, NousResearch mirror `d50656ee28e2c2906d317cbbb6fcb55eb4055a84`; FP32 widened exactly from BF16 |
-| Engines | llama3.x.c: the pre-port revision of the jobs below (hybrid research tree on `1bc9189`); llama.cpp `b1b770d90d94cad9e9ea5b993bdbc383a522fb28`; vLLM `0.34.0+cpu` from the pinned image |
+| Engines | llama3.x.c: the pre-port revision of the jobs below (hybrid research tree on `94e33c7`); llama.cpp `b1b770d90d94cad9e9ea5b993bdbc383a522fb28`; vLLM `0.34.0+cpu` from the pinned image |
 | Requests | 547 and 2,113 token IDs (SHA-256 in the document), 128 greedy tokens, context 8,192, batch 256, one warm-up and three measured requests |
 
 ## Jobs
@@ -28,7 +28,7 @@
 
 | Item | Value |
 | --- | --- |
-| Tree | `ee24659` (develop), `scripts/xengine70.sbatch` modes `c-q8` and `c-q8-hbm`, engine defaults, no `LEGACY` (`LLAMA_KERNELS=auto`, AMX prefill) |
+| Tree | `70eb8b8` (develop), `scripts/xengine70.sbatch` modes `c-q8` and `c-q8-hbm`, engine defaults, no `LEGACY` (`LLAMA_KERNELS=auto`, AMX prefill) |
 | Node | `cresco8-hbm14`, exclusive, after the gate job 5929402 |
 | Jobs | 5929406 (gs32 checkpoint, the file of the old rows): DDR cell completed, `hbm-only` cell failed at startup; 5929407 (native gs64 checkpoint): same. 6 min 1 s and 4 min 48 s. 5935580: hybrid HBM cell for both files, 7 min 41 s. About 0.31 node-hours in all |
 | Workloads | the 547- and 2,113-token prompts of the earlier jobs (same SHA-256), 128 greedy tokens, context 8,192, batch 256, one warm-up and three measured requests, two sockets of 55 threads |

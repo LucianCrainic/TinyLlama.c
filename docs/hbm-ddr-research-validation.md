@@ -8,7 +8,7 @@
 | --- | --- |
 | Hardware | CRESCO8 Flat/Quadrant nodes `cresco8-hbm13` and `cresco8-hbm14`, 2 x Xeon Max 9480, 56 GiB HBM budget per socket |
 | Model | Llama 3.1 70B Instruct, NousResearch mirror `d50656ee28e2c2906d317cbbb6fcb55eb4055a84`, v3 Q8_0 with 64-element groups (export job 5892714, SHA-256 in the document) |
-| Engine | `1bc9189` (the placement branch, an ancestor of this tree) for the pilot; the "pre-port revision" of each later job is the earlier 70B comparison work as it stood at that job. Its hashes do not exist in this tree, so the document names the job instead |
+| Engine | `94e33c7` (the placement branch, an ancestor of this tree) for the pilot; the "pre-port revision" of each later job is the earlier 70B comparison work as it stood at that job. Its hashes do not exist in this tree, so the document names the job instead |
 | Raw data | `hbm-ddr-pilots/followup-20261122/70b` and `results/hbm-ddr-research-20261123` in cluster storage; the analysis tools accept both layouts |
 
 ## Jobs
@@ -17,7 +17,7 @@
 | --- | --- | --- | --- |
 | 5892711 | hbm13 | 8B serial-model check, 4 GiB raw read streams | Original pilot results |
 | 5892714 | | 70B checkpoint export | Original pilot results |
-| 5892715 | hbm13 | 70B pilot: HBM-only, hybrid 40/40, DDR-only (`1bc9189`) | Original pilot results |
+| 5892715 | hbm13 | 70B pilot: HBM-only, hybrid 40/40, DDR-only (`94e33c7`) | Original pilot results |
 | 5904620 | hbm14 | Baseline repeats, rotated order, weight and KV spill cells | Matched 70B replication |
 | 5904621 | hbm14 | 8,192 warmed positions, 95 decode steps, different reservations and tier policies | Fixed active history, different reservations and tier policies |
 | 5904622 | second Flat node | AMX pair, three repeats, 2,113-token prompt | AMX packs and reservation pilot |
@@ -39,7 +39,7 @@ The figures [decode](figures/hbm-ddr-decode.svg), [windows](figures/hbm-ddr-wind
 
 | Check | Result |
 | --- | --- |
-| Every research commit hash that does not exist in this tree was replaced by "pre-port revision" and the job id | done; `1bc9189` and `5c0dd56` are in this tree's history and stay |
+| Every research commit hash that does not exist in this tree was replaced by "pre-port revision" and the job id | done; `94e33c7` and `f1c05b3` are in this tree's history and stay |
 | Banner and metric labels (measured, modelled, derived) added; no number changed | done |
 | The tools run on this tree: `tools/hbm_ddr_results.py` and `tools/plot_hbm_ddr.py` import `tools/xengine_summary.py`, whose event names gained the CAS write, context-switch and migration counters | `tests/test_hbm_ddr.py`: phase windows, joint tier bins, low-read spans, the logical bytes per step of the 70B request (73.856 GB of weights and 0.400 GB of KV, as in the document), the new perf event names, the worker sampler on a fake task directory; the plot tool is only compiled (it needs matplotlib) |
 | The research script on this tree: `DRY_RUN=1` environments in `tests/test_hbm_ddr.py` (engine defaults not forced, `LEGACY=1` and explicit options, missing options refused) | pass; no job submitted |

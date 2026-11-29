@@ -17,7 +17,7 @@ portable kernel up to W8A8 rounding flips (§3).
 | L 1S TTFT | — | **8.570 s** | 6.124 s | 1.40 |
 | L 2S TTFT | — | **4.686 s** | 3.558 s | 1.32 |
 
-Medians of 5 interleaved repeats, tree 4d13eb9. The gs32 file is the 8B Q8_0 GGUF of the cross-engine campaign repacked
+Medians of 5 interleaved repeats, tree b377c27. The gs32 file is the 8B Q8_0 GGUF of the cross-engine campaign repacked
 to v3; the gs64 file is `int8-v3.bin`.
 
 ## 1. Design
@@ -51,7 +51,7 @@ per group. gs32 uses half-shape tiles on the same packed data:
 
 | Gate | Job | Result |
 | --- | --- | --- |
-| Local `make test` (emulated AMX) | — | pass, 4d13eb9. q8 unit test: 58,336,971 checks, 0 failures, including gs32 shapes with ragged M and N and K up to 14336 |
+| Local `make test` (emulated AMX) | — | pass, b377c27. q8 unit test: 58,336,971 checks, 0 failures, including gs32 shapes with ragged M and N and K up to 14336 |
 | Cluster `make test` + TSAN of the interleaved-reduction tp tests | 5913456 (repo-4d13eb9) | `make test` rc 0, TSAN 0 race reports |
 | Tiled == chunk, bitwise, all 2048 rows of logits | 5913457 | identical, 1S and 2S |
 | Greedy text, gs32 file | 5913457 | "red, blue, and yellow. These colors are called primary because they cannot be created by mixing", the same as the gs64 file |
@@ -135,7 +135,7 @@ covers gs32 with a padded K split. Swapping the two scale halves fails it by who
 §3 flip contract: at 2S the first difference is one int8 activation in layer 1's QKV input at position 0, with
 x * 127 / amax = -7.499987, one step from the tie. Gate 5913493: make test rc 0, TSAN 0 races.
 
-A/B 5913494 (hbm14), 8B gs32 file, old tree 4d13eb9 (portable GEMV) against 9ce517c, 5 interleaved reps of decode D:
+A/B 5913494 (hbm14), 8B gs32 file, old tree b377c27 (portable GEMV) against 0eb35dd, 5 interleaved reps of decode D:
 
 | S | Configuration | Decode tok/s | TTFT s |
 | ---: | --- | ---: | ---: |

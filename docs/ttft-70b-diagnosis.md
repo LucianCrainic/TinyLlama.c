@@ -3,7 +3,7 @@
 Measurement only: no engine code or default was changed. Numbers are labelled measured (job id and raw file in [ttft-70b-diagnosis-validation.md](ttft-70b-diagnosis-validation.md)) or derived (formula given).
 Question from [plans/hybrid-limits.md](plans/hybrid-limits.md) sections 5.4-5.5 and 7: the 70B 2S hybrid 80/80 TTFT is 12-16 times the AMX-INT8 peak ceiling, with a residual of 0.16-0.20 s per prefill batch (M = 256).
 Setup of every cell: two sockets of 55 threads, `LLAMA_PLACEMENT=hybrid` with weights and K/V in HBM and the AMX packed copy in DDR (`LLAMA_HYBRID_PACKED=ddr`), gs64 checkpoint, engine defaults otherwise
-(AMX-INT8 prefill, AMX attention), context 8192, develop 59f6bc6; the same node (second Flat node) for everything, one job (5935864, 13 min).
+(AMX-INT8 prefill, AMX attention), context 8192, develop cf26544; the same node (second Flat node) for everything, one job (5935864, 13 min).
 
 ## 1. Answer
 

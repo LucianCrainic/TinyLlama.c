@@ -1,6 +1,6 @@
 # Prefill TTFT bimodality (23–24 November 2026)
 
-W8A8 Q8_0 gs=64 P2048 prefill (8B, `int8-v3.bin`, tree 5c0dd56, default knobs). Each process run lands in a fast or a slow mode:
+W8A8 Q8_0 gs=64 P2048 prefill (8B, `int8-v3.bin`, tree f1c05b3, default knobs). Each process run lands in a fast or a slow mode:
 
 | Socket count | Fast mode | Slow mode | Gap |
 | --- | --- | --- | --- |

@@ -2,9 +2,9 @@
 
 > **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-results-validation.md)). Affected figures below are halved and marked †.
 
-**Status: run (9 November 2026); the long-context point is covered by the B7 campaign (17 November 2026).** Job 5713411 on the Flat-mode node, tree 52d35c1, 31 minutes, exit 0, 107 reports,
+**Status: run (9 November 2026); the long-context point is covered by the B7 campaign (17 November 2026).** Job 5713411 on the Flat-mode node, tree 9753611, 31 minutes, exit 0, 107 reports,
 no failed run. The sections below carry the measured numbers; the 8192-token point of this job is invalid (cut at 4096 tokens by the engine's default step
-cap, fixed in 16b7332); the same configuration was measured in B7, see below. Provenance and gates go in
+cap, fixed in 857d96f); the same configuration was measured in B7, see below. Provenance and gates go in
 [the validation record](numa-placement-validation.md). Plan: [A6](plans/A-numa-placement/A6-one-socket-placement-campaign.md). Branch: `feature/numa-a6-campaign`.
 
 Question: what does engine-owned placement (`LLAMA_PLACEMENT=ddr|hbm`, optional `LLAMA_THP=on`) achieve on one socket,
@@ -57,7 +57,7 @@ pages queried):
 | 8B | W8A8 | 21.12 | 34.54 | 50.76 |
 
 **Long-context point (8B FP32, 8192-token prompt): invalid in this job, measured in B7.** The run stopped at 4096 forward passes (`stop: step_limit`, 4096 of 8226 prompt tokens processed, no decode) because
-`run_engine` did not pass `-n`; its figure (16.5 tok/s per-token prefill over 4096 tokens) must not be quoted. Fixed in 16b7332 (`-n 0`). The B7 campaign (jobs 5839003 and 5839004, commit 2aad124, [tensor-parallel.md](tensor-parallel.md)) ran the same configuration with the fix: 8B FP32, engine-owned HBM (`teams`, `LLAMA_PLACEMENT=hbm`), 56 threads, one socket, an 8192-token retained context and 128 timed tokens. Weights (30.0 GB) and KV (2.2 GB) are verified `full` on node 2 with 0 wrong pages. Decode is 13.29 [13.24-13.42] tok/s at that context (16.42 at 512 tokens, 9.66 at 32768); W8A8 28.54 [28.48-28.57]. No separate A6 run was made, since the configuration is identical.
+`run_engine` did not pass `-n`; its figure (16.5 tok/s per-token prefill over 4096 tokens) must not be quoted. Fixed in 857d96f (`-n 0`). The B7 campaign (jobs 5839003 and 5839004, commit b09ecc9, [tensor-parallel.md](tensor-parallel.md)) ran the same configuration with the fix: 8B FP32, engine-owned HBM (`teams`, `LLAMA_PLACEMENT=hbm`), 56 threads, one socket, an 8192-token retained context and 128 timed tokens. Weights (30.0 GB) and KV (2.2 GB) are verified `full` on node 2 with 0 wrong pages. Decode is 13.29 [13.24-13.42] tok/s at that context (16.42 at 512 tokens, 9.66 at 32768); W8A8 28.54 [28.48-28.57]. No separate A6 run was made, since the configuration is identical.
 
 ## Memory traffic (perf, first repeat, whole process)
 

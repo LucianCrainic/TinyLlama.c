@@ -19,22 +19,22 @@ exclusively on one Flat node of the HBM partition (the same node for every job).
 
 ## 2. Jobs and commits
 
-Commits of the branch (from `develop` 59f6bc6): a313020 feature and tests; e51f02e job script and summary tool; 58cbbc7 test fix
-(division by zero on x86 in the test, not the engine); 357d58f script fix (the engine stops at `step_limit`); 40f9537 and 0cbfe45
+Commits of the branch (from `develop` cf26544): d623f27 feature and tests; e56175d job script and summary tool; 5d96667 test fix
+(division by zero on x86 in the test, not the engine); 6b45f5c script fix (the engine stops at `step_limit`); f13be7b and e297e01
 script changes (the `serial-kv80` control cell, a note that lists must not go through `--export`); the commit of this document.
-The engine code (`src/`, `include/`) of every benchmark job is that of a313020 (no engine change after it).
+The engine code (`src/`, `include/`) of every benchmark job is that of d623f27 (no engine change after it).
 
 | job | stage | tree | elapsed | result |
 |---|---|---|---|---|
-| 5935734 | check | e51f02e | 0:46:46 | logits and traces passed; `make test` rc 2 from the test division by zero (fixed in 58cbbc7); state FAILED |
-| 5935771 | check | 357d58f | 1:03:41 | `make test` rc 0; logits 1 distinct digest in each of 8B 1S/2S x decode/batched prefill; traces 8B 1S, 8B 2S, 70B 2S: 3 each, 0 differ |
-| 5935769 | bench 8B 1S | 58cbbc7 | 0:00:31 | failed by script error (the run check rejected the engine's `step_limit` stop); no data |
-| 5935827 | bench 8B 1S fits | 357d58f | 0:20:11 | 18 cells x 5; 108 traces, 0 differ |
-| 5936152 | bench 8B 2S fits | 357d58f | 0:22:58 | 18 cells x 5; 108 traces, 0 differ |
-| 5936167 | bench 70B 2S fits | 357d58f | 2:08:47 | 17 cells x 5; 102 traces, 0 differ |
-| 5935860 | bench 70B 1S spill | 357d58f | 0:41:41 | 6 cells x 5; 36 traces, 0 differ |
-| 5949316 | bench 70B 2S long | a09c63f | 0:05:48 | superseded: `sbatch --export` splits its argument on commas, so only the `serial` cell ran (a09c63f was reverted in 40f9537) |
-| 5949331 | bench 70B 2S long | 0cbfe45 | 0:28:44 | 4 cells x 5; 24 traces, 0 differ; every placement check PASS |
+| 5935734 | check | e56175d | 0:46:46 | logits and traces passed; `make test` rc 2 from the test division by zero (fixed in 5d96667); state FAILED |
+| 5935771 | check | 6b45f5c | 1:03:41 | `make test` rc 0; logits 1 distinct digest in each of 8B 1S/2S x decode/batched prefill; traces 8B 1S, 8B 2S, 70B 2S: 3 each, 0 differ |
+| 5935769 | bench 8B 1S | 5d96667 | 0:00:31 | failed by script error (the run check rejected the engine's `step_limit` stop); no data |
+| 5935827 | bench 8B 1S fits | 6b45f5c | 0:20:11 | 18 cells x 5; 108 traces, 0 differ |
+| 5936152 | bench 8B 2S fits | 6b45f5c | 0:22:58 | 18 cells x 5; 108 traces, 0 differ |
+| 5936167 | bench 70B 2S fits | 6b45f5c | 2:08:47 | 17 cells x 5; 102 traces, 0 differ |
+| 5935860 | bench 70B 1S spill | 6b45f5c | 0:41:41 | 6 cells x 5; 36 traces, 0 differ |
+| 5949316 | bench 70B 2S long | 70db5ba | 0:05:48 | superseded: `sbatch --export` splits its argument on commas, so only the `serial` cell ran (70db5ba was reverted in f13be7b) |
+| 5949331 | bench 70B 2S long | e297e01 | 0:28:44 | 4 cells x 5; 24 traces, 0 differ; every placement check PASS |
 
 Node time (derived, sum of the elapsed times): about 6.0 node-hours of the 12 allowed, one job at a time on one node, nothing
 cancelled. Results directories: `p3-20261125-check`, `-check2`, `-fits-8b-1s` (job 5935769, empty), `-fits-8b-1s-b`, `-fits-8b-2s`,

@@ -89,7 +89,7 @@ Measured on 2026-11-01 on cresco8-hbm14 (Xeon Max 9480, flat mode, GCC 11.4.1,
 5621182. Each run generates 128 tokens after an 86-token prompt. Weights are
 staged into `/dev/shm` with `numactl --membind=2` (HBM) or `--membind=0` (DDR),
 and threads are bound to socket 0 unless noted. `base` is `develop` at
-`2a16a18` (the scalar engine), and `simd` is this branch. "Decode GB/s" is
+`d1a2c38` (the scalar engine), and `simd` is this branch. "Decode GB/s" is
 weight bytes per token × decode tokens/s. HBM and DDR traffic come from uncore
 `hbm_cas_rd`/`ddr_cas_rd` counters over the whole run.
 
@@ -162,7 +162,7 @@ synchronization is a visible part of each token's time.
 
 Two changes followed the campaign above, each measured on hbm14.
 
-**Accumulators in registers (`c494203`).** The VNNI and W8A32 kernels indexed
+**Accumulators in registers (`c296674`).** The VNNI and W8A32 kernels indexed
 fixed-size accumulator arrays with a runtime row count. Both GCC and Clang kept
 those arrays on the stack, so every `vpdpbusd` and FMA went through a store and
 a reload. One force-inlined body per row count (1–4) now keeps them in
@@ -171,7 +171,7 @@ end-to-end effect was small: 8B on HBM went from 45.3 to 46.1 tok/s, W8A32
 gained 7% and 1B about 8% (job 5621207). The share of the HBM ceiling stayed at
 about 66% at every thread count.
 
-**Weight prefetch (`339f170`).** A constant share across thread counts points
+**Weight prefetch (`e7c492a`).** A constant share across thread counts points
 to the memory side. A GEMV microbenchmark on 4 GiB HBM matrices, using 14
 threads and best of 10 passes (job 5621219), separates the effects:
 
@@ -232,7 +232,7 @@ wall time is the phase's time. Reports gain `profile_seconds` per stage, and
 `scripts/cresco8.sbatch STAGE=bench` records one profiled run per cell, and `tools/summarize_campaign.py` shows its top
 phases.
 
-The measurement used job 5621239 (`328760c`) on hbm14. Weights were on HBM
+The measurement used job 5621239 (`8924502`) on hbm14. Weights were on HBM
 node 2, with 56 threads on socket 0, 2 runs, and 127 decode steps after an
 86-token prompt. Unprofiled runs of the same configurations land within ±1.5%,
 so the profiler's own cost is in the noise.

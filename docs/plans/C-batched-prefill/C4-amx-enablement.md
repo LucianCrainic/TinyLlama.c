@@ -160,8 +160,8 @@ FP32 rounding per addition; the hardware's order inside a pair is not specified,
 
 ### Cluster results (2026-11-08)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Jobs 5694396 (commit `44ce282`) and 5694402 (commit `4677bd5`); results `m3-prefill-20261107-2` and `m3-tp-20261107-3`
-under `~/PFS/lpor`; the host reports `amx_tile amx_bf16 amx_int8` and Linux 5.14. The first two attempts (jobs 5694393/5694397, commits `af44c34` and `44ce282`) found three bugs that macOS cannot show and that are fixed: the emulation test targets did not compile where GCC defines the real AVX-512 types, `attention_team` and `batch_team` took their barrier team from a thread-local that workers never set (SIGSEGV with per-thread teams, AVX-512 only), and the placement check of an unreserved global region (tied embedding) failed.
+cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Jobs 5694396 (commit `8a159c9`) and 5694402 (commit `7838bbd`); results `m3-prefill-20261107-2` and `m3-tp-20261107-3`
+under `~/PFS/lpor`; the host reports `amx_tile amx_bf16 amx_int8` and Linux 5.14. The first two attempts (jobs 5694393/5694397, commits `6dbb5f3` and `8a159c9`) found three bugs that macOS cannot show and that are fixed: the emulation test targets did not compile where GCC defines the real AVX-512 types, `attention_team` and `batch_team` took their barrier team from a thread-local that workers never set (SIGSEGV with per-thread teams, AVX-512 only), and the placement check of an unreserved global region (tied embedding) failed.
 
 - **First execution of AMX.** The tile-data permission is granted (`build.amx_permission: granted`), tile configuration
   and release work per worker, and `test-kernels` and the GEMM tests pass with the AMX level selected on 1 and 56 workers

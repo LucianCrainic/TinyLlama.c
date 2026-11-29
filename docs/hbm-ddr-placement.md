@@ -2,8 +2,8 @@
 
 `LLAMA_PLACEMENT=hbm-only|ddr|hybrid` plans every large allocation of a run before any of it exists, admits the plan
 against per-socket, per-tier budgets, reserves one bound arena per (socket, role, tier), and verifies the pages of each
-arena afterwards. The branch `feature/hbm-ddr-placement` added it at 3098383; this document describes the merge into
-`develop` b9b9bbb, which had meanwhile added memory users the planner did not know. Results and job ids are in
+arena afterwards. The branch `feature/hbm-ddr-placement` added it at 60406b0; this document describes the merge into
+`develop` 63446d8, which had meanwhile added memory users the planner did not know. Results and job ids are in
 `docs/hbm-ddr-placement-validation.md`. The knobs are in `docs/configuration.md` (Planned placement). Numbers here are
 labelled measured, derived or modelled.
 
@@ -30,7 +30,7 @@ over-budget fatal error is unchanged and remains the default for `hbm-only`; spi
 
 ## 2. The develop additions and how each is planned
 
-1. **Persistent BF16 K/V copy** (`k_attention_set_kv_bf16`, 5debcf4). On the default placement it is carved from the
+1. **Persistent BF16 K/V copy** (`k_attention_set_kv_bf16`, 0f0cb44). On the default placement it is carved from the
    work region, as on develop. Under a plan it has its own arenas, one copy per layer of
    `k_attention_kv_bf16_bytes(kv heads per socket, head_dim, seq_len, 1)` bytes, in the tier of the layer's caches, so a
    hybrid split keeps a layer's copy beside its K and V. `k_attention_set_kv_bf16_layers` binds each layer's copy and key

@@ -11,18 +11,18 @@ All jobs ran `scripts/concurrent-tier.sbatch` exclusively on one Flat/Quadrant n
 
 | job id | node | commit | stages | repetitions | elapsed |
 |---|---|---|---|---|---|
-| 5916187 | node A | 2959b6b | smoke (failed: a GEMV-shaped region was only 90% populated; fixed) | 1 | seconds |
-| 5916190 | node A | 49c267c | smoke (passed, one and two sockets, both page sizes) | 1 | 0:03 |
-| 5916193 | node A | 94b87bb | frequency check with turbostat | 1 | 0:03 |
-| 5916195 | node A | f62cad3 | smoke, base (3 reps), e1, e2, e6, lat, freq, e5hbm | 7 | 1:29:08 |
-| 5916213 | node B | 6809025 | rep, rep-e5 (the replication points) | 7 | 0:11:21 |
-| 5916429 | node A | 6809025 | e3, e4, e5, e5hbm (the e3 and e4 regions of this job were zero-filled) | 7 | 0:50:23 |
-| 5923181 | node A | 2f8d329 | fillcmp, e3, e4, e5c, e5off, shuffled order inside every process | 7 | 0:32:34 |
-| 5923755 | node A | 63fb770 | freq (turbostat over HBM-only, 48+8, 28+28, DDR-only windows) | 1 | about 0:03 |
-| 5924010 | node A | 0f775a9 | hbmx, e6b, e5alias, e5c2 (second-round checks: baseline extension, real splits, stripe aliasing, row-split worker count), shuffled, observed pinning recorded | 7 | 0:39:58 |
-| 5924011 | node B | 0f775a9 | repe3, repe4, repe5 (shuffled replication of E3, E4, E5) | 7 | 0:13:02 |
-| 5925935 | node A | c9882b1 | e1g, e3g (staggered HBM stripes in splits and interleaved regions), shuffled | 7 | 0:11:46 |
-| 5923753, 5923807 | node A | e7cf313, 63fb770 | pooled summary step (tables and figure) | - | seconds |
+| 5916187 | node A | 7953fb7 | smoke (failed: a GEMV-shaped region was only 90% populated; fixed) | 1 | seconds |
+| 5916190 | node A | ae356d4 | smoke (passed, one and two sockets, both page sizes) | 1 | 0:03 |
+| 5916193 | node A | 7b63bc4 | frequency check with turbostat | 1 | 0:03 |
+| 5916195 | node A | 5968de4 | smoke, base (3 reps), e1, e2, e6, lat, freq, e5hbm | 7 | 1:29:08 |
+| 5916213 | node B | 87f99a7 | rep, rep-e5 (the replication points) | 7 | 0:11:21 |
+| 5916429 | node A | 87f99a7 | e3, e4, e5, e5hbm (the e3 and e4 regions of this job were zero-filled) | 7 | 0:50:23 |
+| 5923181 | node A | fb50e13 | fillcmp, e3, e4, e5c, e5off, shuffled order inside every process | 7 | 0:32:34 |
+| 5923755 | node A | 67de476 | freq (turbostat over HBM-only, 48+8, 28+28, DDR-only windows) | 1 | about 0:03 |
+| 5924010 | node A | 6c24146 | hbmx, e6b, e5alias, e5c2 (second-round checks: baseline extension, real splits, stripe aliasing, row-split worker count), shuffled, observed pinning recorded | 7 | 0:39:58 |
+| 5924011 | node B | 6c24146 | repe3, repe4, repe5 (shuffled replication of E3, E4, E5) | 7 | 0:13:02 |
+| 5925935 | node A | 5cb0b8f | e1g, e3g (staggered HBM stripes in splits and interleaved regions), shuffled | 7 | 0:11:46 |
+| 5923753, 5923807 | node A | 84ac941, 67de476 | pooled summary step (tables and figure) | - | seconds |
 
 Node time used by these jobs is about 4.5 node-hours, against the 30-hour limit. Node A is the node on which every headline number was measured; node B repeated the key points.
 (The node names are in the job logs, not here.) The committed tree at the end of the work is the branch `perf/concurrent-tier-bandwidth`.
@@ -31,7 +31,7 @@ Node time used by these jobs is about 4.5 node-hours, against the 30-hour limit.
 
 Each results directory holds: `environment.txt` (date, kernel 5.14, lscpu, numactl, THP and NUMA-balancing settings, perf version, sudo rights, uncore frequency limits, job description), `build.log`,
 `executables.sha256`, `source-*.sha256` (every source file of the tree), `cfg/<stage>.cfg` (the configurations of each stage, one per line), `raw/<label>.jsonl` (stdout of one process:
-a `start` event, `placement` events, one line per window and socket, and, from commit 1e8ba44 on, an `args` event with the command line, the fill and the shuffle option),
+a `start` event, `placement` events, one line per window and socket, and, from commit 1042c61 on, an `args` event with the command line, the fill and the shuffle option),
 `raw/<label>.perf.csv` (the perf interval series, 100 ms, per socket), `raw/<label>.stderr`, `process-status.tsv` (exit status of every process), `job.stdout`, `exit-status.txt`
 and, after the analysis step, `summary/{tables.md,summary.json,concurrent-tier-bandwidth.png}`. Labels are STAGE-PAGE-rN (page 2m or 4k, repetition N).
 
@@ -347,13 +347,13 @@ Runs without counters: 6 [('e4-4k-r1', 'no burst near the window'), ('e4-4k-r2',
 
 ## 5. Data content (what is and is not recorded)
 
-* Jobs A, B and C (commits f62cad3 and 6809025) have no `--fill` option: the tier regions of E1, E2, E5, E6 and the latency runs were always filled by the socket's own workers with a pseudo-random pattern
+* Jobs A, B and C (commits 5968de4 and 87f99a7) have no `--fill` option: the tier regions of E1, E2, E5, E6 and the latency runs were always filled by the socket's own workers with a pseudo-random pattern
   (`mix64(i) & 0x7f7f...`), and the GEMV shard with int8 values in [-127, 127] from a linear congruential generator and scales 0.002 + 0.0001 x ((row + group) mod 7). The interleaved E3/E4 region of job B was only touched (one byte per page), i.e. zero-filled.
-* From commit 1e8ba44 on, every process prints an `args` event with its command line, the fill and the shuffle option: all 119 processes of jobs 5924010, 5924011 and 5925935 recorded `fill = random` and a shuffled configuration order. Job D (commit 2f8d329) took `--fill` from the job script (`FILL`, default `random`) for every process, and `fillcmp` overrode it per process (`--fill random` or `--fill zero`). The exported job environment and
+* From commit 1042c61 on, every process prints an `args` event with its command line, the fill and the shuffle option: all 119 processes of jobs 5924010, 5924011 and 5925935 recorded `fill = random` and a shuffled configuration order. Job D (commit fb50e13) took `--fill` from the job script (`FILL`, default `random`) for every process, and `fillcmp` overrode it per process (`--fill random` or `--fill zero`). The exported job environment and
   `environment.txt` of job D do not record `FILL`, and the process command line is not in its files: **the fill of the E3, E4 and E5c runs of job D is therefore not recorded in the results.**
   What supports it: the code default (`fill = 0`, random, at that commit and the script default), and the data: the all-HBM point of the rerun E3 (562.1 [555.3-568.5] GB/s, 2 MiB) equals
   `fcrandom-inter-1-0` (565.2 [551.3-572.9]) and differs from `fczero-inter-1-0` (609.0 [604.7-613.1]) and from the zero-filled E3 of job B (602.7 [598.3-633.3]); the E4 HBM-only points (1127.8 [1102.1-1148.8])
-  equal twice the random-data E1 rate. Commit 1e8ba44 added the `args` event; the second-round jobs have it.
+  equal twice the random-data E1 rate. Commit 1042c61 added the `args` event; the second-round jobs have it.
 * The GEMV runs of every job use random weights (zero only in the `fczero-gemv*` points).
 
 ## 6. Other checks

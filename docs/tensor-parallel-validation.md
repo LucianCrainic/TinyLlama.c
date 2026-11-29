@@ -9,7 +9,7 @@
 | Date (UTC) | 2026-11-17. 1B job 5839003: 32 min 39 s, COMPLETED, exit code 0. 8B job 5839004: 2 h 33 min 4 s, COMPLETED, exit code 0, started when the 1B job ended |
 | Node, memory mode | cresco8-hbm14, Flat mode (`flat-mode.json`: DDR nodes 0 and 1, HBM nodes 2 and 3) |
 | Slurm job ID(s) | 5839003 (1B), 5839004 (8B) |
-| Commit | 2aad124 (`develop`, `COMMIT` file in the staged tree `repo-2aad124`; `source-repo-2aad124.sha256`) |
+| Commit | b09ecc9 (`develop`, `COMMIT` file in the staged tree `repo-2aad124`; `source-repo-2aad124.sha256`) |
 | Compiler, flags | gcc 11.4.1 20231218 (Red Hat 11.4.1-3), release mode, `-O3 -fopenmp -pthread` (`build-config-repo-2aad124.txt`, `build-repo-2aad124.log`) |
 | Campaign directory | `b7-20261117-1b` and `b7-20261117-8b` under the results directory (1.5 MB each; 349 files each, 98 JSON reports and 46 perf csv files for 8B) |
 | Script and stage | `scripts/cresco8-tp.sbatch`, `STAGE=bench`, `PHASE=B7`, `SKIP_TEST=1`, `HF_GATE=0`, `B7_THP=off` |

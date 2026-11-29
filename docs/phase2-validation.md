@@ -52,7 +52,7 @@ Python conversion environment: PyTorch 2.8.0+xpu (CPU execution), Transformers
 4.55.0, tiktoken 0.10.0. No package or shared environment was modified.
 
 Sources were cloned from develop at
-`c57fd23fe247b88f2af9811d344898c686094124` and overlaid with an uncommitted
+`fd721988af14b40eff019f28bbd15d74f3acdab5` and overlaid with an uncommitted
 Phase 2 source archive. Those runs used **uncommitted source snapshots**. Every run saves
 the full Git base hash, tracked diff, source SHA256 manifest, compiler recipe,
 Python freeze, scheduler/environment data and artifact hashes. Use those files

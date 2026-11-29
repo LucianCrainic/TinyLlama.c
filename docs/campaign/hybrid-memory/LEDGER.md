@@ -2,7 +2,7 @@
 
 Standing instructions: [`docs/plans/hybrid-memory-manager-prompt.md`](../../plans/hybrid-memory-manager-prompt.md)
 (local, not committed). This file is the manager's memory across sessions. Started 24 November 2026 from `develop` at
-`b9b9bbb`.
+`63446d8`.
 
 ## G1 decision (25 Nov)
 
@@ -17,9 +17,9 @@ DDR, with the spill case (70B 1S, long-context 2S) as the main motivation: model
 
 ## Next action
 
-25 Nov: G1 reported (marginal). Gate on develop 8fec0c8 **passed** (5929332, hbm14: make test rc 0, 3342 s, 0 FAIL/ERROR; manager-read). Running: perf/gemv-stagger 5929336 (hbm13),
+25 Nov: G1 reported (marginal). Gate on develop af75fac **passed** (5929332, hbm14: make test rc 0, 3342 s, 0 FAIL/ERROR; manager-read). Running: perf/gemv-stagger 5929336 (hbm13),
 TSAN q8-emul 5929318 (cpu), P2b cluster checks (hbm14, queued after 5929332). Push develop once TSAN 5929318 is clean (owner name-rule greps first).
-P2b merged ee24659 + step 7 docs dbd8e14 + script fix 119d912 (local; docs/script-only after gate 5929402). perf/gemv-stagger merged 59f6bc6 (opt-in; manager re-derived medians from raw JSON: 2 MiB pages 8B 1S 42.21->44.31, 2S 73.53->74.95, 70B 10.00->10.60 tok/s; 4 KiB no effect; logits sha256 equal across 16 variants). Gate 5935721 on 59f6bc6 (hbm14). TSAN 5929318 **clean** (test-q8 rc 0 13268 s, test-q8-emul rc 0 16287 s, 0 race reports; manager-read). Gate 5935721 on 59f6bc6 **passed** (rc 0, 7 suites OK). **develop pushed cb28b94** (25 Nov; b9b9bbb..cb28b94; tree + log name greps empty). Stagger replicated (5935737, hbm14, manager-read): gs64 8B 1S +4.3%, 2S +1.2%, 70B +5.9%; gs32 +5.2/+1.6/+12.0%; 4 KiB no effect. **Default flip approved by owner (25 Nov)**: bd18928 (default 1, `=0` restores); gate 5935882 **passed** (rc 0, 8 suites OK); merged and pushed with develop. Then 70B C Q8 re-run (step 7), P3, P4.
+P2b merged 70eb8b8 + step 7 docs b67a8e2 + script fix 42e3ba5 (local; docs/script-only after gate 5929402). perf/gemv-stagger merged cf26544 (opt-in; manager re-derived medians from raw JSON: 2 MiB pages 8B 1S 42.21->44.31, 2S 73.53->74.95, 70B 10.00->10.60 tok/s; 4 KiB no effect; logits sha256 equal across 16 variants). Gate 5935721 on cf26544 (hbm14). TSAN 5929318 **clean** (test-q8 rc 0 13268 s, test-q8-emul rc 0 16287 s, 0 race reports; manager-read). Gate 5935721 on cf26544 **passed** (rc 0, 7 suites OK). **develop pushed ff30319** (25 Nov; 63446d8..ff30319; tree + log name greps empty). Stagger replicated (5935737, hbm14, manager-read): gs64 8B 1S +4.3%, 2S +1.2%, 70B +5.9%; gs32 +5.2/+1.6/+12.0%; 4 KiB no effect. **Default flip approved by owner (25 Nov)**: 16a2c4c (default 1, `=0` restores); gate 5935882 **passed** (rc 0, 8 suites OK); merged and pushed with develop. Then 70B C Q8 re-run (step 7), P3, P4.
 
 Older: P1 engineer, P0 recon (inventory, docs), P2 merge and P2b inventory agents launched 24 Nov. Wait for their returns;
 verify P1 (§8) and run the independent review before G1; start downloads and the 70B gs64 conversion once P0 reports
@@ -41,13 +41,13 @@ internet access and existing checkpoints; send the P2b table to the owner for ap
 | Phase | Status | Branch | Agent | Jobs | Node-h |
 | --- | --- | --- | --- | --- | --- |
 | P0 recon | done (reference page: `reference-numbers.md`, spot-checked) | none | haiku x2 | 5916176-78 (debug, ~0.05) | ~0.05 |
-| P1 concurrent bandwidth | **done**, merged 8fec0c8 (local); gate on develop tip running | `perf/concurrent-tier-bandwidth` | sonnet | 5916187, 5916190, 5916193 (smoke), 5916195 (A), 5916213 (C), 5916429 (B), 5923181 (D), 5923753 (summary) | ~2.0 + B |
+| P1 concurrent bandwidth | **done**, merged af75fac (local); gate on develop tip running | `perf/concurrent-tier-bandwidth` | sonnet | 5916187, 5916190, 5916193 (smoke), 5916195 (A), 5916213 (C), 5916429 (B), 5923181 (D), 5923753 (summary) | ~2.0 + B |
 | G1 decision | **MARGINAL** (25 Nov, verified): engine GEMV row split +1.4/+2.3% (node A), +3.9% (node B); raw reads no gain beyond 1-3% | | manager | | |
-| P2 merge placement | fixes done (7 hazards, test each), A/B bitwise PASS 122/122; gate 5916531: TSAN 0 race reports; test-tp and test-q8 clean, test-q8-emul timed out (rc 124) and reruns on cresco8_cpu; make test fails only on the stale guard test fixed in ce43988; 5923182 on ce43988: make test rc 0, A/B equal (1S HBM decode 44.74 vs 44.77, 2S 89.55 vs 89.72; manager-verified); carry-over diff 719232e..ce43988 = tests + docs only. **Open: test-q8-emul TSAN never completed; 20 h cpu-partition rerun refused by the permission system, asked owner** | `merge/hbm-ddr-placement` @719232e | sonnet | 5916198, 5916200 (TSAN caught a real race, fixed 32d93c2), 5916430, 5916531 | ~3.5 |
-| P2b 70B port | **merged** ee24659 (local): steps 1-6 + fidelity note 301df53; owner name-rule greps empty; 5929376 (hbm14): default-path tokens bitwise equal to develop (1S/2S, warm 0/512, profile on); profile fix not visible on 8B (develop exchange not inflated; classifier phase 0.46 vs 0.04 ms/token, cause unconfirmed); 5929377: synthetic decode 50.44/50.49 vs real 52.01 tok/s (-3.0/-2.9%), amx -0.8%, CAS within 1.2%, placement + KV accounting identical (manager-read raw JSON). Gate 5929402 on ee24659 **passed** (make test rc 0, 0 FAIL/ERROR, 7 suites OK). Step 7 done: 70B C Q8 re-run merged dbd8e14 (jobs 5929406/5929407 DDR, 5935580 HBM = hybrid 80/80 packed=ddr; manager re-derived medians from runs.jsonl): DDR gs32 TTFT 2.69/10.22 s, decode 5.93/5.76; HBM 2.60/9.92 s, 10.97/10.12 tok/s; gs64 HBM 11.58/10.71; ids equal to 5910211. Script PLACEMENT/HYBRID_* options 119d912 | `feature/70b-comparison` | sonnet | 5929376, 5929377 | 0.35 |
+| P2 merge placement | fixes done (7 hazards, test each), A/B bitwise PASS 122/122; gate 5916531: TSAN 0 race reports; test-tp and test-q8 clean, test-q8-emul timed out (rc 124) and reruns on cresco8_cpu; make test fails only on the stale guard test fixed in ce68416; 5923182 on ce68416: make test rc 0, A/B equal (1S HBM decode 44.74 vs 44.77, 2S 89.55 vs 89.72; manager-verified); carry-over diff 5396afa..ce68416 = tests + docs only. **Open: test-q8-emul TSAN never completed; 20 h cpu-partition rerun refused by the permission system, asked owner** | `merge/hbm-ddr-placement` @5396afa | sonnet | 5916198, 5916200 (TSAN caught a real race, fixed 4370b32), 5916430, 5916531 | ~3.5 |
+| P2b 70B port | **merged** 70eb8b8 (local): steps 1-6 + fidelity note b0838b3; owner name-rule greps empty; 5929376 (hbm14): default-path tokens bitwise equal to develop (1S/2S, warm 0/512, profile on); profile fix not visible on 8B (develop exchange not inflated; classifier phase 0.46 vs 0.04 ms/token, cause unconfirmed); 5929377: synthetic decode 50.44/50.49 vs real 52.01 tok/s (-3.0/-2.9%), amx -0.8%, CAS within 1.2%, placement + KV accounting identical (manager-read raw JSON). Gate 5929402 on 70eb8b8 **passed** (make test rc 0, 0 FAIL/ERROR, 7 suites OK). Step 7 done: 70B C Q8 re-run merged b67a8e2 (jobs 5929406/5929407 DDR, 5935580 HBM = hybrid 80/80 packed=ddr; manager re-derived medians from runs.jsonl): DDR gs32 TTFT 2.69/10.22 s, decode 5.93/5.76; HBM 2.60/9.92 s, 10.97/10.12 tok/s; gs64 HBM 11.58/10.71; ids equal to 5910211. Script PLACEMENT/HYBRID_* options 42e3ba5 | `feature/70b-comparison` | sonnet | 5929376, 5929377 | 0.35 |
 | Downloads / 70B gs64 conversion | **not needed**: 70B gs64 and gs32 engine files exist (headers checked by manager); sha256 manifest done (job 5916180, cpu partition, 0.2 node-h; 70B gs64 and tokenizer hashes match the record made at conversion) | | haiku | 5916180 | 0.2 |
-| P3 concurrent placement | prototype committed on feature/concurrent-tiers (58cbbc7: LLAMA_HYBRID_SPLIT=rows, DDR_FRACTION, DDR_CORES; one decode team call, last n members serve DDR rows). 5935734 check: logits sha256 1 digest over hbm-only/80-80/r0.1-0.3 (8B 1S/2S), 70B traces equal; its make test failed only on a test div-by-zero fixed in 58cbbc7. Gate 5935771 on 357d58f: make test rc 0, logits 1 digest (8B 1S/2S decode+batch), traces 0 differ (8B 1S/2S, 70B 2S) — manager-read. 5935769 failed on a script check (fixed 357d58f); 5935827 fits-8b-1s-b (manager-read, 5 reps, stagger on): hbm-only 44.05, best rows r0.15/c8 43.55 (-1.1%), P1 point r0.2/c14 42.90 (-2.6%), ddr 24.98: **no gain in the fits case at 8B 1S**. **Spill 5935860 (70B 1S, warm 4096, manager-read): rows-auto f0.254 c20 5.370 tok/s vs serial (59/80 weight layers in HBM) 4.834 = +11.1%; c14 5.321, f0.35-c20 5.333, c28 4.608; ddr 3.173; 36 traces equal. Limits model (cal) predicted serial 4.67, concurrent 5.52 (measured within -3%/+3%).** **Fits 2S (manager-read, 5 reps, all completed, traces 0 differ): 5936152 8B 2S hyb-all-hbm 74.40, best rows r0.15/c8 73.49 (-1.2%), ddr 44.75; 5936167 70B 2S (hybrid 80/80, packed ddr) 10.51, best r0.1/c8 10.27 (-2.3%), ddr 5.88. No gain in the fits case on 1S or 2S; mismatched fraction/cores lose up to 34%.** 5949316 superseded (sbatch --export split the comma lists; only serial ran). **Spill 2S long 5949331 (70B 2S, 64K warm, synthetic KV, manager-read, 5 reps, 24 traces 0 differ, placement PASS): serial (planner: weights 80, KV 37 in HBM) 2.458, serial-kv80 control (weights 23, KV 80) 2.369, rows-auto-c20 (f 0.708) 2.500 = +5.5% vs control, +1.7% vs serial (inside spread); c14 2.249.** Validation doc fc83661; P3 ~6.0 node-h. **Merged 5c86d9d onto develop 08aa16d (opt-in; defaults and default numerics unchanged); gate 5949471 on 5c86d9d passed (make test rc 0, 8 suites OK, hbm14).** Use only for weight spill (DDR_FRACTION=auto, 14-20 DDR cores) | `feature/concurrent-tiers` → develop | | | |
-| P4 limits + baseline | limits doc merged (develop, after 59f6bc6; tests + --check-doc rc 0, TTFT ceiling re-derived by manager: 285 TOP, 0.63 s at 2048). Key: 70B TTFT 12-16x AMX peak; concurrent beats serial only in spill (1S: +15-32% modelled). Campaign started 26 Nov (owner: "Start P4") on feature/hybrid-campaign from develop 0dd18db: C0-C4, C6, C7; C5 deferred (no BF16/INT8 K/V yet, P5); C8 skipped (no Cache-mode node in cresco8_hbm). Reuses P3 5936167 (C3 @4096) and 5935860 (C6 @4096). Cap 40 node-h | `feature/hybrid-campaign` | sonnet | | |
+| P3 concurrent placement | prototype committed on feature/concurrent-tiers (5d96667: LLAMA_HYBRID_SPLIT=rows, DDR_FRACTION, DDR_CORES; one decode team call, last n members serve DDR rows). 5935734 check: logits sha256 1 digest over hbm-only/80-80/r0.1-0.3 (8B 1S/2S), 70B traces equal; its make test failed only on a test div-by-zero fixed in 5d96667. Gate 5935771 on 6b45f5c: make test rc 0, logits 1 digest (8B 1S/2S decode+batch), traces 0 differ (8B 1S/2S, 70B 2S) — manager-read. 5935769 failed on a script check (fixed 6b45f5c); 5935827 fits-8b-1s-b (manager-read, 5 reps, stagger on): hbm-only 44.05, best rows r0.15/c8 43.55 (-1.1%), P1 point r0.2/c14 42.90 (-2.6%), ddr 24.98: **no gain in the fits case at 8B 1S**. **Spill 5935860 (70B 1S, warm 4096, manager-read): rows-auto f0.254 c20 5.370 tok/s vs serial (59/80 weight layers in HBM) 4.834 = +11.1%; c14 5.321, f0.35-c20 5.333, c28 4.608; ddr 3.173; 36 traces equal. Limits model (cal) predicted serial 4.67, concurrent 5.52 (measured within -3%/+3%).** **Fits 2S (manager-read, 5 reps, all completed, traces 0 differ): 5936152 8B 2S hyb-all-hbm 74.40, best rows r0.15/c8 73.49 (-1.2%), ddr 44.75; 5936167 70B 2S (hybrid 80/80, packed ddr) 10.51, best r0.1/c8 10.27 (-2.3%), ddr 5.88. No gain in the fits case on 1S or 2S; mismatched fraction/cores lose up to 34%.** 5949316 superseded (sbatch --export split the comma lists; only serial ran). **Spill 2S long 5949331 (70B 2S, 64K warm, synthetic KV, manager-read, 5 reps, 24 traces 0 differ, placement PASS): serial (planner: weights 80, KV 37 in HBM) 2.458, serial-kv80 control (weights 23, KV 80) 2.369, rows-auto-c20 (f 0.708) 2.500 = +5.5% vs control, +1.7% vs serial (inside spread); c14 2.249.** Validation doc 14b3424; P3 ~6.0 node-h. **Merged 9f9538d onto develop 66aac5a (opt-in; defaults and default numerics unchanged); gate 5949471 on 9f9538d passed (make test rc 0, 8 suites OK, hbm14).** Use only for weight spill (DDR_FRACTION=auto, 14-20 DDR cores) | `feature/concurrent-tiers` → develop | | | |
+| P4 limits + baseline | limits doc merged (develop, after cf26544; tests + --check-doc rc 0, TTFT ceiling re-derived by manager: 285 TOP, 0.63 s at 2048). Key: 70B TTFT 12-16x AMX peak; concurrent beats serial only in spill (1S: +15-32% modelled). Campaign started 26 Nov (owner: "Start P4") on feature/hybrid-campaign from develop 5828949: C0-C4, C6, C7; C5 deferred (no BF16/INT8 K/V yet, P5); C8 skipped (no Cache-mode node in cresco8_hbm). Reuses P3 5936167 (C3 @4096) and 5935860 (C6 @4096). Cap 40 node-h | `feature/hybrid-campaign` | sonnet | | |
 | P5 gap loop | TTFT diagnosis merged (develop, local): 70B hybrid 80/80 packed=ddr gs64, driver medians (manager-read) P=2113 7.915 s @M=256 vs 5.603 @M=1024, P=547 2.106 vs 1.609; GEMM 89% at 40.8 TOP/s (9% AMX peak), 57.5 at M=1024; W1/W3 carries the per-batch cost (0.37 s/batch); packed copy read ~2.4x per M=256 batch from DDR; 8B packed hbm=ddr. Next: W1/W3 shard-shape gemm_bench (L3 capacity hypothesis), xengine row at M=1024 | | sonnet | 5935737, 5935864 | ~1.8 |
 
 ## Decisions
@@ -61,10 +61,10 @@ internet access and existing checkpoints; send the P2b table to the owner for ap
 | 24 Nov | No downloads: the 70B HF snapshot (community mirror, rev d50656ee, 30 shards hashed at download) and the gs64 (22 Nov) and gs32 (24 Nov) engine files already exist; only a sha256 manifest and provenance check are run | D1 asks for files, not for re-downloads |
 | 24 Nov | Engine checkpoints stay in scratch; protection against a purge is the manifest plus the recipe (HF rev d50656ee, whose 30 shard hashes match the hub's; conversion jobs 5892714 gs64, 5910127/5910128/5910181 FP32/GGUF/gs32) | Store area quota is 100 GB hard with ~47 GB free; the two 70B Q8 files are 154 GB |
 | 24 Nov | E3 uses `mbind` per chunk | Flat-node kernel is 5.14 (RHEL 9.4), no `weighted_interleave` sysfs |
-| 25 Nov | Gate 5916531 (tree 719232e) HW make test rc=2, only the stale guard-list test fixed in ce43988; HW make test reruns on ce43988, TSAN carries over if src unchanged | §8: gates on the final tree |
+| 25 Nov | Gate 5916531 (tree 5396afa) HW make test rc=2, only the stale guard-list test fixed in ce68416; HW make test reruns on ce68416, TSAN carries over if src unchanged | §8: gates on the final tree |
 | 25 Nov | P2 lands by `merge --no-ff merge/hbm-ddr-placement` into develop with the gate id in that message; no history rewrite of the branch | §10: no rewrites |
 | 25 Nov | P2 needs an extra A/B on the HBM path (1S HBM, ~51 tok/s) | Its 1S A/B used the default file/DDR placement (~14 tok/s) |
-| 25 Nov | P2 merged into develop (117cd0d) on owner's word with test-q8-emul TSAN incomplete; ledger branch merged (066a00d); both owner name-rule greps empty; push held until TSAN 5929318 is clean | D5: push only what passed every gate |
+| 25 Nov | P2 merged into develop (748f989) on owner's word with test-q8-emul TSAN incomplete; ledger branch merged (7390e25); both owner name-rule greps empty; push held until TSAN 5929318 is clean | D5: push only what passed every gate |
 | 24 Nov | Node allocation: P1 owns Flat node hbm14; P2 gates use hbm13; P1's cross-node replication on hbm13 is scheduled by the manager | One job per Flat node; benchmark A/Bs stay on one node |
 
 ## P0 findings (24 Nov)
@@ -203,12 +203,12 @@ the mirror's file list and sizes match it.
 | # | Question | State |
 | --- | --- | --- |
 | Q2 | Is there a non-purged area larger than 100 GB for the 70B engine files, and what is the scratch purge policy? (not blocking) | open |
-| Q3 | test-q8-emul TSAN: owner said merge now; run afterwards | answered 25 Nov: merged 117cd0d; TSAN job 5929318 (cresco8_cpu, 12 h) submitted; push of develop held until it reports 0 races |
+| Q3 | test-q8-emul TSAN: owner said merge now; run afterwards | answered 25 Nov: merged 748f989; TSAN job 5929318 (cresco8_cpu, 12 h) submitted; push of develop held until it reports 0 races |
 | Q1 | The P2b inventory: port all of the earlier 70B comparison work from its tip in 7 steps (profile fix, synthetic KV + primer, tools, research sbatch, 70B cross-engine harness, docs with older-tree banner, optional 70B Q8 re-run); the two duplicate commits of the synthetic-KV variant dropped | **approved by owner 24 Nov: all seven steps, including the optional 70B Q8 re-run** |
 
 ## Synthetic K/V fidelity failure (26 Nov, manager-read)
 
-- 5950121 (70B 2S hyb80, tree 47c08fb, hbm13): decode at 32768 real 7.217/7.202/7.150 against synthetic (PRIME 1024)
+- 5950121 (70B 2S hyb80, tree 5bdaa80, hbm13): decode at 32768 real 7.217/7.202/7.150 against synthetic (PRIME 1024)
   3.870/3.898/3.688 tok/s, **-46%**, not the documented ~3%. Same windows (35 prompt, 95 steps), same placement and 2 MiB
   coverage, same CAS bytes per step (~47 GB per socket at 32 B per HBM CAS); **corrected:** not slower compute. The
   synthetic window holds one ~11-14 s near-idle span (HBM reads ~1 GB/s) starting ~5 s into decode; outside it both runs
@@ -223,7 +223,7 @@ the mirror's file list and sizes match it.
 
 ## P4 C0 (8B) verified (26 Nov)
 
-- 5950120 (hbm14, tree 47c08fb, 1:37:00): 180 timed runs completed, placement PASS, traces 1 distinct per group, pause
+- 5950120 (hbm14, tree 5bdaa80, 1:37:00): 180 timed runs completed, placement PASS, traces 1 distinct per group, pause
   scan 239/240 clean (one 2S TTFT run 0.31 s idle in prefill). Manager re-derived 8 decode and 3 TTFT medians from raw
   JSON: all equal to the agent's table (e.g. 1S hbm-only d4096 44.13 [43.97-44.14], 2S ddr d32768 25.54, 1S rows r0.1
   c14 d32768 21.25, 2S hbm-only TTFT 2048 0.822 [0.700-0.879]).
@@ -231,26 +231,26 @@ the mirror's file list and sizes match it.
   the planned byte fraction within 0.5 pp. No concurrent cell beats all-HBM (best -3.0% 1S, -3.5% 2S), as in P3.
 - Stop rule: 1S rows r0.1/r0.2 at 32768 are 1.36/1.35 of the library concurrent ceiling (faster than modelled). Cause
   (derived): the library charges K/V at the reduced per-group rate, the engine splits only the GEMV and runs attention
-  on all cores. Engine-form ceiling added to the summary tool (aae7b69), rows cells 0.92-1.15; library formula to be
+  on all cores. Engine-form ceiling added to the summary tool (13e751b), rows cells 0.92-1.15; library formula to be
   corrected in hybrid-limits (pending).
-- Fix fix/synthetic-kv-fidelity 571e182 + docs 813d222 (LLAMA_SYNTHETIC_KV_MIN_SECONDS, default 30; SYNTHETIC_KV build
+- Fix fix/synthetic-kv-fidelity b68b823 + docs 9738a71 (LLAMA_SYNTHETIC_KV_MIN_SECONDS, default 30; SYNTHETIC_KV build
   only). Validation 5950963 (hbm14, diag script, manager-read): real 7.166/7.141, min30 7.188/7.230/7.197 (+0.9%),
   but the min0 control 7.220 did **not** pause (0/6 runs idle > 0.1 s), against 4/4 paused runs under
   hybrid-campaign.sbatch in 5950121. Suspect: something the campaign script runs next to the engine; analysis
-  delegated. Gate 5950966 on 813d222 (hbm14). P4 synthetic cells stay held.
+  delegated. Gate 5950966 on 9738a71 (hbm14). P4 synthetic cells stay held.
 - **Correction (manager re-read):** the min0 control of 5950963 did pause, in its prefill (6.34 s against 0.70-0.82 s in
   the other 5 runs; TTFT 6.40 s). Per-0.5 s /proc samples show one all-CPU kernel-mode span (sys ~80% of ticks, all
   threads R, no vmstat counter moving) in every run of 5950963, 5950121 and the 8B hbm01 jobs: 6.5-14 s long, starting
   3.4-10.3 s after the first forward; not script-, perf-, node- or data-specific. Cause open (needs root for stacks).
   The fix is validated: min30 put the span in the primer in 3/3 runs (prefill 0.81-0.82 s, decode 7.188-7.230,
-  slowest step <= 0.19 s). Docs correction 888e676.
+  slowest step <= 0.19 s). Docs correction 0811f8f.
 - **Consequence for TTFT cells:** a short default-build run can have the span inside its timed prefill (70B 6.4 s TTFT
   against 0.8 s). Every TTFT cell must pass the pause scan on its prefill window; a guard for the default build is a
   design question for P4 (opt-in only).
 
 ## P4 C1/C2/C7 verified (27 Nov)
 
-- 5950121 (hbm13, 47c08fb, 2:02:25, 64 runs, 0 failed, traces equal, placement PASS). Manager re-derived all 14 cell
+- 5950121 (hbm13, 5bdaa80, 2:02:25, 64 runs, 0 failed, traces equal, placement PASS). Manager re-derived all 14 cell
   medians from raw JSON; all equal the agent's table. Decode (clean, real fills): c1 hyb80 d4096 10.51 [10.41-10.52]
   (0.95 of calibrated ceiling), d32768 7.20 (0.89); c2 ddr d4096 5.89 (0.98), d32768 4.65 (0.95). CAS bytes per token
   at 32768 ~13% above weights + K/V (96 vs 84.6 GB, derived, unexplained: open item).
@@ -260,14 +260,14 @@ the mirror's file list and sizes match it.
   c1 6.556 (3/3), c2 ddr 6.210 (2/3), c7 amx 7.038 (3/5). Decision (manager): opt-in LLAMA_BENCH_PREWARM_SECONDS
   (feature/bench-prewarm, bitwise-equivalence test required), TTFT cells rerun with it; cold-process TTFT reported
   separately.
-- Running: 5962577 (hbm13: c3, c4, synthetic reruns; tree 787a714), 5962578 (hbm14: c6). ~11 of 40 node-h committed.
-- C6 5962578 (hbm14, 787a714, 1:02:27, manager-read, 5 reps, d32768): serial (w64 kv0) real 3.433 / synthetic 3.460
+- Running: 5962577 (hbm13: c3, c4, synthetic reruns; tree 9496baf), 5962578 (hbm14: c6). ~11 of 40 node-h committed.
+- C6 5962578 (hbm14, 9496baf, 1:02:27, manager-read, 5 reps, d32768): serial (w64 kv0) real 3.433 / synthetic 3.460
   (+0.8%, fix holds, slowest step <= 0.42 s); serial-kv80 (w28 kv80) 2.975 (-14%); rows-auto-c20 (w80 kv80, f 0.643)
   2.769 (-20%); ddr 2.480 (-28%). At 1S long context the planner default (weights HBM, K/V DDR) beats every K/V-in-HBM
   cell; rows-kvmatch (K/V as serial) added for a fair test, queued on hbm14 after the prewarm gate.
-- Prewarm knob feature/bench-prewarm e73408d (opt-in LLAMA_BENCH_PREWARM_SECONDS): check 5962596 running (hbm14),
+- Prewarm knob feature/bench-prewarm d6e5779 (opt-in LLAMA_BENCH_PREWARM_SECONDS): check 5962596 running (hbm14),
   gate 5962597 queued.
-- Prewarm check 5962596 (hbm14, e73408d, 30:58, manager-read): 70B 2S TTFT S=0 vs S=30, 3 reps interleaved. amx t2048
+- Prewarm check 5962596 (hbm14, d6e5779, 30:58, manager-read): 70B 2S TTFT S=0 vs S=30, 3 reps interleaved. amx t2048
   5.26/5.99/5.28 vs 5.15/5.96/5.28 (pause falls in decode either way); amx t8192 33.8/37.6/32.2 vs 24.0/26.5/24.0;
   avx512 t2048 44.6/49.7/47.1 vs 37.5/37.8/37.3. Kernel-mode spans of 7.5-12 s inside every S=0 t8192/avx512 window,
   none with S=30. 9/9 S=30 traces identical to S=0. (Its CAS idle column is not usable for prefill: packed=ddr prefill
@@ -276,7 +276,7 @@ the mirror's file list and sizes match it.
 
 ## P4 C3/C4 verified (27 Nov)
 
-- 5962577 (hbm13, 787a714, 3:36:26, 106 runs [87 timed + 19 profiled; "126" earlier counted plan JSONs too], 0 failed, traces equal). Manager re-derived every cell median from raw
+- 5962577 (hbm13, 9496baf, 3:36:26, 106 runs [87 timed + 19 profiled; "126" earlier counted plan JSONs too], 0 failed, traces equal). Manager re-derived every cell median from raw
   JSON; 70B 2S decode tok/s, 5 reps unless noted, spread <= 1%. Synthetic slowest decode step <= 0.47 s in every run
   (guard 1 s); CAS/kernel-mode pause scan on these windows left to the P4 agent's summary.
 - Fits case, real fill d32768: serial (w80 kv80) 7.199; rows f0.1 c8 7.115 (-1.2%); rows f0.2 c14 7.140 (-0.8%).
@@ -293,7 +293,7 @@ the mirror's file list and sizes match it.
 - Correction (manager-checked from 5962577 JSON): the "~13% CAS bytes above weights + K/V" note under C1/C2/C7 was an
   arithmetic error. K/V is FP32, 21.56 GB active over both sockets at 32768 (BF16 copy 10.79 GB on top); owned weights
   73.86 GB; sum 95.4 GB against 96.07 GB CAS per token (70B DDR): closes within 0.7%. Open item withdrawn.
-- P4 agent 0d39217 (feature/hybrid-campaign, manager-checked: 40 unit tests pass, --check-doc passes, owner name-rule
+- P4 agent 59b5ac5 (feature/hybrid-campaign, manager-checked: 40 unit tests pass, --check-doc passes, owner name-rule
   greps empty): pause scan of 5962577 finds no idle span >= 0.5 s in any decode window; stop rule: measured/ceiling
   0.87-1.02, none beyond 30%. hybrid_limits concurrent formula corrected (only the GEMV splits, K/V at the full-socket
   rate of its tier): 70B 1S concurrent over serial now +19/+20/+14/+6% at 4096/32768/65536/131072 (peak), 2S 131072 +8%.
@@ -301,7 +301,7 @@ the mirror's file list and sizes match it.
   changed). Results draft docs/hybrid-memory-results.md section 5 (C3/C4) plus validation doc.
 - Next: DDR cores x fraction grid at 98304/131072 on the kvmatch K/V layers (model predicts +5 to +8% over serial at
   48+8 f 0.15 and 40+16 f 0.28; every measured rows cell used 20 DDR cores), ~1.5 node-h on hbm13.
-- c4g restaged by P4 agent (0221a93, manager-checked: staged tree hash equals git archive, 43 unit tests pass, owner
+- c4g restaged by P4 agent (71cef31, manager-checked: staged tree hash equals git archive, 43 unit tests pass, owner
   name-rule greps empty). Cells per context (d98304s, d131072s): serial-w80 anchor; rows-kvfit c16 f0.28 and c8 f0.15
   (K/V layers = largest the planner admits at that split, searched by --plan-only); rows-kvmatch c16 f0.28 and c8
   f0.15 (null controls). Expected K/V layers 62/51 (98304), 46/38 (131072). Model (calibrated) predicts only +2.7% and
@@ -312,15 +312,15 @@ the mirror's file list and sizes match it.
   rows split keeps in HBM per layer). Predictions from the real plans (calibrated tok/s): 98304 serial 4.758, kvfit
   4.839 (+1.7%) / 4.788 (+0.6%), kvmatch 4.736 / 4.735; 131072 serial 3.929, kvfit 3.980 (+1.3%) / 3.946 (+0.4%),
   kvmatch 3.914 / 3.913. Grid 5963869 running; expected effect now at the edge of the C3/C4 run-to-run spread (<= 1%).
-- kvfit miss explained (P4 agent 96a20ed, manager-checked against the c16 f0.28 d98304s plan JSON): a K/V layer in HBM
+- kvfit miss explained (P4 agent 2a683d1, manager-checked against the c16 f0.28 d98304s plan JSON): a K/V layer in HBM
   is three arenas (K, V, BF16 copy for AMX attention), 605.6 MB at 98560 positions; the agent's fit used two. HBM
   weights arena = 36.928 GB minus the DDR rows arena (26.840 GB at f 0.28, exact). No engine finding: the planner
   charges HBM only for HBM bytes. hybrid_limits now reproduces every planner count (56/37/28 serial, 54/46 and 40/34
   rows, 1S 64/0, auto fractions 0.266/0.711/0.643); 54 unit tests pass, --check-doc passes, greps empty. 70B 2S
   HBM-resident edge with FP32 K/V + BF16 copy: 46k positions (was 69k). Open: agent quotes +2.7%/+2.0% for kvfit c16
   where the job's .pred files say +1.7%/+1.3%; reconciliation requested before the grid results are read.
-- Reconciled (48459ce, docs only): the +2.7%/+2.0% were the agent's pre-run layer guesses (62/46), not a library change.
-  96a20ed leaves the throughput formula unchanged; all ten c4g plan predictions recomputed at 96a20ed equal the job's
+- Reconciled (bf14024, docs only): the +2.7%/+2.0% were the agent's pre-run layer guesses (62/46), not a library change.
+  2a683d1 leaves the throughput formula unchanged; all ten c4g plan predictions recomputed at 2a683d1 equal the job's
   .pred files to the last digit. Predictions stand: kvfit c16 +1.7%/+1.3%, c8 +0.6%/+0.4%, kvmatch -0.4/-0.5%.
 
 ## P4 c4g, C6b, TTFT + h1 verified (28 Nov)
@@ -328,7 +328,7 @@ the mirror's file list and sizes match it.
 Manager re-derived every median from raw JSON. Slurm accounting was unavailable at check time (authentication errors
 on the login node); completion confirmed from job logs, `finished` lines and per-run JSON status.
 
-- c4g 5963869 (hbm13, 0221a93, 50 runs + 2 profiles, 0 failed, traces equal, slowest step <= 0.42 s). 70B 2S decode
+- c4g 5963869 (hbm13, 71cef31, 50 runs + 2 profiles, 0 failed, traces equal, slowest step <= 0.42 s). 70B 2S decode
   tok/s, 5 reps, spread <= 0.8%. Serial-w80 4.177 (98304) / 3.430 (131072), equal to C4 (4.186 / 3.420): no drift.
   98304: kvfit c16 f0.28 (kv54) 4.149 (-0.7%), kvfit c8 f0.15 (kv46) 4.152 (-0.6%), kvmatch c16 4.113 (-1.5%),
   kvmatch c8 4.130 (-1.1%). 131072: kvfit c16 (kv40) 3.406 (-0.7%), kvfit c8 (kv34) 3.396 (-1.0%), kvmatch c16 3.361
@@ -353,7 +353,7 @@ on the login node); completion confirmed from job logs, `finished` lines and per
   explicit-min 5.193. Manager confirmed the cells differ (topology classification numaperf vs explicit; perf events
   10 vs 3). Harness ruled out: the ~20% TTFT gap was cold-process start (no prewarm). P4 5950121's 6.56 s matches the
   cold median here (6.44). Prewarmed TTFT is the reported figure; cold TTFT reported separately with its spread.
-- P4 write-up 8574370 (feature/hybrid-campaign; manager-checked: unit tests pass, --check-doc passes, owner name-rule
+- P4 write-up 245bf24 (feature/hybrid-campaign; manager-checked: unit tests pass, --check-doc passes, owner name-rule
   greps empty on tree and log). Agent medians equal the manager's; C6b d4096 gain +10.35% unrounded (doc quotes
   +10.4%). Pause scan: no flagged span in any decode window (c4g 0/52, C6/C6b 0/112, C0 0/240) or prewarmed TTFT prefill
   (0/47); flagged only in cold cells (c1 t2048c 2/5, t8192c 5/5) and the void 5950121 cells. Stop rule: none beyond 30%

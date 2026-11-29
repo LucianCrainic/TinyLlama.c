@@ -1,17 +1,17 @@
 # Validation of the planned-placement merge (24 November 2026)
 
-Companion of `docs/hbm-ddr-placement.md`. Merge of `feature/hbm-ddr-placement` 1bc9189 into `develop` b9b9bbb on
-`merge/hbm-ddr-placement`; final tree ce43988 (section 1 lists the three trees tested and why the ThreadSanitizer results of
+Companion of `docs/hbm-ddr-placement.md`. Merge of `feature/hbm-ddr-placement` 94e33c7 into `develop` 63446d8 on
+`merge/hbm-ddr-placement`; final tree ce68416 (section 1 lists the three trees tested and why the ThreadSanitizer results of
 the middle one carry over). Numbers are measured unless labelled. Hardware: CRESCO8 Flat node (dual Xeon Max 9480, gcc 11.4, `-O3`), 8B checkpoints (int8 gs 64 `int8-v3`,
 FP32 `fp32-v3`, gs 32 `q8-gguf-8b-v3`, per-channel `int8-pc-v4`).
 
 ## 1. Jobs
 
-Trees: A = sources of 33a7fa4; B = 719232e (A plus 32d93c2, the main-thread KV table); C = ce43988 (B plus a test and a
+Trees: A = sources of fb066a6; B = 5396afa (A plus 4370b32, the main-thread KV table); C = ce68416 (B plus a test and a
 document change only):
 
 ```
-$ git diff --stat 719232e ce43988
+$ git diff --stat 5396afa ce68416
  docs/hbm-ddr-placement-validation.md | 2 +-
  tests/test_tp.py                     | 3 +--
 ```
@@ -20,16 +20,16 @@ No `src/`, `include/` or `Makefile` change, so the ThreadSanitizer results of tr
 
 | job | node | what | tree | outcome |
 |---|---|---|---|---|
-| 5916198 | hbm13 | `p2-merge-ab`: bitwise logits and token traces develop against merged, 5-repeat benchmark, planned modes with `check_placement.py --planned`, gs 32 and per-channel files, 70B plan-only | b9b9bbb, A | 122 PASS, 2 FAIL, both a defect of the job script (plan-only of `hbm-only` and `ddr` was given `LLAMA_HYBRID_KV_HBM_LAYERS`, refused outside `hybrid`) |
-| 5916200 | hbm13 | `p2-merge-gate`: `make test`, ThreadSanitizer (gcc-toolset-14) | A | `make test` rc 0 (3339 s). **ThreadSanitizer found a data race**: 100 reports, all `memory_alloc` called from `setup_socket` by both socket coordinators (the legacy KV table), racing on the allocation counters. Job cancelled; fixed in 32d93c2 (the table is built on the main thread) |
-| 5916430 | hbm13 | `p2-merge-ab` again | b9b9bbb, B | 122 PASS, 0 FAIL (plan-only included) |
-| 5916531 | hbm13 | `p2-merge-gate`: `make test` on socket 0, ThreadSanitizer of `test_tp.py`, `test-q8`, `test-q8-emul`, plan-only of the three placements | B | `make test` rc 2: the one failure is `test_planned_split_kv_prefault_and_exchange`, whose guard list was stale after 32d93c2 (fixed in ce43988; every other suite OK). TSAN: `test_tp.py` 47 tests, 1 failure (the same stale list), 0 ThreadSanitizer warnings; `test-q8` rc 0 (14678 s); `test-q8-emul` rc 124, **timed out at the 16200 s cap, not a pass**; files with race reports: 0; plan-only hbm-only, ddr, hybrid rc 0 |
-| 5923182 | hbm13 | `p2-merge-final`: `make test` on socket 0, then the interleaved 5-repeat A/B with 1S on HBM and 2S at the defaults | b9b9bbb, C | `make test` rc 0 (3344 s); A/B 0 fails (section 4b) |
+| 5916198 | hbm13 | `p2-merge-ab`: bitwise logits and token traces develop against merged, 5-repeat benchmark, planned modes with `check_placement.py --planned`, gs 32 and per-channel files, 70B plan-only | 63446d8, A | 122 PASS, 2 FAIL, both a defect of the job script (plan-only of `hbm-only` and `ddr` was given `LLAMA_HYBRID_KV_HBM_LAYERS`, refused outside `hybrid`) |
+| 5916200 | hbm13 | `p2-merge-gate`: `make test`, ThreadSanitizer (gcc-toolset-14) | A | `make test` rc 0 (3339 s). **ThreadSanitizer found a data race**: 100 reports, all `memory_alloc` called from `setup_socket` by both socket coordinators (the legacy KV table), racing on the allocation counters. Job cancelled; fixed in 4370b32 (the table is built on the main thread) |
+| 5916430 | hbm13 | `p2-merge-ab` again | 63446d8, B | 122 PASS, 0 FAIL (plan-only included) |
+| 5916531 | hbm13 | `p2-merge-gate`: `make test` on socket 0, ThreadSanitizer of `test_tp.py`, `test-q8`, `test-q8-emul`, plan-only of the three placements | B | `make test` rc 2: the one failure is `test_planned_split_kv_prefault_and_exchange`, whose guard list was stale after 4370b32 (fixed in ce68416; every other suite OK). TSAN: `test_tp.py` 47 tests, 1 failure (the same stale list), 0 ThreadSanitizer warnings; `test-q8` rc 0 (14678 s); `test-q8-emul` rc 124, **timed out at the 16200 s cap, not a pass**; files with race reports: 0; plan-only hbm-only, ddr, hybrid rc 0 |
+| 5923182 | hbm13 | `p2-merge-final`: `make test` on socket 0, then the interleaved 5-repeat A/B with 1S on HBM and 2S at the defaults | 63446d8, C | `make test` rc 0 (3344 s); A/B 0 fails (section 4b) |
 | q8-emul TSAN, alone | - | `test-q8-emul` under ThreadSanitizer with a 20 h limit on `cresco8_cpu` | C | **not run**: the submission was refused by the permission system (it exceeds the 6 h and hbm13 limits of the task) and needs the owner's decision |
 
-Local (macOS arm64, software AVX-512 and AMX models, virtual topologies): `make test` rc 0 on ce43988
+Local (macOS arm64, software AVX-512 and AMX models, virtual topologies): `make test` rc 0 on ce68416
 (`test_runtime` 40 OK, `test_numa` 28 OK (4 skipped), `test_tp` 47 OK, `test_tools` 49 OK (1 skipped), `test_xengine` 28 OK; C tests 0
-failures). The merge commit alone (0fb89ab, textual resolution only) fails the new tests: a per-channel plan wrote through a NULL KV
+failures). The merge commit alone (7b3235a, textual resolution only) fails the new tests: a per-channel plan wrote through a NULL KV
 pointer, the work region was 31 KB short of the BF16 copy.
 
 Open: `test-q8-emul` under ThreadSanitizer has not completed on any tree (timeout at 16200 s in 5916531). Zero races on `test_tp.py` and
@@ -37,7 +37,7 @@ Open: `test-q8-emul` under ThreadSanitizer has not completed on any tree (timeou
 
 ## 2. Hazards and the tests that cover them
 
-| # | hazard | fix | test (all in `tests/test_tp.py` unless named) | fails on 0fb89ab |
+| # | hazard | fix | test (all in `tests/test_tp.py` unless named) | fails on 7b3235a |
 |---|---|---|---|---|
 | 1 | persistent BF16 K/V copy allocated outside the planner | `kv.bf16` arenas per tier, `k_attention_set_kv_bf16_layers`, prefix verification, `kv.bf16_copy` in `--json` | `test_planned_bf16_kv_copy_has_arenas_in_both_budgets` (arena per tier and socket, size per layer, node charge = rounded arenas, HBM and DDR budgets refuse a plan that omits the copy, none without `LLAMA_ATTN=amx`); `test_planned_bf16_kv_copy_follows_its_layer_across_tiers` (split 0/1/2 layers, 1S and 2S, head and rows layouts, bitwise against the unplanned run; report carries the copy); `tests/test_tools.py::test_planned_report_requires_the_bf16_kv_copy_to_be_reported` | yes (work region short) |
 | 2 | per-channel format 4 (gs 0) | work size counts one scale per row and input | `test_per_channel_checkpoint_is_planned_and_run` (three placements admitted on scalar and tile model, work arena differs from gs 64 by exactly the scale term, planned logits bitwise the unplanned ones, 1S and 2S); `tests/sizing.c` | yes (SIGSEGV on 1S) |
@@ -66,7 +66,7 @@ inside them; it never sees a layer number.
 
 ## 4. Bitwise comparison of the default path (job 5916198)
 
-Default environment, 8B, develop b9b9bbb against the merged tree, SHA-256 of the raw logits of the 86-token chat prompt
+Default environment, 8B, develop 63446d8 against the merged tree, SHA-256 of the raw logits of the 86-token chat prompt
 (probe, last row, all rows batched, per token) and token traces of 64 greedy tokens (`--seed 42 -t 0`):
 
 | config | int8 batch last / all / per token | fp32 batch last / all / per token | token trace int8 / fp32 |
@@ -87,7 +87,7 @@ The TTFT spreads are the known bimodality of the prefill (`docs/bimodality.md`: 
 trees); the merged tree falls in both modes. Decode differs by less than the spread. No default changed.
 Raw: `bench/p2048-int8-s{1,2}-{dev,new}-{1..5}.json`, `bench/summary.txt`.
 
-### 4b. A/B with one socket on HBM (job 5923182, tree C against b9b9bbb)
+### 4b. A/B with one socket on HBM (job 5923182, tree C against 63446d8)
 
 1S: `LLAMA_BACKEND=teams LLAMA_THREADS=56 LLAMA_TOPOLOGY=explicit:0/2/0,1/3/1 LLAMA_PLACEMENT=hbm LLAMA_SOCKETS=1` under
 `numactl --cpunodebind=0` (the prefill-gap settings); 2S at the defaults; P2048 + 128 generated, int8, 5 interleaved repeats:

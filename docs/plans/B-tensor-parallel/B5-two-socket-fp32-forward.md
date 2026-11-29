@@ -147,12 +147,12 @@ user's go-ahead to submit.
 
 ### Cluster results (2026-11-08)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Job 5694402 (commit `4677bd5`), `LLAMA_SOCKETS=2`, 56 workers per socket, weights on HBM nodes 2 and 3.
+cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Job 5694402 (commit `7838bbd`), `LLAMA_SOCKETS=2`, 56 workers per socket, weights on HBM nodes 2 and 3.
 
 - **Agreement** (`compare_engines.py`, one socket against two, 53 positions, budget 1e-3, argmax 100%): max |Δlogit|
   1.0e-5 (1B) and 3.3e-5 (8B), argmax 100%. The smoke placement check passes on both models.
 - **Bug found by the check.** For a model with a tied embedding the global region is never reserved; its zeroed record read as
-  a bound region on node 0 and strict placement failed (fixed in `4677bd5`).
+  a bound region on node 0 and strict placement failed (fixed in `7838bbd`).
 - **Speed.** The first smoke run showed decode slower than one socket (11.3 against 14.6-14.9 tok/s on 8B FP32). The cause
   was that both socket leaders ran on one CPU (found and fixed 2026-11-08, details and measurements in B7). With the fix,
   the fused reduction and the row scheduling of B7, 8B FP32 decodes at 30.2 tok/s on two sockets against 16.2 on one
@@ -160,7 +160,7 @@ cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=ch
 - **Re-check of the final tree** (job 5703488, `repo-decodefix7`): `make test` passes on the cluster with AVX-512, and
   one socket against two agrees on 1B and 8B FP32 (8B: max |Δlogit| 4.5e-5, rms 2.9e-6, argmax 100%) with the placement
   check passing.
-- **Hugging Face gate with `LLAMA_SOCKETS=2` (17 November 2026, job 5830325, 16 min, cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=1`, `SKIP_TEST=1` (`make test` had passed on the hardware in job 5713378), commit `3c554cd` (`develop`)):** passes at today's FP32 budget (1e-3) on four
+- **Hugging Face gate with `LLAMA_SOCKETS=2` (17 November 2026, job 5830325, 16 min, cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=1`, `SKIP_TEST=1` (`make test` had passed on the hardware in job 5713378), commit `1e6c63d` (`develop`)):** passes at today's FP32 budget (1e-3) on four
   prompts, per token: 1B max |Δlogit| 2.7e-5 (rms 3.1e-6), 8B 9.5e-5 (rms 6.7e-6), argmax agreement 100%, greedy continuations
   (base and instruct) identical to Hugging Face. These are the one-socket figures (the two-socket path adds nothing visible).
 

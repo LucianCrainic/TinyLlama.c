@@ -123,7 +123,7 @@ the user's go-ahead to submit.
 
 ### Cluster results (2026-11-07)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `fec5f44`, `STAGE=check`, `HF_GATE=0`. Job 5693938 (38 min), results `m2-prefill-20261107-1` under `~/PFS/lpor`; the AVX-512 GEMM ran on hardware for
+cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `a44944f`, `STAGE=check`, `HF_GATE=0`. Job 5693938 (38 min), results `m2-prefill-20261107-1` under `~/PFS/lpor`; the AVX-512 GEMM ran on hardware for
 the first time here.
 
 - **Kernel parity on hardware.** `test-kernels` and the GEMM tests pass on teams of 1, 28 and 56 (`avx512 ok`).

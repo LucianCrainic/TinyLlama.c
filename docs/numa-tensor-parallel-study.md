@@ -49,7 +49,7 @@ other independent work in flight.
 
 ## 2. Evidence and its limits
 
-The inspected engine HEAD was `43b5d508bdd5293ebb06db1384578318551f4e61`;
+The inspected engine HEAD was `9163ba129637df0ef7179f7b247be789bf4f7e87`;
 the inspected hw-bench HEAD was `f4bfacbbf2533a776257c1de1f33fbf861f0aa2f`.
 The study also reads working-tree documents and generated evidence, which are
 not necessarily committed at those revisions. Source links below are relative

@@ -84,7 +84,7 @@ the non-FMA work around the FMAs: transposes, loads, max and exp of the online s
 - The sweep cell and the matrix cell for the same default configuration differ (264 against 283 ms). The same job ran
   them at different times, which shows the run-to-run spread at 56 threads.
 
-**Rerun with `natural` as the default (job 5864122, commit 5a354ea, five repeats, M 16 cells added).** Bench, 8B, queries 16,
+**Rerun with `natural` as the default (job 5864122, commit 0414151, five repeats, M 16 cells added).** Bench, 8B, queries 16,
 ms per layer, median [min-max]:
 
 | prompt, M | longest-first | natural |
@@ -141,7 +141,7 @@ is below 2x with `tiled` (at most 1.95x). The 30 logit comparisons of the check 
 comparisons did not run in that job because of a script bug; the rerun (job 5864239) found all 12 identical. Provenance, gates and gaps:
 [attention-results-validation.md](attention-results-validation.md).
 
-The campaign ran from one commit (5a354ea) with D2's engine-owned HBM placement (`LLAMA_PLACEMENT=hbm`), three timed repeats and one
+The campaign ran from one commit (0414151) with D2's engine-owned HBM placement (`LLAMA_PLACEMENT=hbm`), three timed repeats and one
 `LLAMA_PROFILE=1` repeat per cell, and a 32-token decode after each prefill. `split` is faster here than in section 1 (25.06 s against
 30.68 s for the 8B AMX-BF16 8192 cell) because section 1 staged the checkpoint as files; `tiled` is also faster (16.18 s against 17.75 s
 in the E2 rerun). The split baseline of this campaign is therefore the harder one, and the gate against C7's file-staged 30.6 s is met
@@ -159,10 +159,10 @@ with margin.
 | Two sockets | gates pass; gain at 8192 recorded; item 2a concluded | see 2.5 | pass |
 | Attention share | `-xprof` at 2048 and 8192 per variant | 2.3 and 2.4 | recorded |
 | Correctness (check job) | C3 and D1 logit gates, `LLAMA_TP_CHECK=1` on two sockets | 30 of 30 PASS (FP32 max 1.4e-4, BF16 max 0.77 at 86 tokens, W8A8 max 0.27; argmax 100%) | pass |
-| Determinism (check job) | generation comparisons identical | check job: not run (script bug, fixed in b318378); rerun 5864239: 12 of 12 identical over 128 tokens | pass |
+| Determinism (check job) | generation comparisons identical | check job: not run (script bug, fixed in ab3d9f2); rerun 5864239: 12 of 12 identical over 128 tokens | pass |
 
 **Decode note.** The decode gate of the job's own summary was first marked FAIL (20 of 32 cells) by a rule that was too strict, and
-was then corrected to range overlap (`tools/summarize_e4.py`, commit da6ce2b). The corrected summary still lists one cell below
+was then corrected to range overlap (`tools/summarize_e4.py`, commit 7200709). The corrected summary still lists one cell below
 `split` without range overlap: 8B AMX-BF16, 8192 tokens, two sockets, 25.5 [25.3-25.6] against 25.8 [25.6-25.8] tok/s (1.2% lower).
 With three repeats per side and 32 cells, about 1.6 such cells are expected by chance (**estimated**). Decode runs identical code for
 both variants, because `LLAMA_ATTN_DECODE` keeps `split`. The gate is treated as passed. It is not a clean pass by the summarizer's
@@ -211,7 +211,7 @@ GEMMs are already fast, so attention is the larger share. On the FP32 rung atten
 | AVX-512 FP32 (128) | 1.05x (10.504 → 9.974 s) | 1.05x | 1.09x | 1.08x | 11% → 7% |
 
 All 16 cells are faster than `split`. The full ranges and the 1B shares are in the E4 summary (`tools/summarize_e4.py bench`, run
-again on the job's reports after the gate fix in da6ce2b).
+again on the job's reports after the gate fix in 7200709).
 
 ### 2.5 Item 2a: does the two-socket gain above 2x persist?
 

@@ -7,12 +7,12 @@ Every figure of the main page is traced here to a job and a raw file, or marked 
 
 | job | what | tree | result | elapsed |
 |---|---|---|---|---|
-| 5935737 | stagger replication, 6 cells (8B and 70B, gs64 and gs32), second Flat node; also the prompt text round trip | develop 59f6bc6 (staged tracked files) | all cells rc 0; the round trip failed (below) | 1:37:23 |
+| 5935737 | stagger replication, 6 cells (8B and 70B, gs64 and gs32), second Flat node; also the prompt text round trip | develop cf26544 (staged tracked files) | all cells rc 0; the round trip failed (below) | 1:37:23 |
 | 5935738 | first TTFT job (profile through the command line with the prompts as text) | | held, cancelled before it ran: the round trip of 5935737 showed 972 against 547 and 2138 against 2113 prompt ids (the chat template adds a system prefix the fixtures lack) | 0 |
-| 5935864 | **TTFT diagnosis** (`scripts/ttft-diagnosis.sbatch`), second Flat node | develop 59f6bc6 + `tools/xengine70/native_profile.c` built through an extra makefile fragment | 15 runs, all rc 0 | 0:13:07 |
+| 5935864 | **TTFT diagnosis** (`scripts/ttft-diagnosis.sbatch`), second Flat node | develop cf26544 + `tools/xengine70/native_profile.c` built through an extra makefile fragment | 15 runs, all rc 0 | 0:13:07 |
 
-Node time: 1.62 h + 0.22 h = 1.84 node-hours of the 6 allowed (the gate job that ran first, 5935721, belongs to another work item). The engine sources (`src/`, `include/`, `Makefile`) are those of 59f6bc6 unchanged (`source.sha256` in each results directory);
-the one added source file, `native_profile.c`, and the binaries have their sha256 in `executables.sha256` of the TTFT directory. Branch `docs/ttft-diagnosis` (from develop cb28b94) adds `scripts/ttft-diagnosis.sbatch`, `tools/ttft_diagnosis_summary.py`, `tools/xengine70/native_profile.c` and the documents; nothing is merged or pushed.
+Node time: 1.62 h + 0.22 h = 1.84 node-hours of the 6 allowed (the gate job that ran first, 5935721, belongs to another work item). The engine sources (`src/`, `include/`, `Makefile`) are those of cf26544 unchanged (`source.sha256` in each results directory);
+the one added source file, `native_profile.c`, and the binaries have their sha256 in `executables.sha256` of the TTFT directory. Branch `docs/ttft-diagnosis` (from develop ff30319) adds `scripts/ttft-diagnosis.sbatch`, `tools/ttft_diagnosis_summary.py`, `tools/xengine70/native_profile.c` and the documents; nothing is merged or pushed.
 
 ## 2. Setup
 

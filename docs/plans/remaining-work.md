@@ -4,7 +4,7 @@
 > its open items are in [../status-2026-11-22.md](../status-2026-11-22.md). This file covers the plan of 8 November; only
 > K3 below is still open from it.
 
-Written 8 November 2026 from the phase documents and the tree at `21de4c8` (`develop`). The phase documents stay the
+Written 8 November 2026 from the phase documents and the tree at `df19766` (`develop`). The phase documents stay the
 source of truth for design; this file only lists what is still open, splits it into work that needs no cluster (§1) and
 work that does (§2), and fixes the order. Update it, not the milestone prose, when an item closes.
 
@@ -34,7 +34,7 @@ parallel (they touch different files).
 | --- | --- | --- | --- | --- |
 | **L1** (done 2026-11-08, uncommitted) | `--warm-context N`: prefill N tokens untimed, then time `-n` decode tokens; report `warm_context`, exclude warm prefill from `prefill_s`/TTFT | — | `src/app.c`, `src/report.c`, `include/app.h`, `tests/test_runtime.py` | Fixture test: timed decode excludes the warm prefill; report has the field; schema version handled by `tools/summarize_campaign.py` |
 | **L2** (done 2026-11-08, uncommitted) | D1 core, FP32: `tp_forward_batch` (M rows per microbatch): embed rows, row-shard GEMMs (`PARTIAL` epilogue on Wo/W2), local-head batched attention with `pos0`/M, exchange buffers sized `M_max × dim`, final row gather through the B5 classifier. `engine_forward_batch` calls it when `t->tp` is set | — | `src/tp.c`, `src/run.c`, `include/tp.h`, `src/prefill.c` (sizing check against `ROLE_WORK`) | `compare_engines.py` one socket batched vs two sockets batched, `virtual:2x3`, M ∈ {1, 3, 7, 32}, prompts {1, 5, 33}, `all` logits, within fixture tolerance; `LLAMA_TP_CHECK=1` shows identical `X_s` after every layer and microbatch |
-| **L3** (done 2026-11-08, uncommitted; W8A8 on VNNI/portable, W8A32 stays per token, AMX-INT8 moved to L4) | D1 Q8: same for `runq`. Full-row activation quantization for QKV/W1/W3, owned-slice quantization on the original group boundaries for Wo/W2 | L2 | `src/tp.c`, `src/runq.c`, `src/gemm.c` (callers only) | Same comparisons, W8A32 strict, W8A8 under the statistical gate of `f348684` |
+| **L3** (done 2026-11-08, uncommitted; W8A8 on VNNI/portable, W8A32 stays per token, AMX-INT8 moved to L4) | D1 Q8: same for `runq`. Full-row activation quantization for QKV/W1/W3, owned-slice quantization on the original group boundaries for Wo/W2 | L2 | `src/tp.c`, `src/runq.c`, `src/gemm.c` (callers only) | Same comparisons, W8A32 strict, W8A8 under the statistical gate of `55076e7` |
 | **L4** (done 2026-11-08, uncommitted; software tile model only, the HBM budget check is untested off the cluster) | D1 packed rungs: pack BF16 **and int8 (`pw`/`pw3`, for AMX-INT8)** per shard on the owning team (C5/C6 hooks, one packed region per socket), lift the `src/run.c:464` refusal, add the per-socket budget to setup | L2 | `src/tp.c`, `src/shards.c`, `src/loader.c`, `src/run.c` | Scalar BF16 reference: two sockets agree with one socket within the C5 budget; setup rejects a budget overrun with the packed bytes in the message |
 | **L5** (done 2026-11-08, uncommitted) | D1 tests and sanitizers: exchange stress at `E = M_max × dim` under TSAN with delay injection, residual-copy check, M-sizing rule (§4.2 of D1) as a pure function with a unit test | L2 (L3, L4 as they land) | `tests/workers.c`, `tests/test_tp.py` | `make test` and `MODE=tsan` runs pass; the M-sizing function returns the three conditions for 8B-sized inputs |
 | **L6** (done 2026-11-08, uncommitted; all dry runs exit 0, labels parse, `test_campaign_scripts_dry_run_and_their_labels_parse`) | Scripts: `PHASE=B7` in `cresco8-tp.sbatch` (matrix of B7 §4.1, using L1), `PHASE=D1` and `PHASE=D2` in `cresco8-prefill.sbatch`, and `phase_C7` switched to `--warm-context` | L1 (D1/D2 matrices need the L2-L4 knob names) | `scripts/cresco8-tp.sbatch`, `scripts/cresco8-prefill.sbatch`, `scripts/lib/cresco8-common.sh` | `DRY_RUN=1` exits 0, prints the launch counts, every label parses with `tools/summarize_campaign.py` |
@@ -62,18 +62,18 @@ time; the order puts the cheap gates ahead of the long campaigns.
 
 | Job | Result |
 | --- | --- |
-| 5704660 (`PHASE=none`, tree 51e8424) | FAILED in `test-kernels`: the OpenMP build split the packed4 GEMV mid-group; fixed in 0679af8 |
-| 5704671 (`PHASE=none`, tree 73043e5) | PASSED in 36 minutes: `make test` green on the hardware, including the AVX-512 and real-AMX kernel and GEMM tests, `test-sizing`, `test-workers` (the 256 x 4096 exchange stress) and the 24 two-socket tests |
+| 5704660 (`PHASE=none`, tree 3c1a3c5) | FAILED in `test-kernels`: the OpenMP build split the packed4 GEMV mid-group; fixed in 4c6c7c3 |
+| 5704671 (`PHASE=none`, tree 4cfa986) | PASSED in 36 minutes: `make test` green on the hardware, including the AVX-512 and real-AMX kernel and GEMM tests, `test-sizing`, `test-workers` (the 256 x 4096 exchange stress) and the 24 two-socket tests |
 
-| 5704682 (B7 gates, tree 8310e50) | PASSED, 8 of 8, including packed4 against rows **bitwise** on the real 8B AVX-512 kernels |
-| 5704683 / 5704685 (D1 gates + D3, trees 8310e50 / e763e08) | Two script problems and a W8A8 gate too tight for 8B found (see D1 results); gate revised |
-| 5704689 (D1 gates + placement, tree cd31a67) | PASSED, 20 of 20 comparisons and 8 of 8 placement checks |
+| 5704682 (B7 gates, tree 6fa6f87) | PASSED, 8 of 8, including packed4 against rows **bitwise** on the real 8B AVX-512 kernels |
+| 5704683 / 5704685 (D1 gates + D3, trees 6fa6f87 / 146594d) | Two script problems and a W8A8 gate too tight for 8B found (see D1 results); gate revised |
+| 5704689 (D1 gates + placement, tree 30ea3ae) | PASSED, 20 of 20 comparisons and 8 of 8 placement checks |
 
-| 5704694 (full D1, tree 04e913b, 22 min) | PASSED; 8B two-socket AMX-BF16 1092 tok/s, 1.5-1.9x one socket; RMSNorm found to be 18% of the token |
-| 5713378 (`make test` + full D1, tree 75761d4, 56 min) | PASSED; row-parallel RMSNorm/RoPE: 8B AMX-BF16 1354 tok/s (+24%), AMX-INT8 1341 (+26%), 1.78-1.93x one socket |
+| 5704694 (full D1, tree 3dd81c8, 22 min) | PASSED; 8B two-socket AMX-BF16 1092 tok/s, 1.5-1.9x one socket; RMSNorm found to be 18% of the token |
+| 5713378 (`make test` + full D1, tree 8545aeb, 56 min) | PASSED; row-parallel RMSNorm/RoPE: 8B AMX-BF16 1354 tok/s (+24%), AMX-INT8 1341 (+26%), 1.78-1.93x one socket |
 
-| 5713402 (A6, tree 75761d4) | Gates passed; aborted at the remote-HBM control (topology validation); override and non-fatal launches added |
-| 5713411 (A6, tree 52d35c1, 31 min) | PASSED except the long-context point (cut at 4096 passes; `-n 0` fix 16b7332). Owned HBM 15.69 vs staged 16.07 tok/s (8B FP32, -2.4%), Q8 equal; owned DDR 8.41; THP neutral; remote 3.59 |
+| 5713402 (A6, tree 8545aeb) | Gates passed; aborted at the remote-HBM control (topology validation); override and non-fatal launches added |
+| 5713411 (A6, tree 9753611, 31 min) | PASSED except the long-context point (cut at 4096 passes; `-n 0` fix 857d96f). Owned HBM 15.69 vs staged 16.07 tok/s (8B FP32, -2.4%), Q8 equal; owned DDR 8.41; THP neutral; remote 3.59 |
 
 `GATES_ONLY=1` (B7, D1) runs only the gates and D1's placement checks, so the hardware-only paths (the AVX-512 packed4 bitwise gate of B7, AMX on two
 sockets, the KV and packed-shard placement) can be checked before a campaign.

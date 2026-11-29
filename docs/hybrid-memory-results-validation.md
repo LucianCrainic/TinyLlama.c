@@ -11,17 +11,17 @@ authentication errors at the time; the scheduler's own figure is about half a mi
 
 | job | step(s) | tree | elapsed | runs | result directory | result |
 |---|---|---|---|---:|---|---|
-| 5950120 | C0: 8B, one and two sockets | 47c08fb | 1:37:00 | 240 | p4-20261126-c0-8b | 0 failed; 6 trace groups of 40, 0 differ; all placement checks PASS |
-| 5950121 | C1, C2, C7 (first run) | 47c08fb | 2:02:25 | 64 | p4-20261126-c1-c2-c7 | 0 failed. **Used:** the real-fill decode cells at 4096 and 32768 (c1, c2). **Void:** every synthetic cell and every TTFT cell (the start-up stall of the node lies in the windows), replaced below |
-| 5962575 | plan gate of C3, C4, C6, C1, C2 | 787a714 | under 1 min | 0 | p4-20261127-plan | `--plan-only` of every cell; `c1 hyb80` at 65536 and `c4 rows-auto-c20` at 131072 are not admitted |
-| 5962577 | C3, C4, reruns of the C1 and C2 32768 synthetic cells and of the C2 131072 cell | 787a714 | 3:36:26 | 106 | p4-20261127-c3-c4 | 0 failed; 5 trace groups (16, 18, 12, 42, 18 traces), 0 differ; every placement check PASS; slowest synthetic decode step at most 0.47 s; one cell not admitted (`rows-auto-c20` at 131072, in `skipped.tsv`) |
-| 5962578 | C6 (70B, one socket), first set | 787a714 | 1:02:27 | 28 | p4-20261127-c6 | 0 failed; nothing skipped; slowest synthetic step at most 0.42 s |
-| 5962625 | plan gate of the C6 follow-up | c834754 | under 1 min | 0 | p4-20261127-plan2 | all cells admitted |
-| 5962626 | C6 follow-up (C6b): kvmatch cells, serial twice, 4096 positions | c834754 | 1:53:11 | 84 | p4-20261127-c6b | 0 failed; nothing skipped; 2 trace groups, 0 differ |
-| 5963861 | plan gate of the TTFT job | ae89d0e | under 1 min | 0 | p4-20261127-plan3 | all cells admitted |
-| 5963862 | TTFT with prewarm (C1, C2, C7), cold variants of C1, harness check h1 | ae89d0e | 2:19:14 | 70 | p4-20261127-ttft | 1 run recorded as failed (see 3); 6 trace groups, 0 differ |
-| 5963868 | plan gate and K/V-layer search of the grid job | 0221a93 | 0:41 | 0 | p4-20261128-plan4 | the four `@KVFIT@` cells resolved to 54, 46 (98304) and 40, 34 (131072) layers |
-| 5963869 | grid job c4g | 0221a93 | 1:46:34 | 52 | p4-20261128-c4g | 0 failed; one trace group per context (26 traces each), 0 differ; slowest synthetic step at most 0.47 s |
+| 5950120 | C0: 8B, one and two sockets | 5bdaa80 | 1:37:00 | 240 | p4-20261126-c0-8b | 0 failed; 6 trace groups of 40, 0 differ; all placement checks PASS |
+| 5950121 | C1, C2, C7 (first run) | 5bdaa80 | 2:02:25 | 64 | p4-20261126-c1-c2-c7 | 0 failed. **Used:** the real-fill decode cells at 4096 and 32768 (c1, c2). **Void:** every synthetic cell and every TTFT cell (the start-up stall of the node lies in the windows), replaced below |
+| 5962575 | plan gate of C3, C4, C6, C1, C2 | 9496baf | under 1 min | 0 | p4-20261127-plan | `--plan-only` of every cell; `c1 hyb80` at 65536 and `c4 rows-auto-c20` at 131072 are not admitted |
+| 5962577 | C3, C4, reruns of the C1 and C2 32768 synthetic cells and of the C2 131072 cell | 9496baf | 3:36:26 | 106 | p4-20261127-c3-c4 | 0 failed; 5 trace groups (16, 18, 12, 42, 18 traces), 0 differ; every placement check PASS; slowest synthetic decode step at most 0.47 s; one cell not admitted (`rows-auto-c20` at 131072, in `skipped.tsv`) |
+| 5962578 | C6 (70B, one socket), first set | 9496baf | 1:02:27 | 28 | p4-20261127-c6 | 0 failed; nothing skipped; slowest synthetic step at most 0.42 s |
+| 5962625 | plan gate of the C6 follow-up | c26a7b9 | under 1 min | 0 | p4-20261127-plan2 | all cells admitted |
+| 5962626 | C6 follow-up (C6b): kvmatch cells, serial twice, 4096 positions | c26a7b9 | 1:53:11 | 84 | p4-20261127-c6b | 0 failed; nothing skipped; 2 trace groups, 0 differ |
+| 5963861 | plan gate of the TTFT job | afc6c5f | under 1 min | 0 | p4-20261127-plan3 | all cells admitted |
+| 5963862 | TTFT with prewarm (C1, C2, C7), cold variants of C1, harness check h1 | afc6c5f | 2:19:14 | 70 | p4-20261127-ttft | 1 run recorded as failed (see 3); 6 trace groups, 0 differ |
+| 5963868 | plan gate and K/V-layer search of the grid job | 71cef31 | 0:41 | 0 | p4-20261128-plan4 | the four `@KVFIT@` cells resolved to 54, 46 (98304) and 40, 34 (131072) layers |
+| 5963869 | grid job c4g | 71cef31 | 1:46:34 | 52 | p4-20261128-c4g | 0 failed; one trace group per context (26 traces each), 0 differ; slowest synthetic step at most 0.47 s |
 
 **Node time (derived, elapsed x one node):** 1.617 + 2.040 + 3.607 + 1.041 + 1.886 + 2.321 + 1.776 + about 0.05 (five plan jobs) = **14.3 node-hours** of the 40 allowed. Nothing was cancelled, no
 job ran beside another on the same node.
@@ -30,9 +30,9 @@ job ran beside another on the same node.
 
 * Summary: `tools/hybrid_campaign_summary.py DIR [DIR ...]` (medians [min-max] per cell, CAS bytes per token and per second, UPI as derived GB, package J per token, load time, resident set, placement
   PASS/FAIL, the ceiling of the plan of each report from `tools/hybrid_limits.py`, a pause scan on each run's measured window, synthetic against real, profile phases, token traces across directories).
-  Version used for this page: feature/hybrid-campaign at the commit of this document; the ceilings are those of the same checkout (the planner capacity model of commit 96a20ed and the corrected concurrent formula).
-* The jobs ran trees 47c08fb (C0, C1/C2/C7 first run), 787a714 (C3/C4, C6), c834754 (C6b), ae89d0e (TTFT) and 0221a93 (grid): each is the campaign branch on develop 0dd18db to 5e14327. The engine code
-  is develop's in every job; the later trees add the synthetic primer guard (`LLAMA_SYNTHETIC_KV_MIN_SECONDS`, develop 5f28871) and the prewarm knob (`LLAMA_BENCH_PREWARM_SECONDS`, develop 5e14327), which only
+  Version used for this page: feature/hybrid-campaign at the commit of this document; the ceilings are those of the same checkout (the planner capacity model of commit 2a683d1 and the corrected concurrent formula).
+* The jobs ran trees 5bdaa80 (C0, C1/C2/C7 first run), 9496baf (C3/C4, C6), c26a7b9 (C6b), afc6c5f (TTFT) and 71cef31 (grid): each is the campaign branch on develop 5828949 to ff72515. The engine code
+  is develop's in every job; the later trees add the synthetic primer guard (`LLAMA_SYNTHETIC_KV_MIN_SECONDS`, develop 80c6e31) and the prewarm knob (`LLAMA_BENCH_PREWARM_SECONDS`, develop ff72515), which only
   the cells that name them use. No engine default was changed.
 * Setup of every cell, from the job's environment record: `LLAMA_BACKEND=teams LLAMA_THREADS=56 LLAMA_PLACEMENT_STRICT=1 LLAMA_VERIFY_SAMPLES=16384 LLAMA_KV_VERIFY=1 LLAMA_GEMV_STAGGER=1`,
   explicit topology (`explicit:0/2/0,1/3/1`), one socket under `numactl --cpunodebind=0`, every `LLAMA_*` variable of the caller cleared before each cell. Command: `--benchmark --chat-template --no-text -t 0 -n 0`
@@ -53,7 +53,7 @@ job ran beside another on the same node.
   Job 5950121 (cold processes): every synthetic run flagged (voided), the TTFT runs at 8192 and with the AVX-512 kernels flagged (voided); its real-fill decode cells are clean.
 * **Token traces:** equal inside every (model, sockets, measurement, kernels) group of every job; across the C1/C2/C7 and C3/C4 jobs the 70B 2S d32768 trace is the same for the all-HBM hybrid, the DDR layout and the
   row-split cells.
-* **Synthetic fill:** synthetic against real at 32768: +0.8% (70B 2S hybrid), +0.4% (70B 2S ddr), +0.8% (70B 1S serial); the slowest decode step of every synthetic run in the jobs from 787a714 on is at most 0.47 s.
+* **Synthetic fill:** synthetic against real at 32768: +0.8% (70B 2S hybrid), +0.4% (70B 2S ddr), +0.8% (70B 1S serial); the slowest decode step of every synthetic run in the jobs from 9496baf on is at most 0.47 s.
 * **Stop rule** (30% against `tools/hybrid_limits.py`): no decode cell exceeds it with the corrected formula (section 7 of the results page). The first formula would have flagged two 1S cells of C0.
   The planner capacity model of the library reproduces the layer counts of the plans of jobs 5962577, 5962578, 5962626 and 5963868 (tests in `tests/test_hybrid_limits.py`).
 

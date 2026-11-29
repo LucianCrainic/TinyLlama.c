@@ -1,6 +1,6 @@
 # One-socket placement: validation record
 
-**Status: run (9 November 2026), long-context point excepted.** Job 5713402 (tree 75761d4) passed the four gates and stopped at the remote-HBM control (the engine refuses a map pointing a socket at the other socket's HBM, 'node 0 is not nearer to HBM node 3 than to node 2'); `LLAMA_TOPOLOGY_ALLOW_FAR_HBM=1` and non-fatal launch failures were added, and **job 5713411 (tree 52d35c1) is the record below.**
+**Status: run (9 November 2026), long-context point excepted.** Job 5713402 (tree 8545aeb) passed the four gates and stopped at the remote-HBM control (the engine refuses a map pointing a socket at the other socket's HBM, 'node 0 is not nearer to HBM node 3 than to node 2'); `LLAMA_TOPOLOGY_ALLOW_FAR_HBM=1` and non-fatal launch failures were added, and **job 5713411 (tree 9753611) is the record below.**
 
 ## Provenance
 
@@ -9,7 +9,7 @@
 | Date (UTC) | 2026-11-09 |
 | Node, memory mode | cresco8-hbm14, Intel Xeon Max 9480, Flat mode (`flat-mode.json`) |
 | Slurm job ID(s) | 5713411 (record); 5713402 (aborted at the remote control) |
-| Commit | 52d35c1cb94833a4a15a5062dc604902350207bd (develop) |
+| Commit | 9753611f37ee204c8f23557a69069e12bc78002b (develop) |
 | Compiler, flags | GCC 11.4.1 (Red Hat 11.4.1-3), `-O3 -fopenmp`, C11 (`build-config-repo-52d35c1.txt`) |
 | Campaign directory | `~/PFS/lpor/results/a6-20261109-2` (cluster) |
 | Script and stage | `scripts/cresco8-placement.sbatch`, `STAGE=bench`, `PHASE=A6` |
@@ -46,7 +46,7 @@ The matrix is `phase_A6` (121 launches for 1B and 8B at three repeats; `DRY_RUN=
 
 - THP was `[always]` on the node (A3): runs with `LLAMA_THP` off are already huge-page backed (28.0 GiB `thp_bytes` for 8B FP32 in both), so the THP comparison measures no difference by construction.
 - The 14 and 28 thread points ran for `anon-hbm` only (plan §4.1).
-- **The 8192-token long-context point is invalid**: `run_engine` did not pass `-n`, the engine stopped at its default of 4096 forward passes, and no decode ran. Fixed (`-n 0`, commit 16b7332); to be re-run.
+- **The 8192-token long-context point is invalid**: `run_engine` did not pass `-n`, the engine stopped at its default of 4096 forward passes, and no decode ran. Fixed (`-n 0`, commit 857d96f); to be re-run.
 - The remote control needed `LLAMA_TOPOLOGY_ALLOW_FAR_HBM=1` (an override added for it); every other topology check still applied.
 - The Hugging Face gate was not run (`HF_GATE=0`).
 

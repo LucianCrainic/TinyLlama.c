@@ -31,7 +31,7 @@ contexts, optimistically on attention (section 3.2).
 
 | Input | Value / use | Label | Source |
 | --- | --- | --- | --- |
-| Time of one decode GEMM (qkv, wo, w1/w3, w2, classifier) at M = 1, 2, 4, 8, 16, 32 | median of 100 cold-weight calls, weights on HBM, 56 workers; AVX-512 FP32, AVX-512 VNNI Q8, AMX-INT8, AMX-BF16 (reference); one socket full shapes, two sockets shard shapes run at once | measured | job 5875687, `E6/gemm-*.out` (commit 6a8586e, `bench/gemm_bench.c`) |
+| Time of one decode GEMM (qkv, wo, w1/w3, w2, classifier) at M = 1, 2, 4, 8, 16, 32 | median of 100 cold-weight calls, weights on HBM, 56 workers; AVX-512 FP32, AVX-512 VNNI Q8, AMX-INT8, AMX-BF16 (reference); one socket full shapes, two sockets shard shapes run at once | measured | job 5875687, `E6/gemm-*.out` (commit 254c5b0, `bench/gemm_bench.c`) |
 | Per-layer decode attention at contexts 512 / 2048 / 8192 / 32768, 1B and 8B, all and half the KV heads, `split` and `group` | median of 1000 calls, one request | measured | job 5875687, `E6/attention-*.out` (`bench/attention_bench.c`; 2048 is new, E5 measured the other three) |
 | Per-token remainder (embedding, norms, RoPE, KV store, quantize, sampling-side work) | engine total minus qkv, wo, ffn, classifier, attention of the profiled run at 2048 tokens; 8B W8A8 one socket: 1.26 ms | measured, charged per request (assumed linear in N) | job 5875687, `*-xe6prof-1.json` / `.stderr` |
 | Measured N = 1 token at 512 and 2048 tokens | 3 repeats per cell | measured | job 5875687 engine runs `*-xe6-N.json` |
@@ -358,7 +358,7 @@ Question: go or no-go on a Track F plan for batched decode.
 | Node | one Flat-mode node of the HBM partition (DDR nodes 0-1, HBM nodes 2-3, 56 cores per socket), the other node of the partition from the one that measured B7 and E5; no hostnames recorded here |
 | Cluster job | 5875687, COMPLETED, exit 0, 55 minutes; `STAGE=bench PHASE=E6 SKIP_TEST=0 HF_GATE=0`; results directory `e6exp-20261119-1` (29 recorded results, all PASS; no engine run failed) |
 | `make test` on the hardware | PASS in the same job (`test.log` ends `Ran 73 tests ... OK (skipped=1)`) |
-| Commit under test | 6a8586e (`feature/decode-e6-design`); the analysis changes of this document's commit (`tools/e6_model.py` attention key, test fixture) are not in the job tree and do not affect any measurement |
+| Commit under test | 254c5b0 (`feature/decode-e6-design`); the analysis changes of this document's commit (`tools/e6_model.py` attention key, test fixture) are not in the job tree and do not affect any measurement |
 | Script | `scripts/cresco8-e6.sbatch`, phase `E6`; local dry run `DRY_RUN=1` and `tests/test_tools.py::E6Tests` |
 | Benchmarks | `build/release/gemm-bench`, `amx-bench`, `attention-bench` (AVX-512 build with AMX; GCC of the cluster) |
 | Reproduce the tables | `python3 tools/e6_model.py model <OUT>/E6 --runs <OUT>` |

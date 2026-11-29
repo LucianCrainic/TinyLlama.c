@@ -9,11 +9,11 @@ Evidence file names are relative to each job's results directory.
 | --- | --- | --- |
 | Date (UTC) | 2026-11-19 (02:10-04:28) | 2026-11-19 (05:03-11:56) |
 | Slurm job ID | 5864135 (`STAGE=check PHASE=E5`, `REPEATS=3`, `SKIP_TEST=0`) | 5870935 (`STAGE=bench PHASE=E5`, `REPEATS=3`, `SKIP_TEST=1`) |
-| Commit | 9d3f72b (`develop`) | 9d3f72b (`develop`) |
+| Commit | 84ce999 (`develop`) | 84ce999 (`develop`) |
 | Node, memory mode | one node of the HBM partition, exclusive, the node of B7; Flat mode (`flat-mode.json`: DDR nodes 0 and 1, HBM nodes 2 and 3); 2 x Xeon Max 9480, 56 cores per socket | same |
 | Compiler, flags | gcc, `-O3 -fopenmp -std=c11 -pthread` (`build-config-repo-9d3f72b.txt`) | same |
 | Placement | one socket: engine-owned HBM (`hbm`); two sockets: file staging per socket, as B7 | same |
-| Prefill attention | `split` (the default of 9d3f72b) | same |
+| Prefill attention | `split` (the default of 84ce999) | same |
 | Script | `scripts/cresco8-tp.sbatch`, `phase_E5` (check) | `phase_E5` (bench); `tools/summarize_campaign.py` → `E5/summary.md`; microbenchmark `E5/bench-decode.jsonl` |
 | Result | 25 of 25 PASS | 192 reports (2 models x 2 precisions x 3 contexts x 2 socket counts x 2 kernels x 4 runs); 8 of 8 microbenchmark launches PASS |
 
@@ -59,13 +59,13 @@ known deviation (exit 1, not gated) as in B7, and FP32 and W8A32 pass.
    and the profiled attention time. No cache or memory counters split attention traffic from the rest of the step.
 5. **Two-socket placement** is file staging per socket, as in B7, not engine-owned HBM, so the one-socket and two-socket rows
    differ in placement as they did in B7.
-6. **Prefill used `split`.** Commit 9d3f72b predates the `tiled` prefill default. Decode does not run the prefill kernel, so
+6. **Prefill used `split`.** Commit 84ce999 predates the `tiled` prefill default. Decode does not run the prefill kernel, so
    the decode figures are not affected; time to first token in these reports reflects `split`.
 
 ## Follow-ups (2026-11-19): 512 rerun, 8B 8192, K/V layout probe
 
 **Status: run.** Results: [decode-attention-results.md](decode-attention-results.md) section 8; the decision rules of its 8.1 were
-committed before any of these jobs ran (commit 961af17 is the rules commit and the build commit of all of them).
+committed before any of these jobs ran (commit ff527e3 is the rules commit and the build commit of all of them).
 
 ### Provenance
 
@@ -73,7 +73,7 @@ committed before any of these jobs ran (commit 961af17 is the rules commit and t
 | --- | --- | --- | --- | --- |
 | Slurm job ID | 5875780 (`STAGE=bench PHASE=E5 SKIP_TEST=0`, cancelled after `make test`) | 5876099 | 5876098 | 5876113 |
 | Date (UTC) | 2026-11-19 11:32-12:25 (tests PASS 12:17) | 2026-11-19 12:26-13:23 (56 min 31 s) | 2026-11-19 12:26 (31 s) | 2026-11-19 13:24 (31 s) |
-| Commit | 961af17 (`feature/attn-e5-followups`) | same | same | same |
+| Commit | ff527e3 (`feature/attn-e5-followups`) | same | same | same |
 | Node, memory mode | one node of the HBM partition, exclusive, the node of B7 and the first E5 jobs; Flat mode; 2 x Xeon Max 9480 | same | same | same |
 | Compiler, flags | gcc, `-O3 -fopenmp -std=c11 -pthread` | same | same | same |
 | Settings | common `make test`, then the E5 bench stage | `E5_CONTEXTS="512 8192" E5_SOCKETS=1 E5_PROFILED=3 E5_ALTERNATE=1 E5_SKIP_MICRO=1 REPEATS=9 SKIP_TEST=1 SKIP_PRELUDE_HF=1`, 8B only (FP32 and W8A8) | `E5_SKIP_ENGINE=1 E5_LAYOUTS="rows head" E5_MICRO_CONTEXTS="512 8192 32768" SKIP_TEST=1 SKIP_PRELUDE_HF=1` | same with `E5_LAYOUTS="head rows"` |
@@ -125,7 +125,7 @@ section 8 come from the 96 reports (`throughput_tokens_per_second.decode`, `prof
 ## E5.4: head-major K/V layout in the engine (2026-11-19/20)
 
 **Status: run.** Results: [decode-attention-results.md](decode-attention-results.md) section 9. The decision rules (9.1) were
-committed in a35b3b4 before any job was submitted. Branch `feature/kv-head-layout`, merged into `develop` after review as opt-in; made the engine default on 2026-11-20 by the owner's decision (V3 cell waived; see the results, section 9.7).
+committed in 885f241 before any job was submitted. Branch `feature/kv-head-layout`, merged into `develop` after review as opt-in; made the engine default on 2026-11-20 by the owner's decision (V3 cell waived; see the results, section 9.7).
 
 ### Provenance
 
@@ -137,7 +137,7 @@ each results directory).
 | Slurm job ID | 5876167 | 5876582 | 5876584 | 5876592 |
 | State | COMPLETED, exit 0, 2 h 54 min | **FAILED**, exit 1, 1 h 14 min (decode reports complete, 48 prefill cells failed) | **FAILED**, exit 1, 5 h 16 min (same) | COMPLETED, exit 0, 26 min 31 s |
 | Node (Flat mode, exclusive) | node A | node B | node A | node B |
-| Commit | a35b3b4 | a35b3b4 | a35b3b4 | 2dd52c5 (only the campaign script and its test differ from a35b3b4) |
+| Commit | 885f241 | 885f241 | 885f241 | 38f5b03 (only the campaign script and its test differ from 885f241) |
 | Results directory (under the results store) | `kvlayout-check-20261119-1` | `kvlayout-bench-20261119-1b` | `kvlayout-bench-20261119-8b-2` | `kvlayout-v4-20261119-1` |
 | Settings | `STAGE=check PHASE=E5 E5_KV_CHECK=1 SKIP_PRELUDE_HF=1` (common `make test` ran) | `STAGE=bench PHASE=E5 REPEATS=3 SKIP_TEST=1 SKIP_PRELUDE_HF=1 E5_KV_LAYOUTS="rows head" E5_ATTN=tiled E5_ALTERNATE=1 E5_PROFILED=1 E5_SKIP_MICRO=1 E5_PREFILL_PROMPTS="2048 8192"`, MODELS = 1B | same, MODELS = 8B | same layouts and prompts with `E5_SKIP_DECODE=1 E5_PROFILED=0`, MODELS = 1B and 8B |
 | Result | 69 of 69 PASS | 192 decode reports completed; 48 prefill runs failed | 192 decode reports completed; 48 prefill runs failed | 96 prefill reports completed |
@@ -147,7 +147,7 @@ Failed jobs and cells, recorded as they happened:
 - **5876582 and 5876584, V4 cells.** The 48 runs per job named `run-*-xkv{rows,head}-*` stopped with `[ERROR] cannot open prompt
   file '<OUT>/prompt-2048.txt'` (and 8192): the bench stage never wrote the prompt files (only the check stage did). Both jobs
   therefore ended with exit 1. Their decode data is valid and is what section 9.4 uses; their prefill reports are `status: error`
-  and are not used. The V4 figures come from job 5876592 (commit 2dd52c5), which includes the fix (the bench stage writes the prompt
+  and are not used. The V4 figures come from job 5876592 (commit 38f5b03), which includes the fix (the bench stage writes the prompt
   files of `E5_PREFILL_PROMPTS`) and a dry-run test for it.
 - **5876583** (the first 8B submission, node A, 3 s): `mv: cannot stat 'build/release/config.tmp'`. It started `make` in the staged
   tree `repo-a35b3b4` at the same moment as the 1B job; the Makefile's `config` rule races when two jobs build in one tree. It
@@ -172,7 +172,7 @@ are inside each job. The 1B and 8B decode figures come from two different nodes 
 | V4 | prefill TTFT not slower beyond variability, 8B `avx512_fp32` and `amx_bf16`, 2048 and 8192 | 0.997x, 0.976x, 0.991x, 0.921x | pass |
 | Reported | other V4 cells | 3 of 12 slower beyond variability at 2048 tokens (1B AMX-BF16 1.016x, 1B AMX-INT8 1.022x, 8B AVX-512 Q8 1.004x) | recorded |
 
-Local checks (macOS arm64, commit c0ca9b2 content; the final tree differs only by the later campaign-script and test commits):
+Local checks (macOS arm64, commit cb4bff7 content; the final tree differs only by the later campaign-script and test commits):
 `make test` exit 0 (run twice, the second on the final C and Python tree); `MODE=sanitize` `test-kernels` and `test-kernels-emul`
 0 failures (run before the whitespace-only clang-format pass; the two binaries were rebuilt afterwards, not rerun); `MODE=tsan`
 `test-kernels-emul` with `LLAMA_TEST_TEAMS=1,3` 0 failures and no ThreadSanitizer report. Mutation checks: breaking the head-major

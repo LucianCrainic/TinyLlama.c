@@ -134,7 +134,7 @@ the user's go-ahead to submit.
 
 ### Cluster results (2026-11-01)
 
-cresco8-hbm14, job 5622320, commit `7faa81d` (`results/m1-check-20261101-3/A2`).
+cresco8-hbm14, job 5622320, commit `39235cc` (`results/m1-check-20261101-3/A2`).
 
 - `mbind` returns 0 for 1 GiB on each of nodes 0, 1, 2 and 3 from a socket-0-pinned process.
 - **Under `numactl --membind=0,2` nodes 1 and 3 also bind**: a VMA policy set by `mbind` overrides the task policy, so

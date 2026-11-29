@@ -194,7 +194,7 @@ the user's go-ahead to submit.
 ### Cluster results: gates and placement (8 November 2026)
 
 hbm14, Flat mode, `PHASE=D1 GATES_ONLY=1 SKIP_TEST=1 HF_GATE=0` (`make test` passed in job 5704671 on the same code). Jobs 5704683 and 5704685
-(trees 8310e50 and e763e08) found two script problems and one gate that was too tight for 8B; **job 5704689 (tree cd31a67, 5 minutes, exit 0) passed
+(trees 6fa6f87 and 146594d) found two script problems and one gate that was too tight for 8B; **job 5704689 (tree 30ea3ae, 5 minutes, exit 0) passed
 all 20 comparisons and all 8 placement checks.** One socket against two at M = 64 (max |dlogit| / rms; the first column is the 86-token prompt at every
 position, the second the last row of the 2048-token prompt):
 
@@ -226,7 +226,7 @@ the verification of the work and exchange regions on the hardware.
 
 ### Cluster results: the M sweep, profiles and decode (9 November 2026)
 
-Job 5704694 (tree 04e913b, hbm14, `PHASE=D1 SKIP_TEST=1 HF_GATE=0`, exit 0): 22 minutes, 242 reports, 0 failures; the gates and the eight placement checks
+Job 5704694 (tree 3dd81c8, hbm14, `PHASE=D1 SKIP_TEST=1 HF_GATE=0`, exit 0): 22 minutes, 242 reports, 0 failures; the gates and the eight placement checks
 passed again, and the work and exchange regions are now fully verified on their sockets' nodes. Prompt of 2048 tokens, engine-owned HBM placement,
 56 workers per socket, medians of 3 repeats. **Prefill tok/s, two sockets (and the ratio to one socket at the same M):**
 
@@ -255,7 +255,7 @@ the longer context and to be compared in B7 at equal contexts.
 
 ### Cluster results: after the row-parallel RMSNorm and RoPE (9 November 2026)
 
-Job 5713378 (tree 75761d4, hbm14, `make test` and the full `PHASE=D1`, `HF_GATE=0`, 56 minutes, exit 0): `make test` passed on the hardware with the new
+Job 5713378 (tree 8545aeb, hbm14, `make test` and the full `PHASE=D1`, `HF_GATE=0`, 56 minutes, exit 0): `make test` passed on the hardware with the new
 kernels (the row-parallel bitwise test included), all 20 comparisons and 8 placement checks passed again, 242 reports. Same settings as job 5704694; **prefill
 tok/s at 2048 tokens, two sockets (change against the previous job):**
 
@@ -275,10 +275,10 @@ rungs: attention (about 24% of the token, FP32 kernels), and the 0.064 ms RMSNor
 ### Cluster results: the Hugging Face gate with two sockets (17 November 2026)
 
 cresco8-hbm14 (Flat mode), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `PHASE=D1`, `GATES_ONLY=1`, `HF_GATE=1`, `SKIP_TEST=1`, `SKIP_PRELUDE_HF=1`.
-First run (job 5830326, commit 3c554cd, 8 min) passed but did **not** exercise the batched path: `tp_validate` did not pass `--batch`, so
+First run (job 5830326, commit 1e6c63d, 8 min) passed but did **not** exercise the batched path: `tp_validate` did not pass `--batch`, so
 `validate.py` read the logits per token (they equal the B5 two-socket numbers to the last digit) and only the generation steps used the
-batched prefill. The harness was fixed (`TP_VALIDATE_FLAGS=(--batch 64)`, commit 2aad124) and the gate re-run: job 5837867 (commit
-2aad124, 16 min, exit 0, 30 of 30 expectations passed). `LLAMA_SOCKETS=2 LLAMA_PREFILL_BATCH=64 LLAMA_PREFILL_GEMM=on`, FP32, four
+batched prefill. The harness was fixed (`TP_VALIDATE_FLAGS=(--batch 64)`, commit b09ecc9) and the gate re-run: job 5837867 (commit
+b09ecc9, 16 min, exit 0, 30 of 30 expectations passed). `LLAMA_SOCKETS=2 LLAMA_PREFILL_BATCH=64 LLAMA_PREFILL_GEMM=on`, FP32, four
 prompts, logits through the two-socket batched prefill, budget 1e-3: 1B max |Δlogit| 2.5e-5 (rms 2.9e-6), 8B 7.7e-5 (rms 5.3e-6), argmax
 100%, greedy continuations (base and instruct) identical to Hugging Face. The Hugging Face gate with two sockets is closed for FP32 (the
 other rungs have no Hugging Face budget; they are gated against one socket, above).

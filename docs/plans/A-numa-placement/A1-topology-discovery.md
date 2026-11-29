@@ -141,7 +141,7 @@ Outputs are `topology-*.json` files and a diff summary.
 
 ### Cluster results (2026-11-01)
 
-cresco8-hbm14, job 5622320, commit `7faa81d` (`results/m1-check-20261101-3/A1`).
+cresco8-hbm14, job 5622320, commit `39235cc` (`results/m1-check-20261101-3/A1`).
 
 - **numaperf data is present on hbm14**, so `auto` classifies it through `/sys/.../access0/initiators`, no explicit
   map needed: S0 = cores 0-55, DDR node 0 (503 GiB), HBM node 2 (64 GiB); S1 = cores 56-111, DDR 1, HBM 3. The
@@ -152,7 +152,7 @@ cresco8-hbm14, job 5622320, commit `7faa81d` (`results/m1-check-20261101-3/A1`).
   cannot show a restricted allowed set; a real one needs a cpuset (not reproducible here), and that path is covered by
   the fixture tests only.
 - The Linux fixture tests passed except one test that assumed identical environments imply identical ISA (fixed in
-  `tests/test_tools.py`). Re-run on Linux (job 5622322, commit `bc7da43`): `make test` passes, `test_numa.py` 23 tests
+  `tests/test_tools.py`). Re-run on Linux (job 5622322, commit `4d4a4ee`): `make test` passes, `test_numa.py` 23 tests
   OK, `test_tools.py` OK.
 ## 7. Exit criteria
 

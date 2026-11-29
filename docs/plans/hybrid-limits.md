@@ -1,6 +1,6 @@
 # Hybrid HBM/DDR limits model: the ceiling every campaign measurement is compared with
 
-**Status: analysis only (25 November 2026, branch `docs/hybrid-limits` from `develop` 59f6bc6). No cluster job was run for this page.** Every
+**Status: analysis only (25 November 2026, branch `docs/hybrid-limits` from `develop` cf26544). No cluster job was run for this page.** Every
 number is **measured** (job id, or a document that gives the jobs), **derived** (formula shown, computed by
 [`tools/hybrid_limits.py`](../../tools/hybrid_limits.py)), **modelled** (a prediction of a model whose inputs are listed) or **estimated** (a planning
 value). Tables between `hybrid-limits:begin` and `hybrid-limits:end` markers are generated: `python3 tools/hybrid_limits.py` prints them,

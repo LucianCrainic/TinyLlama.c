@@ -2,7 +2,7 @@
 
 > **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-results-validation.md)). Affected figures below are halved and marked †.
 
-**Status: run (2026-11-18, job 5860637, commit 397aa10; one HBM node in Flat mode).** The attention microbenchmark
+**Status: run (2026-11-18, job 5860637, commit a7c9506; one HBM node in Flat mode).** The attention microbenchmark
 (`bench/attention_bench.c`), the row-block sweep, the half-KV-head shapes, the decode bench and two `perf stat` runs ran on one
 node. **The value gate failed: the bench reproduces 77% of the profiled engine attention time (gate: within 20%)**, so the bench
 is a *relative* instrument for split against tiled, and the engine's profiled attention time is the yardstick for E2's value

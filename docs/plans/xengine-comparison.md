@@ -1,6 +1,6 @@
 # Cross-engine comparison: llama3.x.c vs llama.cpp vs vLLM (CPU) on Xeon Max
 
-Plan written 21 November 2026, before any run, from `develop` at a3402b6. It is the reviewer-facing statement of what will
+Plan written 21 November 2026, before any run, from `develop` at 4432ede. It is the reviewer-facing statement of what will
 be measured and how. Numbers quoted here are the machine ceilings from [`docs/hbm-roofline.md`](../hbm-roofline.md) and the
 engine reference points from [`docs/numa-tp-prefill-results.md`](../numa-tp-prefill-results.md); nothing below is a result
 of this campaign. Results go to `docs/xengine-results.md` with a validation companion, every number labelled **measured**,

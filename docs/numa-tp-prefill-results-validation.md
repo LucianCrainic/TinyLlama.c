@@ -10,7 +10,7 @@
 | Date (UTC) | 2026-11-17 (1B job started 20:58, ran 27 min 9 s; 8B job started 21:25, ran 2 h 0 min 39 s; both COMPLETED, exit code 0) |
 | Node, memory mode | cresco8-hbm14, Flat mode (`flat-mode.json`: DDR nodes 0 and 1, HBM nodes 2 and 3) |
 | Slurm job ID(s) | 5845031 (1B), 5845032 (8B, `--dependency=afterany` on the first) |
-| Commit | 8f3114f (`develop`, pushed; `COMMIT` file in the staged tree). Source changes since the D1 job 5713378 (75761d4): `src/numa.c` (the far-HBM diagnostic override of A6, 8 lines) and the campaign scripts |
+| Commit | 51fe649 (`develop`, pushed; `COMMIT` file in the staged tree). Source changes since the D1 job 5713378 (8545aeb): `src/numa.c` (the far-HBM diagnostic override of A6, 8 lines) and the campaign scripts |
 | Compiler, flags | gcc 11.4.1 20231218 (Red Hat 11.4.1-3), `-O3 -fopenmp -std=c11 -pthread` (`build-config-repo-8f3114f.txt`, `build-repo-8f3114f.log` in each campaign directory) |
 | Campaign directories | `d2-20261117-1b` and `d2-20261117-8b` under the results directory (3.3 and 3.4 MB; 144 reports each, with the `.perf.csv` of the first repeat, plus `flat-mode.json` and `prompts.json`) |
 | Script and stage | `scripts/cresco8-prefill.sbatch`, `STAGE=bench`, `PHASE=D2`, `SKIP_TEST=1`, `HF_GATE=0`, `SKIP_PRELUDE_HF=1`, `REPEATS=3`, `B7_THP=off`, `D_THP=off` |
@@ -27,9 +27,9 @@ checked in this run and what was carried from the earlier phases, which ran on e
 
 | Gate | Criterion | Observed | Result |
 | --- | --- | --- | --- |
-| Everything above is re-run at the headline points only | from one commit and one node state | 288 reports from commit 8f3114f, both jobs on the same node, status `completed` in every report (285 reached the generation limit, 3 stopped on a stop token, see Deviations) | pass |
+| Everything above is re-run at the headline points only | from one commit and one node state | 288 reports from commit 51fe649, both jobs on the same node, status `completed` in every report (285 reached the generation limit, 3 stopped on a stop token, see Deviations) | pass |
 | Placement | verified in every report | every report has its region table; weights, embedding, KV and packed regions are `full` with 0 mismatched pages (432 weights, 144 embedding, 432 + 432 KV, 108 packed, 576 work); 144 one-socket batched work regions (1-70 MB) are `unverified` by design | pass, with that exception |
-| Gates of A6, B7, C7, D1 | passed on the same commit | passed on earlier commits: A6 jobs 5713402 and 5713411 (52d35c1), D1 jobs 5704689, 5713378 and 5837867, B7 gates job 5704682 and jobs 5839003, 5839004 (2aad124), C7 job 5713857 (ca2f7f8), K1 and K2 jobs 5830324, 5830325. The source differs from the D1 job by `src/numa.c` only | carried, not re-run |
+| Gates of A6, B7, C7, D1 | passed on the same commit | passed on earlier commits: A6 jobs 5713402 and 5713411 (9753611), D1 jobs 5704689, 5713378 and 5837867, B7 gates job 5704682 and jobs 5839003, 5839004 (b09ecc9), C7 job 5713857 (ac0b8cb), K1 and K2 jobs 5830324, 5830325. The source differs from the D1 job by `src/numa.c` only | carried, not re-run |
 
 The `make test` result of the job: not run (`SKIP_TEST=1`, `test-skipped.txt`); the tool test suites passed locally on this commit before it was staged.
 

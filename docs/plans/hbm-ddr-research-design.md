@@ -1,6 +1,6 @@
 # HBM and DDR placement for single-stream Llama inference
 
-**Design baseline** · 21 November 2026 · `develop` at `309838346a513d1bec656ecc3e2312bc459484ab`
+**Design baseline** · 21 November 2026 · `develop` at `60406b08c78b8dbda7f05a9fc1553c9980ad1226`
 
 ## 1. Research question and recommendation
 

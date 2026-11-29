@@ -26,7 +26,7 @@ Companion: [hybrid-memory-results-validation.md](hybrid-memory-results-validatio
 * Setup of every cell: `LLAMA_GEMV_STAGGER=1`, strict placement, explicit topology, engine defaults otherwise; the prime-number prompt; 96 generated tokens (256 on the 8B, 32 in the TTFT cells).
 * Bytes per tier come from the uncore CAS counters (`perf stat -a --per-socket`, 100 ms) cut to the decode window with the report's `phase_epoch_ns`: 32 bytes per HBM CAS, 64
   per DDR CAS, summed over the sockets (**measured**). They close against the model's weights plus K/V within 1.5% (70B DDR at 32768 positions: 96.1 GB measured against 95.4 GB derived).
-* Fills: real forward passes up to 32768 positions on two sockets and up to 4096 on one; synthetic fills (`LLAMA_SYNTHETIC_KV=1`, a build with the 30 s primer guard of develop 5f28871) for the 70B
+* Fills: real forward passes up to 32768 positions on two sockets and up to 4096 on one; synthetic fills (`LLAMA_SYNTHETIC_KV=1`, a build with the 30 s primer guard of develop 80c6e31) for the 70B
   contexts from 65536 up and for the one-socket 32768 cells, each checked against a real fill at 32768. A synthetic run is rejected by the summary tool when its slowest decode step exceeds 1 s; none did (largest 0.47 s).
 * The pause scan (`tools/hybrid_campaign_summary.py`) counts idle spans of the uncore reads in each run's window: section 7 gives the counts per job.
 * Placement: every run passes `check_placement.py --planned`; token traces are equal inside each (model, sockets, context, kernels) group.
@@ -208,7 +208,7 @@ Reading:
 | c7 | c7 AMX packed, prewarmed | 5/5 | 30 s | 8192 | 24.059 [23.943-26.674] | 24.059 | 593 / 753 | 2.688 | 9.0 | 29.39 | 0.82 |
 | c7 | c7 AVX-512, prewarmed | 5/5 | 30 s | 8192 | 164.454 [164.260-166.268] | 164.454 | 3229 / 30 | 2.688 | 61.2 | - | - |
 
-Job 5963862, tree ae89d0e, with `LLAMA_BENCH_PREWARM_SECONDS=30` on every prewarmed cell (the engine runs untimed passes of the first 1024 prompt tokens for 30 s of compute, then the timed run
+Job 5963862, tree afc6c5f, with `LLAMA_BENCH_PREWARM_SECONDS=30` on every prewarmed cell (the engine runs untimed passes of the first 1024 prompt tokens for 30 s of compute, then the timed run
 starts from position 0 with the same trace). The AVX-512 prefill has no packed copy and 6 and 30 GB of DDR reads against 189 and 753 GB for AMX. The "8B-scaled" column is the 8B in-situ TOP/s scaled to the 70B, not a ceiling.
 
 Reading:
@@ -271,7 +271,7 @@ Reading (derived from the table and the profile):
   measured -3.6%. With the planner's own layers (all 80 weight layers in HBM and 37 or 28 K/V layers) the model puts every row-split cell with the serial cell's K/V at or just below serial (4.31 to 4.74 against 4.76 at 98304),
   because the bytes the split moves to DDR are weights that were already read at the HBM rate. The model gains only if the weight rows moved to DDR free HBM for more K/V layers: with
   16 DDR cores and fraction 0.28 the planner admits 54 K/V layers at 98304 and 40 at 131072, which the model reads as +1.7% and +1.3% over serial; with 8 cores and fraction 0.15 (46 and 34 layers) +0.6% and +0.4% (modelled, calibrated
-  ceilings of `tools/hybrid_limits.py` at commit 96a20ed, computed from the resolved `--plan-only` reports of the grid job; table in section 4.2.1). Section 4.4 gives the result.
+  ceilings of `tools/hybrid_limits.py` at commit 2a683d1, computed from the resolved `--plan-only` reports of the grid job; table in section 4.2.1). Section 4.4 gives the result.
   The earlier figure of +5 to +8% came from the library's joint-layer placement, which is not the planner's.
 * **Stop rule.** Every C3/C4 cell is within 30% of its calibrated ceiling (0.87 to 1.02). The serial cells are 0.87 to 0.90 of it (a constant offset: the calibration anchor is
   the 611-position run; the 32768 and 65536 real cells give the same ratio). Before the correction of the concurrent formula (docs/plans/hybrid-limits.md, 27 November), the `rows-auto`
@@ -283,9 +283,9 @@ Reading (derived from the table and the profile):
 
 #### 4.2.1 Predictions of the grid job (modelled)
 
-Calibrated ceilings, tok/s, of the cells of the grid job at the planner's resolved plans (weights 80 layers in HBM everywhere; `tools/hybrid_limits.py` at commit 96a20ed; the same function
-writes the job's `plan/*.pred` and the "measured / cal." column of `tools/hybrid_campaign_summary.py`). The capacity model of 96a20ed changes which K/V layer counts the library predicts
-for a fraction, not the throughput of a given plan: the predictions below are equal to the ones the plan job wrote before 96a20ed existed.
+Calibrated ceilings, tok/s, of the cells of the grid job at the planner's resolved plans (weights 80 layers in HBM everywhere; `tools/hybrid_limits.py` at commit 2a683d1; the same function
+writes the job's `plan/*.pred` and the "measured / cal." column of `tools/hybrid_campaign_summary.py`). The capacity model of 2a683d1 changes which K/V layer counts the library predicts
+for a fraction, not the throughput of a given plan: the predictions below are equal to the ones the plan job wrote before 2a683d1 existed.
 
 | context | cell | K/V layers in HBM | modelled tok/s | vs serial-w80 |
 |---:|---|---:|---:|---:|
@@ -352,7 +352,7 @@ At 131072 positions:
 On one socket the 70B weights (73.9 GB) cannot be in HBM (56 GiB budget): the planner's serial layout keeps 64 weight layers in HBM and 16 in DDR (K/V 9 layers in HBM at 4096; none at 32768).
 The row split keeps every weight layer in HBM except the last rows of each matrix. This is the case the concurrent mode is for.
 
-Cells (job 5962626, tree c834754, 5 repetitions interleaved; the first c6 job, 5962578, gave the real-fill check and four cells):
+Cells (job 5962626, tree c26a7b9, 5 repetitions interleaved; the first c6 job, 5962578, gave the real-fill check and four cells):
 `serial` is the planner's layout with K/V layers auto; `serial-b` the same setting run a second time as the drift anchor; `serial-kv80` forces every K/V layer into HBM (weights spill to 59 and 28
 layers); `rows-auto-c20` is the P3 shape (every K/V layer in HBM, the fraction the planner needs: 0.254 at 4096, 0.643 at 32768); `rows-kvmatch-cN` takes the serial cell's K/V layers (9 at 4096, 0 at
 32768) and leaves the fraction to the planner (0.201 and 0.196); `ddr` is all-DDR.

@@ -145,7 +145,7 @@ everything about speed.
 
 ### Cluster results (2026-11-08)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Job 5694396 (commit `44ce282`), `LLAMA_PRECISION=bf16`, AMX-BF16 prefill at M = 64 against the FP32 per-token path.
+cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=0`. Job 5694396 (commit `8a159c9`), `LLAMA_PRECISION=bf16`, AMX-BF16 prefill at M = 64 against the FP32 per-token path.
 
 - **Error record** (all positions; the FP32 AVX-512 GEMM is shown for scale):
 
@@ -159,7 +159,7 @@ cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=ch
   The provisional gate of this document (argmax agreement >= 99% on the four `validate.py` prompts and identical greedy
   continuations on at least three) was not decidable on 8 November: the 1B short prompt is at 98.1%, and the comparison with
   Hugging Face was missing. See the next item.
-- **Hugging Face comparison and the fixed gate (17 November 2026, job 5830324, 1 h 16 min, cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=1`, `SKIP_TEST=1` (`make test` had passed on the hardware in job 5713378), commit `3c554cd` (`develop`)).** `validate.py --batch 64`
+- **Hugging Face comparison and the fixed gate (17 November 2026, job 5830324, 1 h 16 min, cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, `STAGE=check`, `HF_GATE=1`, `SKIP_TEST=1` (`make test` had passed on the hardware in job 5713378), commit `1e6c63d` (`develop`)).** `validate.py --batch 64`
   with `LLAMA_PRECISION=bf16 LLAMA_KERNELS=amx`, four prompts, recorded: 1B max |Δlogit| 0.044-0.090, rms 0.0088-0.0132, argmax
   agreement 50% (2 tokens), 88.9% (9), 96.9% (32), 92.3% (13); 8B max 0.066-0.224, rms 0.0092-0.0149, argmax 100% on all four; greedy
   continuations (base and instruct) are **identical to Hugging Face on both models**. The 1B flips are near-ties (BF16 moves the

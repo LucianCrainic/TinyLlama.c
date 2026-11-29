@@ -1,6 +1,6 @@
 # Concurrent HBM and DDR streaming of the decode GEMV weights (`LLAMA_HYBRID_SPLIT=rows`)
 
-Branch `feature/concurrent-tiers`, from `develop` 59f6bc6. Opt-in prototype; no default changes. Measurements, job ids and
+Branch `feature/concurrent-tiers`, from `develop` cf26544. Opt-in prototype; no default changes. Measurements, job ids and
 raw files are in [concurrent-tiers-validation.md](concurrent-tiers-validation.md). Labels: *measured* (a job), *derived*
 (arithmetic on measured values or on the code), *modelled* (a model, not run).
 

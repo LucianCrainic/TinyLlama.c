@@ -8,7 +8,7 @@ The 40/80-layer hybrid pilot decoded at **8.18 tok/s**, between **10.91** for HB
 
 ## Scope and hypotheses
 
-This study uses the Llama 3.1 70B Instruct v3 Q8_0 checkpoint with 64-element quantization groups, FP32 KV, and one active stream. The engine baseline is feature revision `1bc9189`, the placement branch that `develop` now contains. The pre-port revisions of the jobs below add instrumentation and experiments around that engine. The study pinned the feature revision because `develop` at `5c0dd56` has different prefill kernels and batched tensor-parallel reductions; `develop` has since gained the prefill, Wo/W2 and gs32/gs64 kernel work as well.
+This study uses the Llama 3.1 70B Instruct v3 Q8_0 checkpoint with 64-element quantization groups, FP32 KV, and one active stream. The engine baseline is feature revision `94e33c7`, the placement branch that `develop` now contains. The pre-port revisions of the jobs below add instrumentation and experiments around that engine. The study pinned the feature revision because `develop` at `f1c05b3` has different prefill kernels and batched tensor-parallel reductions; `develop` has since gained the prefill, Wo/W2 and gs32/gs64 kernel work as well.
 
 | Hypothesis | Discriminating observation |
 | --- | --- |
@@ -46,7 +46,7 @@ Intel PCM configures CAS read/write event `0x05` with read mask `0xcf` and write
 
 ## Original pilot results
 
-Slurm **5892715** ran `1bc9189` on Flat node `cresco8-hbm13`. Its campaign script and raw artifacts are under `hbm-ddr-pilots/followup-20261122/70b` in cluster scratch. The source snapshot was the NousResearch mirror at `d50656ee28e2c2906d317cbbb6fcb55eb4055a84`. [Pinned source snapshot](https://huggingface.co/NousResearch/Meta-Llama-3.1-70B-Instruct/tree/d50656ee28e2c2906d317cbbb6fcb55eb4055a84)
+Slurm **5892715** ran `94e33c7` on Flat node `cresco8-hbm13`. Its campaign script and raw artifacts are under `hbm-ddr-pilots/followup-20261122/70b` in cluster scratch. The source snapshot was the NousResearch mirror at `d50656ee28e2c2906d317cbbb6fcb55eb4055a84`. [Pinned source snapshot](https://huggingface.co/NousResearch/Meta-Llama-3.1-70B-Instruct/tree/d50656ee28e2c2906d317cbbb6fcb55eb4055a84)
 
 The model was exported in job **5892714** and the checkpoint SHA-256 is `39016780130c2e4f90acd4366456eaf565dd2cd6c82087d9a874e93d8ca317fe`. The matched rows use VNNI, prefill batch 128, reservation 8,192, warm 512, prompt 35, and 128 generated tokens. Both repeats at each placement share identical token traces. Planning and sampled page checks passed.
 
@@ -171,7 +171,7 @@ The "up to about 3% low" statement above is valid only when the timed decode win
 
 What the 8B checks show (jobs 5950126, 5950130 and 5950323, one Cache-mode node, 112 threads, 1,200 or 1,000 decode steps, synthetic fill at 32,768): the stall is smaller at 8B and is visible in the per-thread samples. At about 10 s after the first forward, all CPUs spend 1 to 2 s almost entirely in kernel mode (system time rises from about 3% to about 80% of all CPU ticks in 0.5 s samples), the threads stay in state R with 2.4 s of runnable wait per 0.5 s sample, and none of the sampled `/proc/vmstat` counters moves (NUMA hint faults, migrations, compaction stalls, THP collapse, page faults). The slowest decode step is 0.5 to 1.8 s (median step about 28 ms) at step 307 to 358 in all six repeats without a minimum compute time (the engine now reports `synthetic_slowest_decode_step_seconds` in the run report). The stall tends to grow with resident memory (about 1.5 s at 17 GB, 6.5 to 14 s at 181 GB; the 70B spans vary between runs, so this is a weak trend). It did not depend on the binary's location (Lustre or `/dev/shm`, job 5950323). The kernel activity that causes it is not identified; the cause stays open.
 
-**Fix in the synthetic protocol (default build unchanged).** A `make SYNTHETIC_KV=1` build now keeps forwarding real primer positions, repeating the primer, until `LLAMA_SYNTHETIC_KV_MIN_SECONDS` (default 30) of compute has passed since the start of the warm-up, and only then fills the caches. A value of 0 restores the earlier behaviour. The 8B check with the minimum (job 5950130): the slowest decode step falls from 0.51 and 1.23 s (minimum 0) to 0.053 and 0.052 s (minimum 30); the 70B validation is job **5950963** (Flat node, tree 571e182, hybrid 80/80, split decode, 32,768 positions, 95 decode steps, six interleaved runs, one per row in the table below).
+**Fix in the synthetic protocol (default build unchanged).** A `make SYNTHETIC_KV=1` build now keeps forwarding real primer positions, repeating the primer, until `LLAMA_SYNTHETIC_KV_MIN_SECONDS` (default 30) of compute has passed since the start of the warm-up, and only then fills the caches. A value of 0 restores the earlier behaviour. The 8B check with the minimum (job 5950130): the slowest decode step falls from 0.51 and 1.23 s (minimum 0) to 0.053 and 0.052 s (minimum 30); the 70B validation is job **5950963** (Flat node, tree b68b823, hybrid 80/80, split decode, 32,768 positions, 95 decode steps, six interleaved runs, one per row in the table below).
 
 | Run | Warm-up (s) | Prefill (s) | Decode tok/s | Slowest decode step (s) | Kernel-mode span after the first forward |
 | --- | ---: | ---: | ---: | ---: | --- |

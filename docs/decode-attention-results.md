@@ -23,9 +23,9 @@ and 8B (512-byte head rows) about 281 GB/s. BF16 K/V storage (owner decision D-E
   K and V are read once per group, not once per query head. It uses no per-score horizontal reduction and pre-scales Q. It fuses
   an online softmax per 32-position tile and the PV product. On hosts without AVX-512, or for shapes it does not support, it falls
   back to `split`.
-- **Check job** 5864135 (commit 9d3f72b): `make test` on the hardware. 12 per-token logit comparisons `split` against `group`,
+- **Check job** 5864135 (commit 84ce999): `make test` on the hardware. 12 per-token logit comparisons `split` against `group`,
   8 generation comparisons and 4 Hugging Face gates.
-- **Bench job** 5870935 (commit 9d3f72b): the B7 matrix subset, 192 reports. Models 1B and 8B, FP32 and W8A8, contexts
+- **Bench job** 5870935 (commit 84ce999): the B7 matrix subset, 192 reports. Models 1B and 8B, FP32 and W8A8, contexts
   512 / 8192 / 32768, one and two sockets, `split` and `group`, three timed repeats plus one profiled run each. It also ran the
   attention microbenchmark at 1000 repetitions per cell, for 4 and 8 local KV heads.
 - Both jobs ran on the same Flat-mode node as B7. Prefill used `split` in both, the default of that commit.
@@ -220,7 +220,7 @@ and `tail_fraction` are reported with it.
 
 ### 8.2 What ran
 
-- **Code.** Branch `feature/attn-e5-followups`, build commit 961af17 (the four commits above `develop` b111e98; the decode kernels
+- **Code.** Branch `feature/attn-e5-followups`, build commit ff527e3 (the four commits above `develop` 51d0e38; the decode kernels
   take a position stride and a per-head base, `k_attention` keeps the engine's values, `attention-bench --kv-layout`, the E5
   bench-stage knobs). Same HBM node as B7 and the first E5 jobs, exclusive; Flat mode; gcc `-O3 -fopenmp`.
 - **512 and 8192 engine job** 5876099 (`E5_CONTEXTS="512 8192" E5_SOCKETS=1 E5_PROFILED=3 E5_ALTERNATE=1 E5_SKIP_MICRO=1
@@ -475,8 +475,8 @@ and the plan files are updated by the owner.
 ### 9.2 What ran
 
 All jobs ran on Flat-mode nodes of the HBM partition, exclusive, gcc `-O3 -fopenmp`. Every rows against head comparison is inside
-one job on one node. Rules of 9.1 were committed before the first job (commit a35b3b4 holds them and was the build of the check
-job and the two bench jobs; 2dd52c5, which only changes the campaign script and its test, was the build of the V4 job).
+one job on one node. Rules of 9.1 were committed before the first job (commit 885f241 holds them and was the build of the check
+job and the two bench jobs; 38f5b03, which only changes the campaign script and its test, was the build of the V4 job).
 
 - **Check job 5876167** (node A, 2 h 54 min, exit 0): common `make test`, then `E5_KV_CHECK=1`.
 - **Bench jobs** 5876582 (1B, node B, 1 h 14 min) and 5876584 (8B, node A, 5 h 16 min), run in parallel, `E5_KV_LAYOUTS="rows head"
@@ -487,7 +487,7 @@ job and the two bench jobs; 2dd52c5, which only changes the campaign script and 
   reports are unaffected. A first 8B submission, job 5876583, failed after 3 s: it built in the shared staged tree at the same
   time as the 1B job and `make` lost the `config.tmp` race (`mv: cannot stat`); it ran nothing and left an empty results
   directory, so 5876584 used a new one.
-- **V4 job 5876592** (node B, 26 min 31 s, exit 0, commit 2dd52c5): the fix (the bench stage writes the prompt files of
+- **V4 job 5876592** (node B, 26 min 31 s, exit 0, commit 38f5b03): the fix (the bench stage writes the prompt files of
   `E5_PREFILL_PROMPTS`; new knob `E5_SKIP_DECODE=1` leaves out the decode runs; a dry-run test covers it) and one job holding
   the prefill cells of 1B and 8B, both layouts, three repeats alternating the layout order: 96 reports, all `completed`. The
   V4 figures below come from this job, not from the failed cells.

@@ -1,6 +1,6 @@
 # Follow-up work after M5: brief for a specialist agent
 
-Written 18 November 2026, after milestone M5 closed (D2, jobs 5845031 and 5845032, commit 8f3114f). This is the starting
+Written 18 November 2026, after milestone M5 closed (D2, jobs 5845031 and 5845032, commit 51fe649). This is the starting
 document for an agent that takes the follow-ups listed in [`docs/numa-tp-prefill-results.md`](../../numa-tp-prefill-results.md)
 and [`docs/batched-prefill.md`](../../batched-prefill.md). **Priority 1 is a faster attention kernel.** The other items are
 ordered below it. Read the sections you need; every number cites the document it comes from, and each is labelled

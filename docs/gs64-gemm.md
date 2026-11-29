@@ -12,7 +12,7 @@ W8A8 Q8_0 gs=64 batched prefill on AMX-INT8 (8B, `int8-v3.bin`, M = 1024). Befor
 | + row block outer within each K-block | `LLAMA_Q8_KB_ORDER=rows` (`chunks`) | **1.170 s** | **0.690 s** | **6.079 s** | **3.494 s** |
 | Change, both | | −10.2% | −9.3% | −8.3% | −8.5% |
 
-Medians of 15 interleaved repeats, job 5910223 (hbm13, tree 9c292f6). Both changes are bitwise and on by default; the
+Medians of 15 interleaved repeats, job 5910223 (hbm13, tree e0964a5). Both changes are bitwise and on by default; the
 old behaviour is `LLAMA_Q8_GEMM=pipelined LLAMA_Q8_KB_ORDER=chunks`.
 
 The kernel change (the skewed store) gives 1–3%. The loop order gives the rest: the kernel was waiting on activation
@@ -48,7 +48,7 @@ So the engine work had two parts: the cheap, bitwise kernel fix (v5), then where
 
 ## 2. The changes
 
-### 2.1 Skewed tile store (`LLAMA_Q8_GEMM=skewed`, commit 0acf64c)
+### 2.1 Skewed tile store (`LLAMA_Q8_GEMM=skewed`, commit 5530d02)
 
 `amx_q8_block_tiled`, general multi-group path. Each loop iteration h:
 
@@ -60,7 +60,7 @@ Tile 5 was free on this path (only the per-channel path uses it). The products, 
 buffers are those of the pipelined kernel, so the result is bitwise the same. A `dots` buffer is reused two half-steps
 later, after its rescale has finished.
 
-### 2.2 Row block outer within each K-block (`LLAMA_Q8_KB_ORDER=rows`, commit 9c292f6)
+### 2.2 Row block outer within each K-block (`LLAMA_Q8_KB_ORDER=rows`, commit e0964a5)
 
 `q8_gemm_blocks_kblocked` takes up to 64 of a worker's blocks (channel chunk of 32 x row block of 32) at a time and runs
 every K-block of 2048 over all of them. The blocks used to run in list order: all 32 row blocks of chunk 0, then all
@@ -83,7 +83,7 @@ run report as `build.q8_kb_order`.
 The pattern fits the earlier in-situ rates: W13 was the fastest gs64 matrix (32.4 TOP/s at 1S against 24–26) because
 SwiGLU runs w1 and w3 against the same activation tile, so each byte of A fetched from LLC does twice the work.
 
-## 3. Results (job 5910223, hbm13, tree 9c292f6)
+## 3. Results (job 5910223, hbm13, tree e0964a5)
 
 ### 3.1 Bitwise
 
@@ -130,7 +130,7 @@ phase includes the two-socket reduction ([prefill-gap.md](prefill-gap.md) §10),
 
 | Gate | Job | Result |
 | --- | --- | --- |
-| Local `make test` (emulated AMX) | — | pass, 0acf64c and 9c292f6 |
+| Local `make test` (emulated AMX) | — | pass, 5530d02 and e0964a5 |
 | Cluster `make test` + TSAN of the interleaved-reduction tp tests | 5910222 (repo-9c292f6) | `make test` rc 0, TSAN 0 race reports |
 | Bitwise logits, engine | 5910223 | identical, all cells (§3.1) |
 

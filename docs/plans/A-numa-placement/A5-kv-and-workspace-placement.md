@@ -101,7 +101,7 @@ the user's go-ahead to submit.
 
 ### Cluster results (2026-11-07)
 
-cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `fec5f44`, `STAGE=check`, `HF_GATE=0`. Job 5693937, same run as A4.
+cresco8-hbm14 (Flat mode, 2 × Xeon Max 9480), gcc 11.4.1, `OPENMP=1`, commit `a44944f`, `STAGE=check`, `HF_GATE=0`. Job 5693937, same run as A4.
 
 - **Residency.** For 1B and 8B, FP32 and Q8, with THP off and on: the K, V and work regions are reserved on the requested
   node, and the KV pages that exist are verified on it with none elsewhere (`elsewhere=0`). `active <= resident <=

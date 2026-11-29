@@ -1,6 +1,6 @@
 # HBM capacity study: model plus KV cache at and beyond 128 GB of on-package HBM
 
-Plan written 21 November 2026, before any run, from `develop` at 684489b. It is the reviewer-facing statement of what will
+Plan written 21 November 2026, before any run, from `develop` at 1c77c18. It is the reviewer-facing statement of what will
 be measured, in what order and with which engine changes. The study runs after the prefill-optimisation task closes; every
 number marked **modelled** or **derived** below is a prediction to be compared with a measurement, not a result. Machine
 ceilings come from [`docs/hbm-roofline.md`](../hbm-roofline.md), engine reference points from
@@ -76,7 +76,7 @@ by context alone**; 8B Q8 has to be pushed over by emulation (R2, a forced split
 
 ## 3. Engine behaviour today and the work it needs
 
-From the source at 684489b; "verified" means a test or measurement in the repository exercises it.
+From the source at 1c77c18; "verified" means a test or measurement in the repository exercises it.
 
 | Question | Today | Verified |
 | --- | --- | --- |

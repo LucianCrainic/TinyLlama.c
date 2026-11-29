@@ -1,6 +1,6 @@
 # Reference numbers for the hybrid-memory campaign
 
-Compiled 24 November 2026 from `develop` at b9b9bbb, plus the earlier 70B comparison work (older tree). This page lists every number the sources state. It is a plain reference: no conclusions and no recommendations.
+Compiled 24 November 2026 from `develop` at 63446d8, plus the earlier 70B comparison work (older tree). This page lists every number the sources state. It is a plain reference: no conclusions and no recommendations.
 
 ## Sources
 
@@ -9,11 +9,11 @@ Compiled 24 November 2026 from `develop` at b9b9bbb, plus the earlier 70B compar
 | capacity study | `docs/plans/hbm-capacity-study.md` on develop (plan, 21 Nov; its numbers are predictions unless labelled measured) |
 | status | `docs/status-2026-11-22.md` on develop |
 | roofline | `docs/hbm-roofline.md` on develop (early Phase 2 engine; several figures predate the current kernels) |
-| xengine | `docs/xengine-results.md` on develop (cross-engine campaign, tree a3402b6, jobs 5892196, 5892201, 5892202) |
-| prefill-gap | `docs/prefill-gap.md` on develop (tree 684489b before, 23cac73 after) |
+| xengine | `docs/xengine-results.md` on develop (cross-engine campaign, tree 4432ede, jobs 5892196, 5892201, 5892202) |
+| prefill-gap | `docs/prefill-gap.md` on develop (tree 1c77c18 before, 4d52514 after) |
 | gs64 | `docs/gs64-gemm.md` on develop (job 5910223, 5913457 context) |
 | gs32 | `docs/gs32-amx.md` on develop; its section 6 is the 24 Nov gs32 decode GEMV work (no separate document exists on develop) |
-| numa-tp | `docs/numa-tp-prefill-results.md` on develop (tree 8f3114f, jobs 5845031 and 5845032, 17 Nov) |
+| numa-tp | `docs/numa-tp-prefill-results.md` on develop (tree 51fe649, jobs 5845031 and 5845032, 17 Nov) |
 | earlier 70B comparison work (older tree) | Earlier 70B comparison work on an older tree, with a pilot study, a matched replication and a three-engine comparison. Cited by section heading only. |
 
 ## Conventions
@@ -81,7 +81,7 @@ Compiled 24 November 2026 from `develop` at b9b9bbb, plus the earlier 70B compar
 
 | ID | Quantity | Value | Configuration | Label | Job | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1.44 | Decode, HBM only | 10.91 tok/s [10.87-10.96] | 70B Q8_0 group 64, VNNI, FP32 KV, reservation 8192, warm 512, 35-token prompt, 128 generated, older tree 1bc9189 | measured | 5892715 | earlier 70B comparison work (older tree), "Original pilot results" |
+| 1.44 | Decode, HBM only | 10.91 tok/s [10.87-10.96] | 70B Q8_0 group 64, VNNI, FP32 KV, reservation 8192, warm 512, 35-token prompt, 128 generated, older tree 94e33c7 | measured | 5892715 | earlier 70B comparison work (older tree), "Original pilot results" |
 | 1.45 | Decode, hybrid 40 weight and 40 KV layers in HBM | 8.18 tok/s [8.16-8.19] | same | measured | 5892715 | same |
 | 1.46 | Decode, DDR only | 6.25 tok/s [6.24-6.26] | same | measured | 5892715 | same |
 | 1.47 | Read rate HBM / DDR, HBM only | 805.4 / 0.4 GB/s; 74.38 / 0.04 GB per step | same | measured | 5892715 | same |
@@ -222,7 +222,7 @@ Status: stale for both engines. The llama3.x.c 70B Q8_0 file was run on the port
 
 ## 2. Llama 3.1 8B: HBM, DDR and Cache mode
 
-### 2.1 Cross-engine, Flat HBM, Flat DDR and Cache (xengine; tree a3402b6; Llama 3.1 8B Instruct; W8A8 for llama3.x.c and vLLM, Q8_0 for llama.cpp)
+### 2.1 Cross-engine, Flat HBM, Flat DDR and Cache (xengine; tree 4432ede; Llama 3.1 8B Instruct; W8A8 for llama3.x.c and vLLM, Q8_0 for llama.cpp)
 
 Decode D and decode at depth 8192 (L) in tok/s; TTFT for P (2048 tokens) and L (8192 tokens) in seconds. Each cell: median [min-max] of three repeats. Jobs: HBM 5892201, DDR 5892202, Cache 5892196.
 
@@ -252,15 +252,15 @@ Decode D and decode at depth 8192 (L) in tok/s; TTFT for P (2048 tokens) and L (
 
 | ID | Configuration | Sockets | Decode D tok/s | TTFT P s | TTFT L s | Label | Job | Source | Status |
 | --- | --- | ---: | --- | --- | --- | --- | --- | --- | --- |
-| 2.20 | develop 684489b, before fixes 1-9 | 1 | 51.18 [50.98-51.24] | 2.294 [2.281-2.529] | 14.821 [14.784-14.874] | measured | 5892439 | prefill-gap section 1 | superseded (prefill fixes) |
-| 2.21 | develop 684489b, before fixes | 2 | 97.71 [97.27-97.90] | 1.385 [1.347-1.420] | 8.157 [8.131-8.182] | measured | 5892439 | prefill-gap section 1 | superseded |
-| 2.22 | final gs64 defaults, tree 23cac73 | 1 | 51.12 [50.93-51.17] | 1.312 [1.278-1.454] | 6.668 [6.636-7.289] | measured | 5892439 | prefill-gap section 1; status section 2 | superseded by 2.26 |
+| 2.20 | develop 1c77c18, before fixes 1-9 | 1 | 51.18 [50.98-51.24] | 2.294 [2.281-2.529] | 14.821 [14.784-14.874] | measured | 5892439 | prefill-gap section 1 | superseded (prefill fixes) |
+| 2.21 | develop 1c77c18, before fixes | 2 | 97.71 [97.27-97.90] | 1.385 [1.347-1.420] | 8.157 [8.131-8.182] | measured | 5892439 | prefill-gap section 1 | superseded |
+| 2.22 | final gs64 defaults, tree 4d52514 | 1 | 51.12 [50.93-51.17] | 1.312 [1.278-1.454] | 6.668 [6.636-7.289] | measured | 5892439 | prefill-gap section 1; status section 2 | superseded by 2.26 |
 | 2.23 | final gs64 defaults | 2 | 96.58 [96.45-97.09] | 0.798 [0.775-1.068] | 3.960 [3.875-4.140] | measured | 5892439 | prefill-gap section 1 | superseded by 2.27 |
 | 2.24 | per-channel format 4 (opt-in; fails the HF gate) | 1 | 57.42 [57.37-57.54] | 0.908 [0.904-0.911] | 5.065 [5.058-5.069] | measured | 5892439 | prefill-gap section 1 and 7 | opt-in, not a default |
 | 2.25 | per-channel format 4 (opt-in; fails the HF gate) | 2 | 108.38 [108.27-108.69] | 0.586 [0.583-0.601] | 3.145 [3.140-3.157] | measured | 5892439 | prefill-gap section 1 and 7 | opt-in, not a default |
-| 2.26 | gs64, row block outer (current default), tree 9c292f6 | 1 | not measured in this job | 1.170 [1.141-1.199] | 6.079 [6.060-6.197] | measured (15 interleaved repeats) | 5910223 | gs64 sections 3.2 and 4 | current |
+| 2.26 | gs64, row block outer (current default), tree e0964a5 | 1 | not measured in this job | 1.170 [1.141-1.199] | 6.079 [6.060-6.197] | measured (15 interleaved repeats) | 5910223 | gs64 sections 3.2 and 4 | current |
 | 2.27 | gs64, row block outer (current default) | 2 | not measured in this job | 0.690 [0.669-0.702] | 3.494 [3.467-3.563] | measured (15 interleaved repeats) | 5910223 | gs64 section 3.2 | current |
-| 2.28 | gs64 AMX reference for the gs32 A/B, tree 4d13eb9 | 1 | 51.07 (decode in job 5913494; see 2.30) | 1.186 | 6.124 | measured (median of 5 interleaved repeats) | 5913457 | gs32 section 0 table | current |
+| 2.28 | gs64 AMX reference for the gs32 A/B, tree b377c27 | 1 | 51.07 (decode in job 5913494; see 2.30) | 1.186 | 6.124 | measured (median of 5 interleaved repeats) | 5913457 | gs32 section 0 table | current |
 | 2.29 | gs64 AMX reference for the gs32 A/B | 2 | 97.23 (see 2.31) | 0.703 | 3.558 | measured | 5913457 | gs32 section 0 table | current |
 | 2.30 | gs64 VNNI decode reference | 1 | 51.07 [50.92-51.19] | not given | not given | measured | 5913494 | gs32 section 6 | current |
 | 2.31 | gs64 VNNI decode reference | 2 | 97.23 [96.75-98.13] | not given | not given | measured | 5913494 | gs32 section 6 | current |
@@ -296,14 +296,14 @@ Decode D and decode at depth 8192 (L) in tok/s; TTFT for P (2048 tokens) and L (
 
 | ID | Configuration | Path | rms 1S-2048 | rms 1S-8192 | rms 2S-2048 | rms 2S-8192 | Gate | Label | Job |
 | --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- | --- |
-| 2.54 | develop 684489b | batched | 0.131 | 0.117 | 0.133 | 0.110 | pass | measured | 5892460 |
-| 2.55 | final gs64 (08d934c) | batched | 0.137 | 0.119 | 0.138 | 0.116 | pass | measured | 5892459 |
-| 2.56 | final gs64 (23cac73) | per token | 0.128 | 0.111 | 0.129 | 0.113 | pass | measured | 5892418 |
+| 2.54 | develop 1c77c18 | batched | 0.131 | 0.117 | 0.133 | 0.110 | pass | measured | 5892460 |
+| 2.55 | final gs64 (9abb7bd) | batched | 0.137 | 0.119 | 0.138 | 0.116 | pass | measured | 5892459 |
+| 2.56 | final gs64 (4d52514) | per token | 0.128 | 0.111 | 0.129 | 0.113 | pass | measured | 5892418 |
 | 2.57 | per-channel RTN (format 4) | batched | 0.394 | 0.361 | 0.356 | 0.342 | fail | measured | 5892459 |
 | 2.58 | vLLM's scheme (RedHatAI GPTQ, per-token int8 inputs), fake-quant on the HF model | per model | 0.395 | | | | fail | modelled | 5892436 |
 | 2.59 | Same weights, FP32 inputs | per model | 0.146 | | | | pass | modelled | 5892436 |
 
-### 2.5 numa-tp (17 Nov, tree 8f3114f, HBM placement; stale for prefill because the prefill fixes came later)
+### 2.5 numa-tp (17 Nov, tree 51fe649, HBM placement; stale for prefill because the prefill fixes came later)
 
 TTFT in seconds, 3 repeats, medians. Job ids 5845031 and 5845032 are given together by the source; the per-row job is not given.
 
@@ -444,7 +444,7 @@ Rows 4.01 to 4.14 list the same quantity with two or more values. Differences co
 
 | ID | Quantity | Value A (source, job, label) | Value B (source, job, label) | Note |
 | --- | --- | --- | --- | --- |
-| 4.01 | 8B, Flat HBM, 1S decode | 51.9 tok/s (xengine, 5892201, measured, tree a3402b6) | 51.18 tok/s (prefill-gap develop 684489b, 5892439, measured); status file repeats 51.2 | Same tier and workload label, different tree and job. Both are measured. |
+| 4.01 | 8B, Flat HBM, 1S decode | 51.9 tok/s (xengine, 5892201, measured, tree 4432ede) | 51.18 tok/s (prefill-gap develop 1c77c18, 5892439, measured); status file repeats 51.2 | Same tier and workload label, different tree and job. Both are measured. |
 | 4.02 | 8B, Flat HBM, 2S decode | 99.1 tok/s (xengine, 5892201, measured) | 97.71 tok/s (prefill-gap develop, 5892439, measured) | Different tree and job. |
 | 4.03 | 8B, Flat HBM, P TTFT 1S | 2.258 s (xengine, 5892201, measured) | 2.294 s (prefill-gap develop, 5892439, measured); 2.823 s (numa-tp AMX-INT8, 5845031 / 5845032, measured) | Three trees. The numa-tp value is the AMX-INT8 rung. |
 | 4.04 | 8B, Flat HBM, P TTFT 2S | 1.366 s (xengine, 5892201, measured) | 1.385 s (prefill-gap develop, 5892439); 1.623 s (numa-tp AMX-INT8, 5845031 / 5845032) | Three trees. |

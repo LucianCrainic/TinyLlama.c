@@ -9,25 +9,25 @@ full hash; the job writes the sha256 of every source file into its results direc
 
 | commit | content |
 |---|---|
-| a6d642e | `LLAMA_GEMV_STAGGER`, unit test, script, summary tool |
-| 6e4e376, 6a2454e, f5327eb | script fixes only (probe make targets, gate under one-socket binding, plan-only for the planned configuration only) |
-| 2c8bc12 | `LLAMA_THP=never` (`MADV_NOHUGEPAGE`) and the cells that use it: the engine code of the final tree |
+| b834f6a | `LLAMA_GEMV_STAGGER`, unit test, script, summary tool |
+| 8907de5, 2d4357d, 8a3afb9 | script fixes only (probe make targets, gate under one-socket binding, plan-only for the planned configuration only) |
+| a7ce5a3 | `LLAMA_THP=never` (`MADV_NOHUGEPAGE`) and the cells that use it: the engine code of the final tree |
 | the commit of this document | this document and `docs/configuration.md` text (documentation only) |
 
-The engine code (`src/`, `include/`) of every A/B and gate job after the first is the code of 2c8bc12; the gate and bitwise job of the final tree is job 5934865.
+The engine code (`src/`, `include/`) of every A/B and gate job after the first is the code of a7ce5a3; the gate and bitwise job of the final tree is job 5934865.
 
 ## 2. Jobs
 
 | job | stage | commit | result | elapsed |
 |---|---|---|---|---|
-| 5929336 | check (first try) | 6e4e376 | failed by script error: `make test` ran without the one-socket binding the campaign gate uses (84 failures all `LLAMA_SOCKETS unset: both sockets ...`), and the reference build target was misnamed | 0:41 |
-| 5929381 | check: gate and logits | 6a2454e | `make test` rc 0; logits identical (section 3) | 0:59 |
-| 5933865 | ab 8B 1S | f5327eb | failed: `--plan-only` needs a planned placement (script error); 5933866, 5933867 cancelled before use | 0:01 |
-| 5933868 | ab 8B 1S, cells THP unset / on x knob | f5327eb | 20 runs + 4 profiled, 24 token traces identical; both THP cells were 2 MiB pages (section 4 of gemv-stagger.md) | 0:05 |
-| 5934862 | ab 8B 1S, cells THP unset / never x knob | 2c8bc12 | 24 token traces identical | 0:05 |
-| 5934863 | ab 8B 2S, same cells | 2c8bc12 | 24 token traces identical | 0:05 |
-| 5934864 | ab 70B 2S (hybrid, all HBM), same cells | 2c8bc12 | 24 token traces identical | 0:37 |
-| 5934865 | check: gate and logits of the final engine code | 2c8bc12 | `make test` rc 0; logits identical (1 distinct digest of 8, both configurations) | 1:00 |
+| 5929336 | check (first try) | 8907de5 | failed by script error: `make test` ran without the one-socket binding the campaign gate uses (84 failures all `LLAMA_SOCKETS unset: both sockets ...`), and the reference build target was misnamed | 0:41 |
+| 5929381 | check: gate and logits | 2d4357d | `make test` rc 0; logits identical (section 3) | 0:59 |
+| 5933865 | ab 8B 1S | 8a3afb9 | failed: `--plan-only` needs a planned placement (script error); 5933866, 5933867 cancelled before use | 0:01 |
+| 5933868 | ab 8B 1S, cells THP unset / on x knob | 8a3afb9 | 20 runs + 4 profiled, 24 token traces identical; both THP cells were 2 MiB pages (section 4 of gemv-stagger.md) | 0:05 |
+| 5934862 | ab 8B 1S, cells THP unset / never x knob | a7ce5a3 | 24 token traces identical | 0:05 |
+| 5934863 | ab 8B 2S, same cells | a7ce5a3 | 24 token traces identical | 0:05 |
+| 5934864 | ab 70B 2S (hybrid, all HBM), same cells | a7ce5a3 | 24 token traces identical | 0:37 |
+| 5934865 | check: gate and logits of the final engine code | a7ce5a3 | `make test` rc 0; logits identical (1 distinct digest of 8, both configurations) | 1:00 |
 
 Jobs 5933869 and 5933870 (the follow-ups of the first chain) were cancelled before they ran. Node time used: 3.6 node-hours against the 12 allowed.
 
@@ -44,16 +44,16 @@ rotated order (repetition k starts with cell k mod 4). After the repetitions one
 * **Unit test** `test_gemv_stagger` (`tests/kernels.c`): for gs 32 and 64, d in {1, 3, 4, 5, 13, 100, 257}, both W8A8 and W8A32 inputs, every team size of the test
   matrix (virtual topology teams), `k_matmul_q8`, `_add`, `_qkv`, `_swiglu` and `_ld` (PARTIAL) with the knob on are `memcmp`-equal to knob off; the worker entry point
   `k_matmul_q8_ld_worker` run serially for 1, 5 and 9 workers equals the team result, and every row is reported to the rows-done callback exactly once.
-* **Logits** (job 5929381, tree 6a2454e; job 5934865, tree 2c8bc12): `probe-int8` prints the raw float32 logits at every position of a fixed 97-token input (BOS and ids
-  1009 + 1301 k); the sha256 of the output is the same for 8 variants per configuration: the develop binary (8fec0c8, no knob), and the tree with knob off and on, each with
+* **Logits** (job 5929381, tree 2d4357d; job 5934865, tree a7ce5a3): `probe-int8` prints the raw float32 logits at every position of a fixed 97-token input (BOS and ids
+  1009 + 1301 k); the sha256 of the output is the same for 8 variants per configuration: the develop binary (af75fac, no knob), and the tree with knob off and on, each with
   `LLAMA_THP` unset and `never` (the first job used unset and `on`). 8B one socket: 1 distinct digest of 8; 8B two sockets: 1 distinct digest of 8.
 * **Token traces** (`LLAMA_TOKENS_OUT`) of every benchmark run (24 per job, all four cells, five repetitions and the profiled runs): identical in all four jobs including 70B
   (`tokens-identical.txt`).
 
 ## 4. Gates
 
-* Local (macOS arm64, software AVX-512 and AMX models, virtual topologies): `make test` rc 0 on 2c8bc12 (the same run on a6d642e: rc 0).
-* Cluster: `make test` rc 0 on 6a2454e (job 5929381), under `numactl --cpunodebind=0 --membind=0` with the engine knobs unset as the campaign check stage runs it; on the
+* Local (macOS arm64, software AVX-512 and AMX models, virtual topologies): `make test` rc 0 on a7ce5a3 (the same run on b834f6a: rc 0).
+* Cluster: `make test` rc 0 on 2d4357d (job 5929381), under `numactl --cpunodebind=0 --membind=0` with the engine knobs unset as the campaign check stage runs it; on the
   final engine code, job 5934865: `make test` rc 0.
 * The HF logit gate was not run: the arithmetic is unchanged (the bitwise checks above are stronger than the gate, which the knob cannot move).
 
@@ -79,7 +79,7 @@ Decode profile of the 4 KiB cells (ms per token): 8B one socket W1/W3 8.087 and 
 ## 7. Replication on the second node, gs64 and gs32 (job 5935737)
 
 One job, `scripts/gemv-stagger.sbatch` STAGE=ab invoked six times in a row (one results directory per cell, one build of the tree per cell), exclusive on the second Flat node ("node B",
-the other node of the pair that jobs 5934862-65 did not use), from the staged copy of develop 59f6bc6 (engine code of 2c8bc12; `COMMIT` and the sha256 of every source file are in each
+the other node of the pair that jobs 5934862-65 did not use), from the staged copy of develop cf26544 (engine code of a7ce5a3; `COMMIT` and the sha256 of every source file are in each
 directory), after the gate job of that tree. Elapsed 1:37:23, state COMPLETED, every cell rc 0. Settings as in section 2 (generation 256 tokens for 8B, 128 for 70B, 4096 warm context, five
 interleaved repetitions in rotated order, then one profiled run per cell); only the checkpoint and the node differ.
 
@@ -107,4 +107,4 @@ Medians, ranges and deltas in [gemv-stagger.md](gemv-stagger.md) section 4b are 
 are median ratios). Decode profile of the 2 MiB cells (ms per token, one profiled run per cell, knob off / on): 8B 1S gs64 W1/W3 8.994 / 8.033, W2 4.301 / 3.917; 8B 1S gs32 W1/W3 9.782 / 8.946, W2 4.551 / 4.190;
 70B gs64 W1/W3 41.982 / 40.340, W2 25.911 / 20.698; 70B gs32 W1/W3 53.256 / 43.454, W2 26.444 / 22.196, forward 111.792 / 99.905. The 4 KiB profiles give the same phase times for knob off and on in every cell.
 
-What was not repeated: the `make test` gate and the logit digests of sections 3 and 4 (the engine code is the code of 2c8bc12, whose gate and logits passed in jobs 5934865 and, for 59f6bc6, the gate job that ran before this one), and no gs32 logit digest was taken (token traces only). The anomalous repetition (8B 2S gs64, knob on, 2 MiB, repetition 2: 60.35 tok/s) has an identical token trace and was not investigated.
+What was not repeated: the `make test` gate and the logit digests of sections 3 and 4 (the engine code is the code of a7ce5a3, whose gate and logits passed in jobs 5934865 and, for cf26544, the gate job that ran before this one), and no gs32 logit digest was taken (token traces only). The anomalous repetition (8B 2S gs64, knob on, 2 MiB, repetition 2: 60.35 tok/s) has an identical token trace and was not investigated.

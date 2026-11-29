@@ -8,8 +8,8 @@ generated from `runs.csv` (`tools/xengine_summary.py`) by `tools/xengine_tables.
 Every cell is a **measured** median over the 3 repeats with (min-max) behind it, unless a heading says **derived** (computed from measured
 numbers) or **modelled**. Nothing in this document is modelled except where a column says so (the ideal AMX cycle count, section 5, and
 the KV bytes of section 2, both **derived** from the architecture). Labels: node A = Flat mode, everything on HBM (job 5892201); node B =
-Flat mode, everything on DDR (job 5892202); Cache node = Cache mode, no binding (job 5892196). Engine pins: llama3.x.c commit a3402b6 (the
-sources are identical in the harness commits 6cf3b0f and af6b1b8; only a Makefile line differs), llama.cpp v1.0.0 (b1b770d90, gcc-toolset-14,
+Flat mode, everything on DDR (job 5892202); Cache node = Cache mode, no binding (job 5892196). Engine pins: llama3.x.c commit 4432ede (the
+sources are identical in the harness commits 2425382 and c7e4c16; only a Makefile line differs), llama.cpp v1.0.0 (b1b770d90, gcc-toolset-14,
 Q8_0 GGUF, 8.54 GB), vLLM 0.34.0+cpu (Apptainer image) with the RedHatAI W8A8 checkpoint (revision 024e24cb).
 
 ## Result in one paragraph
