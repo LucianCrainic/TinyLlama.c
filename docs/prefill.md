@@ -88,5 +88,5 @@ memory is bounded to a pair of rows.
 The optional `make test-reference PYTHON=/path/to/python` suite uses the existing
 ML dependencies to compare synthetic Transformers models and now also checks
 bitwise batch agreement at head dimensions 64 and 128. Real-model runs belong in
-an allocated compute job. See [C1 validation](prefill-c1-validation.md) for the
+an allocated compute job. See [C1 validation](results/phase-checks.md#c1-local-validation) for the
 completed checks and remaining hardware gate.

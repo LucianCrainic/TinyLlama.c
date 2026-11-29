@@ -89,7 +89,7 @@ script cannot silently measure the default path under an old label. See [audit-2
 | `LLAMA_GEMV_SCHED` | finished sweep: FP32 GEMV is hybrid on jobs of 96 MiB or more and static below, Q8 is static (F5) |
 | `LLAMA_ATTN_ROW_BLOCK`, `LLAMA_ATTN_TILED_QUERIES`, `LLAMA_ATTN_TILED_ORDER` | finished E0/E2 sweeps: 4 rows per split task, 16 query vectors per tiled task, plan order (F5) |
 | `LLAMA_ATTN_WORKSPACE_MIB`, `LLAMA_GEMM_KC` | fixed at 32 MiB and the 1024 K block (F5) |
-| `LLAMA_TOPOLOGY_ALLOW_FAR_HBM` | accepted an explicit map that points a socket at the other socket's HBM, for the A6 remote-HBM control only ([numa-placement-validation.md](numa-placement-validation.md)) |
+| `LLAMA_TOPOLOGY_ALLOW_FAR_HBM` | accepted an explicit map that points a socket at the other socket's HBM, for the A6 remote-HBM control only ([numa-placement-validation.md](results/numa-placement.md#validation-record)) |
 | `LLAMA_TP_BATCH_REDUCE=wo` | the intermediate step that interleaved the Wo reduction only; `interleaved` does Wo and W2, `barrier` stays the way back ([prefill-gap.md](results/prefill-gap.md) section 10) |
 | `LLAMA_GEMV_STAGGER=0` | the unstaggered Q8 decode GEMV: bitwise equal, and exposed to the HBM stripe aliasing of 2 MiB pages ([gemv-stagger.md](results/gemv-stagger.md)) |
 | `LLAMA_Q8_KB_ORDER=chunks` | channel chunk outer order: bitwise equal to `rows`, which keeps the activation slice in L2 instead of re-reading it from LLC for every chunk ([gs64-gemm.md](results/gs64-gemm.md)) |

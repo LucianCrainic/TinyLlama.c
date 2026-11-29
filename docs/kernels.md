@@ -1,6 +1,6 @@
 # Compute kernels
 
-> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](xengine-results-validation.md)). Affected figures below are halved and marked †.
+> **Correction (2026-11-21):** HBM byte figures derived from `hbm_cas_rd` counts were computed at 64 B per count; the counter counts 32 B (calibrated in job 5892172, see [xengine-results-validation.md](results/xengine-8b.md#validation-record)). Affected figures below are halved and marked †.
 
 The numerical hot paths of both engines live in
 [src/kernels/kernels_simd.c](../src/kernels/kernels_simd.c) (ISA selection, norm, RoPE),

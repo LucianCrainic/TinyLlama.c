@@ -18,7 +18,7 @@ LABEL = re.compile(r'^(?P<model>.+?)-(?P<precision>fp32|bf16|int8|w8a32)-(?P<bac
                    r'(?P<placement>file|ddr|hbm)-s(?P<sockets>[12])-t(?P<threads>\d+)(?:-m(?P<m>\d+))?'
                    r'(?:-p(?P<prompt>\d+))?(?:-c(?P<ctx>\d+))?(?:-k(?P<kernel>[a-z0-9_]+))?(?:-x(?P<tag>[a-z0-9_]+))?-(?P<rep>\d+)$')
 # Bytes per uncore CAS count. DDR (ddr_cas_rd) counts 64-byte lines. HBM (hbm_cas_rd, uncore_type_14) counts 32-byte
-# units, not 64: calibrated in job 5892172 (see docs/xengine-results-validation.md); earlier versions used 64 B for HBM
+# units, not 64: calibrated in job 5892172 (see docs/results/xengine-8b.md, Validation record); earlier versions used 64 B for HBM
 # and overstated HBM bytes by 2x.
 DDR_CAS_BYTES = 64
 HBM_CAS_BYTES = 32

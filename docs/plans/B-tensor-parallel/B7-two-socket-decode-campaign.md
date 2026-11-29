@@ -12,7 +12,7 @@ decode matrix (FP32 and W8A8, contexts 512, 8192 and 32768): 8B FP32 1.87x / 1.9
 Results: [`docs/results/tensor-parallel.md`](../../results/tensor-parallel.md). The investigation of 8 November 2026 (leader-pinning bug, first measurements) is in Findings. Branch:
 `feature/tp-b7-campaign` (scripts and results docs only).
 
-Results document skeleton (empty until the run): [`docs/results/tensor-parallel.md`](../../results/tensor-parallel.md) and its [validation record](../../tensor-parallel-validation.md).
+Results document skeleton (empty until the run): [`docs/results/tensor-parallel.md`](../../results/tensor-parallel.md) and its [validation record](../../results/tensor-parallel.md#validation-record).
 
 ## 2. Depends on / unblocks
 

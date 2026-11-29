@@ -19,7 +19,7 @@ Implementation notes:
   `runq.c` behind `engine_forward_batch`; `src/prefill.c` holds `LLAMA_PREFILL_BATCH` /
   `LLAMA_PREFILL_LOGITS` parsing and input validation. User documentation is
   [`docs/prefill.md`](../../prefill.md) and local evidence
-  [`docs/prefill-c1-validation.md`](../../prefill-c1-validation.md) (developed on
+  [`docs/prefill-c1-validation.md`](../../results/phase-checks.md#c1-local-validation) (developed on
   the C1 batch-API branch, merged here).
 - Report schema v2: `prefill = {microbatches, tokens, seconds, logits_rows}` and
   `runtime.prefill_batch` / `runtime.prefill_logits` are now filled.

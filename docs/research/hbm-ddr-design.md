@@ -420,7 +420,7 @@ active/timed ranges outside the window). [`src/app.c`, generation and warm-conte
 Repository event aliases and the 32-byte HBM calibration are in the cross-engine harness and validation. Intel event
 descriptions and the VTune recipe can be used as cross-checks. Counter support, usable PMUs and privilege must be
 verified in the active environment. [Campaign events](../../scripts/lib/xengine-common.sh#L35),
-[CAS calibration](../xengine-results-validation.md),
+[CAS calibration](../results/xengine-8b.md#validation-record),
 [Intel Sapphire Rapids uncore events](https://perfmon-events.intel.com/platforms/sapphirerapids/uncore-events/uncore/),
 [Intel VTune Xeon Max profile](https://www.intel.com/content/www/us/en/docs/vtune-profiler/cookbook/2025-0/profiling-hbm-performance-on-intel-max.html),
 [`perf stat`](https://man7.org/linux/man-pages/man1/perf-stat.1.html)

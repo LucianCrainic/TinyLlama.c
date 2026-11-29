@@ -62,7 +62,7 @@ The tier rates under concurrency are the P1 E1 table (`E1` in the tool; section 
 | 8B TTFT P and L, gs64 | 5910223 | [gs64-gemm.md](../results/gs64-gemm.md) |
 | 8B TTFT and in-situ GEMM rates, gs32 and gs64 | 5913457 | [gs32-amx.md](../results/gs32-amx.md) sections 4 and 6 |
 | 70B older-tree deep-context decode (8192 to 130,944 positions), load time | 5904621, 5904761, 5904763, 5904765, 5904620 | [hbm-ddr-research.md](../results/hbm-ddr-70b.md), reference numbers of the campaign branch |
-| P1 | 5916195, 5916213, 5923181, 5924010, 5924011, 5925935 | [concurrent-tier-bandwidth-validation.md](../concurrent-tier-bandwidth-validation.md) |
+| P1 | 5916195, 5916213, 5923181, 5924010, 5924011, 5925935 | [concurrent-tier-bandwidth-validation.md](../results/concurrent-tier-bandwidth.md#validation-record) |
 
 The xengine rows ran 55 threads per socket, the stagger job 56.
 

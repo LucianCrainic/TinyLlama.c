@@ -14,7 +14,7 @@ comment above `c7_best`); `DRY_RUN=1` prints 245 launches per model (with the dr
 `docs/results/batched-prefill.md` and `docs/batched-prefill-validation.md` and the choice of defaults wait for the run; it needs
 C4-C6 to have passed on the hardware first.
 
-Results document skeleton (empty until the run): [`docs/results/batched-prefill.md`](../../results/batched-prefill.md) and its [validation record](../../batched-prefill-validation.md).
+Results document skeleton (empty until the run): [`docs/results/batched-prefill.md`](../../results/batched-prefill.md) and its [validation record](../../results/batched-prefill.md#validation-record).
 
 ## 2. Depends on / unblocks
 

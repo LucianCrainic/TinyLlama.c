@@ -16,7 +16,7 @@ Prefill and decode are always measured and reported separately.
 Status: **run on 17 November 2026 (jobs 5845031 and 5845032, commit 51fe649); every decision of section 7 recorded** in [`docs/results/numa-tp-prefill.md`](../../results/numa-tp-prefill.md). Branch: `feature/integ-d2-final-campaign` (scripts and results
 docs only).
 
-Results document skeleton (empty until the run): [`docs/results/numa-tp-prefill.md`](../../results/numa-tp-prefill.md) and its [validation record](../../numa-tp-prefill-results-validation.md).
+Results document skeleton (empty until the run): [`docs/results/numa-tp-prefill.md`](../../results/numa-tp-prefill.md) and its [validation record](../../results/numa-tp-prefill.md#validation-record).
 
 ## 2. Depends on / unblocks
 
