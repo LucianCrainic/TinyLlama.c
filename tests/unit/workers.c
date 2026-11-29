@@ -271,7 +271,7 @@ static void generation_fn(const void *p, int worker, int workers) {
       inject(&state, side);
       exchange_rows_done(side->exchange, side->socket, r0, r1);
     }
-    exchange_reduce_add_flags(side->exchange, side->socket, worker, workers, side->residual, elements, NULL);
+    exchange_reduce_add_flags(side->exchange, side->socket, worker, workers, side->residual, elements);
     inject(&state, side);
     return;
   }

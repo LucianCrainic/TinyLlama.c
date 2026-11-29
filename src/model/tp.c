@@ -304,7 +304,7 @@ static void project_reduce_fn(const void *p, int worker, int workers) {
                        (atomic_int *)&job->claim, rows_done_fn, (void *)job);
   if (start)
     *job->leader_seconds = monotonic_seconds() - start;
-  exchange_reduce_add_flags(job->tp->exchange, job->socket, worker, workers, job->residual, job->d, NULL);
+  exchange_reduce_add_flags(job->tp->exchange, job->socket, worker, workers, job->residual, job->d);
 }
 
 static void project_reduce(Tp *tp, TpSocket *sk, ProjectJob *job, int slot) {
