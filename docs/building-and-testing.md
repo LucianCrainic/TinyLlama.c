@@ -183,7 +183,7 @@ e4cd6f7; OpenMP builds were removed earlier ([audit-2026-11.md](history/audit-20
 | `NATIVE=1`, `PCRE2=0`, `SYNTHETIC_KV=1` | `-DTINYLLAMA_NATIVE=ON`, `-DTINYLLAMA_PCRE2=OFF`, `-DTINYLLAMA_SYNTHETIC_KV=ON` at configure |
 | `OPENMP=1`, `LLAMA_BACKEND=omp` | no equivalent: runs made on OpenMP now run on worker teams of the same size ([architecture.md](architecture.md#21-how-the-defaults-are-resolved)) |
 | `scripts/cresco8-*.sbatch PHASE=...` and other phase scripts | at tag `campaigns-2026-11` ([cluster.md](cluster.md)) |
-| `amx-bench`, `gemm-bench`, `attention-bench`, `stream-bench` | no equivalent: the benchmark programs of `bench/` were removed; they are at `develop` `0549cc5` (`git show 0549cc5:bench/stream_bench.c`) |
+| `amx-bench`, `gemm-bench`, `attention-bench`, `stream-bench` | CPU and hardware benchmarks moved to a separate repository; the benchmark programs of `bench/` are at `develop` `0549cc5` (`git show 0549cc5:bench/stream_bench.c`) |
 
 ## Branches, commits and records
 
