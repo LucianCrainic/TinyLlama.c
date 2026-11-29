@@ -118,7 +118,6 @@ typedef struct {
   K8Weight lo, hi;
   int split;
 } K8Rows;
-void k_matmul_q8_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int gs);
 void k_matmul_q8_add_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int gs);
 void k_matmul_q8_qkv_rows(float *q, float *k, float *v, const K8Input *x, K8Rows wq, K8Rows wk, K8Rows wv, int n,
                           int dq, int dkv, int gs);

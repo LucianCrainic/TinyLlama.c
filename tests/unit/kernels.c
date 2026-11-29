@@ -706,16 +706,16 @@ static void test_gemv_rows(void) {
         k_quantize(xq, xs, x, n, gs);
         K8Input in = mode ? (K8Input){NULL, NULL, x} : (K8Input){xq, xs, x};
         K8Weight whole[2] = {{wq, ws}, {wq + (size_t)d * n, ws + (size_t)d * groups}};
-        float *want[4];
-        for (int k = 0; k < 4; k++) {
+        static const char *const forms[] = {"add", "swiglu"};
+        float *want[3];
+        for (int k = 0; k < 3; k++) {
           want[k] = zeroed(d, sizeof(float));
           for (int i = 0; i < d; i++)
             want[k][i] = 0.25f * (float)(i % 7);
         }
-        k_matmul_q8(want[0], &in, whole[0], n, d, gs);
-        k_matmul_q8_add_rows(want[1], &in, one_place(whole[0], d), n, d, gs);
-        k_matmul_q8_swiglu_rows(want[2], &in, one_place(whole[0], d), one_place(whole[1], d), n, d, gs);
-        q8_ld(want[3], &in, whole[1], (size_t)n, n, d, gs, K_PARTIAL);
+        k_matmul_q8_add_rows(want[0], &in, one_place(whole[0], d), n, d, gs);
+        k_matmul_q8_swiglu_rows(want[1], &in, one_place(whole[0], d), one_place(whole[1], d), n, d, gs);
+        q8_ld(want[2], &in, whole[1], (size_t)n, n, d, gs, K_PARTIAL);
         int splits[] = {0, 32, d / 2 / 32 * 32, d - 32, d};
         for (size_t si = 0; si < sizeof(splits) / sizeof(*splits); si++) {
           const int h = splits[si];
@@ -732,20 +732,19 @@ static void test_gemv_rows(void) {
           }
           for (int on = 0; on < 2; on++) {
             kernels_set_team(on ? team : NULL); /* on = 0: the team-less path */
-            float *got[3];
-            for (int k = 0; k < 3; k++) {
+            float *got[2];
+            for (int k = 0; k < 2; k++) {
               got[k] = zeroed(d, sizeof(float));
               for (int i = 0; i < d; i++)
                 got[k][i] = 0.25f * (float)(i % 7);
             }
-            k_matmul_q8_rows(got[0], &in, rw[0], n, d, gs);
-            k_matmul_q8_add_rows(got[1], &in, rw[0], n, d, gs);
-            k_matmul_q8_swiglu_rows(got[2], &in, rw[0], rw[1], n, d, gs);
-            for (int k = 0; k < 3; k++) {
+            k_matmul_q8_add_rows(got[0], &in, rw[0], n, d, gs);
+            k_matmul_q8_swiglu_rows(got[1], &in, rw[0], rw[1], n, d, gs);
+            for (int k = 0; k < 2; k++) {
               checks++;
               if (memcmp(got[k], want[k], (size_t)d * sizeof(float)) && failures++ < 20)
-                fprintf(stderr, "gemv rows [%s]: form %d d=%d split=%d gs=%d team=%d differs from the unsplit result\n",
-                        current, k, d, h, gs, on);
+                fprintf(stderr, "gemv rows [%s]: form %s d=%d split=%d gs=%d team=%d differs from the unsplit result\n",
+                        current, forms[k], d, h, gs, on);
             }
             /* qkv: three projections of one input, each split at its own place */
             float *qkv = zeroed(3 * (size_t)d, sizeof(float)), *qkv_want = zeroed(3 * (size_t)d, sizeof(float));
@@ -756,7 +755,7 @@ static void test_gemv_rows(void) {
             if (memcmp(qkv, qkv_want, 3 * (size_t)d * sizeof(float)) && failures++ < 20)
               fprintf(stderr, "gemv rows [%s]: qkv d=%d split=%d gs=%d differs\n", current, d, h, gs);
             free(qkv), free(qkv_want);
-            for (int k = 0; k < 3; k++)
+            for (int k = 0; k < 2; k++)
               free(got[k]);
           }
           /* the per-member entry point does not use the bound team: once, after both team settings */
@@ -769,7 +768,7 @@ static void test_gemv_rows(void) {
                 k_matmul_q8_ld_worker_rows(serial, &in, &rw[1], (size_t)n, n, d, gs, K_PARTIAL, worker, workers, NULL,
                                            count_rows, seen);
               checks++;
-              if (memcmp(serial, want[3], (size_t)d * sizeof(float)) && failures++ < 20)
+              if (memcmp(serial, want[2], (size_t)d * sizeof(float)) && failures++ < 20)
                 fprintf(stderr, "gemv rows [%s]: worker entry d=%d split=%d workers=%d cores=%d differs\n", current, d,
                         h, workers, cores);
               for (int i = 0; i < d; i++) {
@@ -784,7 +783,7 @@ static void test_gemv_rows(void) {
           for (int m = 0; m < 2; m++)
             free(hq[m]), free(hs[m]);
         }
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 3; k++)
           free(want[k]);
         free(x), free(ws), free(wq), free(xq), free(xs);
       }

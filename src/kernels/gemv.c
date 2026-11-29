@@ -640,10 +640,6 @@ void k_matmul_q8(float *out, const K8Input *x, K8Weight w, int n, int d, int gs)
   Q8Job job = {x, n, gs, STORE, 1, {q8_seg(out, w, (K8Weight){0}, d)}, 0, NULL, NULL};
   q8_run(&job);
 }
-void k_matmul_q8_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int gs) {
-  Q8Job job = {x, n, gs, STORE, 1, {q8_seg_rows(out, w, (K8Rows){.split = 0}, d)}, 0, NULL, NULL};
-  q8_run(&job);
-}
 void k_matmul_q8_add_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int gs) {
   Q8Job job = {x, n, gs, ADD, 1, {q8_seg_rows(out, w, (K8Rows){.split = 0}, d)}, 0, NULL, NULL};
   q8_run(&job);
