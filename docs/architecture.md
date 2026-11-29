@@ -319,3 +319,5 @@ each results document cites the commit, job IDs and node it was produced on, so 
 commit.
 The P1 concurrent read-bandwidth study (`scripts/concurrent-tier.sbatch`, `tools/concurrent_tier.py`) is reproducible from merge
 `af75fac`; its successor, `scripts/concurrent-tiers.sbatch`, stays.
+The 70B time-to-first-token diagnosis (`scripts/ttft-diagnosis.sbatch`, `tools/ttft_diagnosis_summary.py`, `tools/xengine70/native_profile.c`
+and its `xengine70-profile-q8` target) is reproducible from merge `b3e2e9c`.
