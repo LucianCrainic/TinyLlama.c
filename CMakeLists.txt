@@ -1,13 +1,15 @@
 cmake_minimum_required(VERSION 3.25)
 
-# The Unix Makefiles generator writes a Makefile into the build directory, which in-source would replace the project's.
+# The generator writes its Makefile or build.ninja, CMakeCache.txt and CMakeFiles/ into the build directory; in-source
+# that would litter the source tree.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
-  message(FATAL_ERROR "An in-source build would overwrite the Makefile. Use a preset (cmake --preset release) or "
+  message(FATAL_ERROR "An in-source build would litter the source tree. Use a preset (cmake --preset release) or "
                       "-B build/<mode>, and remove CMakeCache.txt and CMakeFiles/ from the source directory.")
 endif()
 
-# MODE flags (Makefile MODE=...). Cache entries made before project() take precedence over the platform defaults
-# (-O3 -DNDEBUG for Release, -g for Debug); a -D on the command line still overrides them. Release keeps asserts live.
+# One set of flags per build mode (the presets release, debug, profile, sanitize and tsan). Cache entries made before
+# project() take precedence over the platform defaults (-O3 -DNDEBUG for Release, -g for Debug); a -D on the command
+# line still overrides them. Release keeps asserts live.
 set(CMAKE_C_FLAGS_RELEASE "-O3" CACHE STRING "C flags of MODE=release")
 set(CMAKE_C_FLAGS_DEBUG "-O0 -g3" CACHE STRING "C flags of MODE=debug")
 set(CMAKE_C_FLAGS_PROFILE "-O2 -g -fno-omit-frame-pointer" CACHE STRING "C flags of MODE=profile")
@@ -35,9 +37,9 @@ if(NOT TL_MODE IN_LIST _tl_modes)
   message(FATAL_ERROR "MODE must be release, debug, profile, sanitize, or tsan")
 endif()
 
-# The Makefile's OPENMP guard: any value other than empty or 0 (OFF and FALSE included), from -DOPENMP=... or the
+# The OPENMP guard: any value other than empty or 0 (OFF and FALSE included), from -DOPENMP=... or the
 # environment. The value is dropped from the cache so that the next configure judges only what it is given. The leading
-# space keeps CMake from re-wrapping the message, so it prints on one line exactly as make prints it.
+# space keeps CMake from re-wrapping the message, so it prints on one line, as it always has.
 if(DEFINED OPENMP)
   set(_tl_omp "${OPENMP}")
 else()
@@ -51,11 +53,11 @@ if(NOT _tl_omp STREQUAL "")
 endif()
 
 # ------------------------------------------------------------------------------------------------------- options
-option(TINYLLAMA_NATIVE "Compile with -march=native (Makefile NATIVE=1)" OFF)
-option(TINYLLAMA_PCRE2 "Link PCRE2 for the regex pre-tokenizer (Makefile PCRE2=1)" ON)
-option(TINYLLAMA_SYNTHETIC_KV "Define LLAMA_ENABLE_SYNTHETIC_KV everywhere (Makefile SYNTHETIC_KV=1)" OFF)
-option(TINYLLAMA_BUILD_TESTS "Build the test binaries (Makefile TEST_BINS, synthetic-kv) and register the tests" ON)
-option(TINYLLAMA_BUILD_BENCH "Build the benchmarks (Makefile BENCH_BINS)" ON)
+option(TINYLLAMA_NATIVE "Compile with -march=native" OFF)
+option(TINYLLAMA_PCRE2 "Link PCRE2 for the regex pre-tokenizer" ON)
+option(TINYLLAMA_SYNTHETIC_KV "Define LLAMA_ENABLE_SYNTHETIC_KV everywhere" OFF)
+option(TINYLLAMA_BUILD_TESTS "Build the test binaries (the test set and synthetic-kv) and register the tests" ON)
+option(TINYLLAMA_BUILD_BENCH "Build the benchmarks (the bench set)" ON)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -64,8 +66,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 # --------------------------------------------------------------------------------------------------------- flags
-# The lists follow the Makefile's CPPFLAGS, CFLAGS and LDLIBS in their order; the targets and BUILD_FLAGS both come from
-# them. -pthread is given explicitly to the compiler and the linker, as in the Makefile (no Threads package).
+# The lists keep the order of CPPFLAGS, CFLAGS and LDLIBS that BUILD_FLAGS has always recorded; the targets and
+# BUILD_FLAGS both come from them. -pthread is given explicitly to the compiler and the linker (no Threads package).
 set(TL_DEFINES _POSIX_C_SOURCE=200809L _GNU_SOURCE _DARWIN_C_SOURCE _FILE_OFFSET_BITS=64)
 set(TL_DEFINES_LATE)       # the CPPFLAGS appended after -Iinclude: SYNTHETIC_KV, then PCRE2
 set(TL_OPTIONS -Wall -Wextra -Wpedantic -pthread)
@@ -76,7 +78,7 @@ set(TL_PC_CFLAGS)          # pkg-config --cflags libpcre2-8, as printed
 set(TL_PC_LIBS)            # pkg-config --libs libpcre2-8, as printed
 set(TL_INCLUDES)           # the -I entries of TL_PC_CFLAGS (as -I, not -isystem)
 set(TL_CFLAGS_OTHER)       # the rest of TL_PC_CFLAGS
-# Keep __FILE__ relative to the source tree (src/kernels/gemv.c), as in the Makefile build, so assertion messages are
+# Keep __FILE__ relative to the source tree (src/kernels/gemv.c), as it always has been, so assertion messages are
 # the same. It is left out of BUILD_FLAGS: it does not change the code, and the text would carry the checkout path.
 set(TL_PREFIX_MAP "-fmacro-prefix-map=${PROJECT_SOURCE_DIR}/=")
 if(TINYLLAMA_SYNTHETIC_KV)
@@ -87,11 +89,11 @@ if(TINYLLAMA_PCRE2)
   # Fails at configure time, with pkg-config's own message, when libpcre2-8 is missing.
   pkg_check_modules(PCRE2 REQUIRED libpcre2-8)
   list(APPEND TL_DEFINES_LATE LLAMA_PCRE2)
-  # The flags are pkg-config's own output, as the Makefile's $(shell pkg-config ...). The PCRE2_* results of
+  # The flags are pkg-config's own output, run as a shell command would. The PCRE2_* results of
   # pkg_check_modules are not: they are computed with PKG_CONFIG_ALLOW_SYSTEM_LIBS set (and, from CMake 4,
   # PKG_CONFIG_ALLOW_SYSTEM_CFLAGS), which adds the system directories plain pkg-config omits, e.g. -L/usr/lib64.
-  # TL_PC_*_TEXT is the output as make's $(shell) gives it (newlines become spaces, the final one is removed, any
-  # trailing space stays) for BUILD_FLAGS; TL_PC_* is the same split into arguments for the targets.
+  # TL_PC_*_TEXT is the output as a shell command substitution gives it (newlines become spaces, the final one is
+  # removed, any trailing space stays) for BUILD_FLAGS; TL_PC_* is the same split into arguments for the targets.
   foreach(_tl_kind cflags libs)
     execute_process(COMMAND "${PKG_CONFIG_EXECUTABLE}" --${_tl_kind} libpcre2-8
                     OUTPUT_VARIABLE _tl_out COMMAND_ERROR_IS_FATAL ANY)
@@ -121,8 +123,9 @@ target_compile_options(tl_flags INTERFACE ${TL_OPTIONS} ${TL_ARCH} ${TL_PREFIX_M
 target_link_options(tl_flags INTERFACE ${TL_LINK_OPTIONS})
 target_link_libraries(tl_flags INTERFACE ${TL_LIBS})
 
-# BUILD_FLAGS (recorded in the --json report) as the Makefile writes it, "$(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(LDLIBS)",
-# and BUILD_DIR/config ("$(CC) <the same>"), which tests/integration/test_runtime.py reads to see whether PCRE2 is on.
+# BUILD_FLAGS (recorded in the --json report) in the order it has always recorded, CPPFLAGS CFLAGS LDFLAGS LDLIBS, and
+# BUILD_DIR/config ("<the compiler> <the same>"), which tests/integration/test_runtime.py reads to see whether PCRE2 is
+# on.
 list(TRANSFORM TL_DEFINES PREPEND "-D" OUTPUT_VARIABLE _tl_d)
 list(TRANSFORM TL_DEFINES_LATE PREPEND "-D" OUTPUT_VARIABLE _tl_d_late)
 string(JOIN " " _tl_cppflags ${_tl_d} -Isrc ${_tl_d_late})
@@ -131,11 +134,11 @@ string(JOIN " " _tl_cflags ${CMAKE_C11_STANDARD_COMPILE_OPTION} ${TL_OPTIONS} ${
 string(JOIN " " _tl_ldflags ${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${_tl_cfg}})
 string(JOIN " " _tl_ldlibs -lm ${TL_LINK_OPTIONS})
 if(TINYLLAMA_PCRE2)
-  # CPPFLAGS += -DLLAMA_PCRE2 $(shell ...) and LDLIBS += $(shell ...): the -DLLAMA_PCRE2 above is the last define.
+  # pkg-config's cflags go on CPPFLAGS and its libs on LDLIBS: the -DLLAMA_PCRE2 above is the last define.
   string(APPEND _tl_cppflags " ${TL_PC_CFLAGS_TEXT}")
   string(APPEND _tl_ldlibs " ${TL_PC_LIBS_TEXT}")
 endif()
-# One space between the four parts even when one is empty, as make expands them.
+# One space between the four parts even when one is empty, so the text does not depend on which parts are set.
 set(TL_BUILD_FLAGS "${_tl_cppflags} ${_tl_cflags} ${_tl_ldflags} ${_tl_ldlibs}")
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/config" CONTENT "${CMAKE_C_COMPILER} ${TL_BUILD_FLAGS}\n" @ONLY)
 
@@ -167,7 +170,7 @@ function(tl_define_set set)
   endforeach()
 endfunction()
 
-# The binary groups, in the Makefile's order. A binary is declared only when its group is enabled.
+# The binary groups, in a fixed order. A binary is declared only when its group is enabled.
 set(TL_TEST_BINS test-fp32 test-int8 test-kernels test-kernels-emul test-gemm test-gemm-emul test-amx test-amx-emul
     test-bf16 test-bf16-emul test-q8 test-q8-emul test-q8-engine test-q8-engine-emul runq-amx-emul test-bf16-engine
     test-bf16-engine-emul run-amx-emul gemm-bench gemm-bench-emul amx-bench-emul attention-bench test-manifest
@@ -186,7 +189,7 @@ endif()
 list(REMOVE_DUPLICATES TL_WANTED)
 
 # tl_binary(<target> SET <set> [MAIN <source>] PARTS <part>... [OUTPUT_DIR <dir>] [OUTPUT_NAME <name>])
-# Objects are linked in PARTS order after MAIN, as the Makefile lists them (main, run.c/runq.c, engine.c, COMMON, APP).
+# Objects are linked in PARTS order after MAIN (main, the format unit, engine.c, the common sources, the app sources).
 function(tl_binary target)
   if(NOT target IN_LIST TL_WANTED)
     return()

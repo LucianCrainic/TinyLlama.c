@@ -67,7 +67,7 @@ exec > >(tee "$OUT/job.stdout") 2> >(tee "$OUT/job.stderr" >&2)
   printf 'checkpoint=%s\ntokenizer=%s\n' "${CHECKPOINT:-}" "${TOKENIZER:-}"
   printf 'engine env: %s\n' "${cfg[*]-}"
 } > "$OUT/environment.txt"
-(cd "$ROOT" && find src tests bench tools scripts cmake CMakeLists.txt CMakePresets.json Makefile -type f ! -path '*/__pycache__/*' -print0 | sort -z |
+(cd "$ROOT" && find src tests bench tools scripts cmake CMakeLists.txt CMakePresets.json -type f ! -path '*/__pycache__/*' -print0 | sort -z |
   xargs -0 sha256sum) > "$OUT/source.sha256"
 
 # Every LLAMA_* variable of the caller is cleared, so a cell sees exactly the engine environment written down above.
