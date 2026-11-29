@@ -24,7 +24,8 @@ Items cited at `2c91b0c` come from the status file of 22 November 2026 or the pl
   at gs=64 (modelled rms 0.30, still failing on its own) ([prefill-gap.md section 9](results/prefill-gap.md#9-follow-ups),
   item 5). Expected value −0.4 s at P 1S if it can pass the gate (`2c91b0c:docs/status-2026-11-22.md` sections 2.3 and 5).
 - **70B time to first token.** A kernel micro-benchmark at the 70B W1/W3 shard shape (M = 256, 512, 1024; weights in DDR
-  and in HBM) to test the cache-capacity reading; re-run the cross-engine 70B rows with `LLAMA_PREFILL_BATCH=1024`
+  and in HBM; CPU benchmarks now live in a separate repository) to test the cache-capacity reading; re-run the
+  cross-engine 70B rows with `LLAMA_PREFILL_BATCH=1024`
   ([ttft-70b-diagnosis.md section 8](results/ttft-70b-diagnosis.md#8-what-to-do-next)).
 - **TTFT bimodality.** Per-worker busy time in the engine under a profiling knob; per-core clock with `turbostat`; the
   node's power and temperature per run ([bimodality.md section 4](results/bimodality.md#4-what-is-left-to-try)).

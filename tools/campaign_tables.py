@@ -14,7 +14,8 @@ Definitions (the B7 findings in docs/results/phase-checks.md, study 8.3 and 10.4
 * Modeled against measured. Modeled token time = the sum over the compute phases of the slower socket (embedding,
   rmsnorm, qkv, rope, attention, the projections of wo and w2 without their reduction, w1_w3, classifier) plus the larger
   socket's exchange cost (all five wait/add components): "sum of the per-layer max plus exposed exchange". The bandwidth
-  ceiling is the checkpoint size over the sockets' stream bandwidth (default 600 GB/s each, bench/stream_bench.c).
+  ceiling is the checkpoint size over the sockets' stream bandwidth (default 600 GB/s each, as measured in
+  docs/results/phase-checks.md).
 * "Faster beyond variability": the slowest repeat of one configuration is faster than the fastest repeat of the other.
 """
 import json

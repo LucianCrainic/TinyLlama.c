@@ -18,13 +18,11 @@
 # (KERNELS=avx512 PREFILL_BATCH=128 PREFILL_LOGITS=last KV_LAYOUT=head ATTN=tiled ATTN_DECODE=split THP=off
 # Q8_ACTIVATIONS=int8); any option set explicitly wins over it. The grouped-attention, profile and AMX cells name their own
 # knobs below because those knobs are what the cell varies.
-# CAMPAIGN: baseline, packs, budget, diagnostics, profile, profile-fixed, tier-window, edge-auto, edge-exchange, edge-ddr,
+# CAMPAIGN: baseline, packs, budget, profile, profile-fixed, tier-window, edge-auto, edge-exchange, edge-ddr,
 #   edge-group-real, stress, stress-group, stress-max, prime-check
 # The stress, stress-group, stress-max and prime-check campaigns build with -DTINYLLAMA_SYNTHETIC_KV=ON and fill the warm context with
 # LLAMA_SYNTHETIC_KV=1 (primed by LLAMA_SYNTHETIC_KV_PRIME real positions). The packs, edge-* and stress cells that the study
 # ran with AMX-INT8 prefill check the report: they fail unless the engine selected the AMX kernels (set KERNELS=amx to force).
-# diagnostics: the serial/concurrent local-pair control of job 5904726 needed a stream-bench option that this tree does not
-# have (docs/results/concurrent-tier-bandwidth.md supersedes it); only the attention-bench half is run.
 set -euo pipefail
 
 : "${ROOT:?}" "${OUT:?}" "${MODEL_DIR:?}" "${CAMPAIGN:?}"
@@ -91,7 +89,7 @@ unset LLAMA_HYBRID_WEIGHTS_HBM_LAYERS LLAMA_HYBRID_KV_HBM_LAYERS LLAMA_HYBRID_CL
 } > "$out/environment.txt"
 
 { CC=gcc cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE=Release "${build_args[@]}" &&
-    cmake --build "$build" -j 8 --target runq stream-bench attention-bench; } > "$out/build.log" 2>&1
+    cmake --build "$build" -j 8 --target runq; } > "$out/build.log" 2>&1
 binary="$build/runq"
 sha256sum "$binary" "$0" > "$out/executables.sha256"
 
@@ -173,16 +171,6 @@ PY
 
 case "$campaign" in
   baseline)
-    for tier in hbm ddr; do
-      "$build/stream-bench" --sockets 2 --threads 56 --mib 4096 --reps 7 --tier "$tier" --only raw-chunk \
-        > "$out/stream-$tier.jsonl" 2> "$out/stream-$tier.stderr" &
-      stream_pid=$!
-      date +%s%N > "$out/stream-$tier.perf-start"
-      "${perf[@]}" -- tail -s 0.05 --pid="$stream_pid" -f /dev/null 2> "$out/stream-$tier.perf.csv" &
-      stream_perf_pid=$!
-      wait "$stream_pid"
-      wait "$stream_perf_pid"
-    done
     for rep in 1 2 3; do
       order=(hbm-only hybrid ddr)
       case $rep in
@@ -225,16 +213,6 @@ PY
     run_cell hbm-short hbm-only 16384 8192 96
     cmp "$out/auto-short.tokens.json" "$out/exchange-short.tokens.json"
     cmp "$out/auto-short.tokens.json" "$out/hbm-short.tokens.json"
-    ;;
-  diagnostics)
-    for kernel in split group; do
-      for node in 2 0; do
-        LLAMA_SOCKETS=1 LLAMA_ATTN_DECODE="$kernel" numactl --cpunodebind=0 \
-          "$build/attention-bench" --mode decode --shape 64/8/128 --kv-heads-local 4 --kv-layout head \
-          --node "$node" --context 8192,32768,73728,98304 --cold-mib 1536 --reps 63 \
-          > "$out/attention-$kernel-node$node.jsonl" 2> "$out/attention-$kernel-node$node.stderr"
-      done
-    done
     ;;
   profile)
     export LLAMA_PROFILE=1

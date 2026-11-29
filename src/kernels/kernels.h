@@ -85,11 +85,11 @@ void k_matmul_swiglu(float *out, const float *x, const float *w1, const float *w
  * a socket-local partial buffer, and the cross-socket reduction adds the residual once, so a two-socket Wo or W2 must
  * not use K_ADD. K_SWIGLU is internal to the SwiGLU entry points. For Q8, ld must be a multiple of gs. */
 typedef enum { K_STORE, K_ADD, K_PARTIAL, K_SWIGLU } KernelEpilogue;
-void k_matmul_ld(float *out, const float *x, const float *w, size_t ld, int n, int d, int kind);
-/* The share of k_matmul_ld of member `worker` of `workers`, for a caller that is already inside a team job (every
- * member calls it; the union is the team-level result, bitwise). Teams backend only. `claim` is a counter
- * shared by the members of this one job and zero before the team starts; a large FP32 job claims the last quarter of
- * its rows from it (the hybrid split). NULL means a static split; Q8 always splits statically and ignores it. */
+/* The FP32 shard GEMV's share of member `worker` of `workers`, for a caller that is already inside a team job (every
+ * member calls it; the union is k_matmul's result on the same rows (ld = n), bitwise). Teams backend only. `claim` is
+ * a counter shared by the members of this one job and zero before the team starts; a large FP32 job claims the last
+ * quarter of its rows from it (the hybrid split). NULL means a static split; Q8 always splits statically and ignores
+ * it. */
 /* `done`, when not NULL, is called as done(done_ctx, r0, r1) by the member that computed output rows [r0, r1), after
  * those rows are stored, once per contiguous range it computed (a static split: once; claiming: once per claim). A
  * following step can use it to start on rows whose producers are finished without waiting for the whole team. */
@@ -118,7 +118,6 @@ typedef struct {
   K8Weight lo, hi;
   int split;
 } K8Rows;
-void k_matmul_q8_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int gs);
 void k_matmul_q8_add_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int gs);
 void k_matmul_q8_qkv_rows(float *q, float *k, float *v, const K8Input *x, K8Rows wq, K8Rows wk, K8Rows wv, int n,
                           int dq, int dkv, int gs);

@@ -78,14 +78,6 @@ float *exchange_partial(Exchange *exchange, int socket);
 /* Called by every worker of `socket` inside a TeamFn, after the local projection wrote `elements` values to the
  * pointer exchange_partial returned. A no-op after an abort. */
 void exchange_reduce_add(Exchange *exchange, int socket, int worker, int workers, float *residual, int elements);
-/* Seconds (monotonic_seconds) at which one worker passed each step of exchange_reduce_add: left the first barrier, saw
- * the peer's partial, finished adding, left the closing barrier. */
-typedef struct {
-  double after_barrier1, after_peer, after_add, after_barrier2;
-} ReduceStamps;
-/* exchange_reduce_add that also records the worker's step times in *stamps (NULL: none). */
-void exchange_reduce_add_stamped(Exchange *exchange, int socket, int worker, int workers, float *residual, int elements,
-                                 ReduceStamps *stamps);
 /* Flag form of the reduction (decode's fused Wo/W2 projection in tp.c): no team barrier at all. Each socket keeps one
  * generation flag per output row next to its partial buffers. A member that finished output rows [r0, r1) of the partial
  * calls exchange_rows_done (the kernels' RowsDoneFn, with the Exchange and socket as context via a thin wrapper); then,
@@ -95,8 +87,7 @@ void exchange_reduce_add_stamped(Exchange *exchange, int socket, int worker, int
  * has joined (every add of the generation is then finished). Same arithmetic and operand order as exchange_reduce_add.
  * The generation is that of the last exchange_partial of the socket. Do not mix the two forms within one generation. */
 void exchange_rows_done(Exchange *exchange, int socket, int r0, int r1);
-void exchange_reduce_add_flags(Exchange *exchange, int socket, int worker, int workers, float *residual, int elements,
-                               ReduceStamps *stamps);
+void exchange_reduce_add_flags(Exchange *exchange, int socket, int worker, int workers, float *residual, int elements);
 void exchange_reduce_finish(Exchange *exchange, int socket);
 /* Block form (the two-socket batched Wo/W2, interleaved with the projection; tp.c): the flags count stored blocks of
  * the partial instead of rows, numbered as the producer's GEMM numbers them (both sockets use the same numbering). A

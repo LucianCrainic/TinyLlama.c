@@ -46,7 +46,6 @@ are recorded in `build/<preset>/config` and in every `--json` report (`build.mod
 | `TINYLLAMA_PCRE2` | `ON` | link PCRE2 for the regex pre-tokenizer |
 | `TINYLLAMA_SYNTHETIC_KV` | `OFF` | define `LLAMA_ENABLE_SYNTHETIC_KV` everywhere, which enables the `LLAMA_SYNTHETIC_KV*` knobs ([configuration.md](configuration.md#diagnostics-and-tuning)) |
 | `TINYLLAMA_BUILD_TESTS` | `ON` | build the test binaries (and `build/<preset>/synthetic-kv/`) and register the tests |
-| `TINYLLAMA_BUILD_BENCH` | `ON` | build the benchmark programs of `bench/` |
 | `TINYLLAMA_QUICK_LIMIT` | empty | wall-time limit in seconds of each quick-tier command; empty means 1800, or 14400 under `sanitize` and `tsan`; `QUICK_LIMIT` in the environment at test time overrides it |
 
 `OPENMP` (as `-DOPENMP=...` or in the environment) is refused with an error at configure time: the OpenMP backend was
@@ -61,7 +60,6 @@ removed ([audit-2026-11.md](history/audit-2026-11.md) F2).
 | `probe-fp32`, `probe-int8` | raw-logits probes (`tests/support/probe.c`) for `tools/compare_engines.py` and the reference tests |
 | `*-emul` | the same programs on the emulated AVX-512 or AMX (software tile model), so those paths run on any host |
 | `synthetic-kv/runq`, `synthetic-kv/probe-int8-amx-emul` | the synthetic K/V build of `runq` and its probe, for the tests |
-| `amx-bench`, `gemm-bench`, `attention-bench`, `stream-bench` | benchmark programs of `bench/`: measurements, not tests |
 | `xengine70-fp32`, `xengine70-q8` | the native C driver of the 70B cross-engine harness (`tools/xengine70/`) |
 
 ## Test tiers
@@ -72,7 +70,7 @@ use the `release` build) or with `-L`; a plain `ctest` runs every tier, `hw` and
 | Tier | Command | Runs | Use |
 | --- | --- | --- | --- |
 | quick | `ctest --preset quick` | label `quick`: nine lanes run in parallel (`-j4`), the commands of one lane one at a time, each wrapped by `tests/support/time_limit.py`; `test_tp.py` with `LLAMA_TEST_QUICK=1` (lighter methods), the kernel and Q8 tests with `LLAMA_TEST_TEAMS=3` | about a minute on a laptop, while editing |
-| full | `ctest --preset full` | label `full`, serially: every unit test (native and emulated), `attention-bench` smoke, `test_runtime.py`, `test_numa.py`, `test_tp.py` (all methods) and its synthetic K/V methods on `build/<preset>/synthetic-kv`, `test_tools.py`, and the tool suites (`test_xengine`, `test_hbm_ddr`, `test_hybrid_limits`, `test_hybrid_campaign`, `test_xengine70`) | before a merge |
+| full | `ctest --preset full` | label `full`, serially: every unit test (native and emulated), `test_runtime.py`, `test_numa.py`, `test_tp.py` (all methods) and its synthetic K/V methods on `build/<preset>/synthetic-kv`, `test_tools.py`, and the tool suites (`test_xengine`, `test_hbm_ddr`, `test_hybrid_limits`, `test_hybrid_campaign`, `test_xengine70`) | before a merge |
 | hw | `ctest --preset hw` | labels `full` and `hw`: the full tier, then `test-q8` on the real 8B W1 shape (`LLAMA_TEST_LARGE=1`) | hosts with AVX-512 and AMX (the cluster's check stage) |
 | reference | `ctest --preset reference` | label `reference`: `tests/reference/test_reference.py` with `${PYTHON:-python3}` | needs the conversion packages |
 
@@ -185,6 +183,7 @@ e4cd6f7; OpenMP builds were removed earlier ([audit-2026-11.md](history/audit-20
 | `NATIVE=1`, `PCRE2=0`, `SYNTHETIC_KV=1` | `-DTINYLLAMA_NATIVE=ON`, `-DTINYLLAMA_PCRE2=OFF`, `-DTINYLLAMA_SYNTHETIC_KV=ON` at configure |
 | `OPENMP=1`, `LLAMA_BACKEND=omp` | no equivalent: runs made on OpenMP now run on worker teams of the same size ([architecture.md](architecture.md#21-how-the-defaults-are-resolved)) |
 | `scripts/cresco8-*.sbatch PHASE=...` and other phase scripts | at tag `campaigns-2026-11` ([cluster.md](cluster.md)) |
+| `amx-bench`, `gemm-bench`, `attention-bench`, `stream-bench` | CPU and hardware benchmarks moved to a separate repository; the benchmark programs of `bench/` are at `develop` `0549cc5` (`git show 0549cc5:bench/stream_bench.c`) |
 
 ## Branches, commits and records
 

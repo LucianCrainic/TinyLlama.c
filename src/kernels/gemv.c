@@ -640,10 +640,6 @@ void k_matmul_q8(float *out, const K8Input *x, K8Weight w, int n, int d, int gs)
   Q8Job job = {x, n, gs, STORE, 1, {q8_seg(out, w, (K8Weight){0}, d)}, 0, NULL, NULL};
   q8_run(&job);
 }
-void k_matmul_q8_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int gs) {
-  Q8Job job = {x, n, gs, STORE, 1, {q8_seg_rows(out, w, (K8Rows){.split = 0}, d)}, 0, NULL, NULL};
-  q8_run(&job);
-}
 void k_matmul_q8_add_rows(float *out, const K8Input *x, K8Rows w, int n, int d, int gs) {
   Q8Job job = {x, n, gs, ADD, 1, {q8_seg_rows(out, w, (K8Rows){.split = 0}, d)}, 0, NULL, NULL};
   q8_run(&job);
@@ -668,16 +664,8 @@ static void check_epilogue(int kind, const char *name) {
     fail("%s: invalid epilogue kind %d", name, kind);
 }
 
-void k_matmul_ld(float *out, const float *x, const float *w, size_t ld, int n, int d, int kind) {
-  check_epilogue(kind, "k_matmul_ld");
-  if (ld < (size_t)n)
-    fail("k_matmul_ld: row stride %zu is shorter than the %d inputs", ld, n);
-  F32Job job = {x, n, kind, 1, {{out, w, NULL, d}}, ld, 0, NULL, NULL};
-  f32_run(&job);
-}
-/* The body of k_matmul_ld for one member of a team, to be called from inside a TeamFn on every member (the same row
- * split as the team-level call, so the results are bitwise equal). It lets the caller fuse the projection with a
- * following step into one team job. */
+/* The FP32 shard GEMV for one member of a team, to be called from inside a TeamFn on every member (the row split of the
+ * team-level GEMV). It lets the caller fuse the projection with a following step into one team job. */
 void k_matmul_ld_worker(float *out, const float *x, const float *w, size_t ld, int n, int d, int kind, int worker,
                         int workers, atomic_int *claim, RowsDoneFn done, void *done_ctx) {
   check_epilogue(kind, "k_matmul_ld_worker");

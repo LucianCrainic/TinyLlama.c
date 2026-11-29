@@ -73,10 +73,9 @@ set(TL_TP_BINS run runq probe-fp32 probe-int8 probe-fp32-amx-emul probe-int8-amx
 set(TL_RUNTIME_BINS run runq probe-fp32 probe-int8 test-fp32 test-int8 test-manifest run-amx-emul runq-amx-emul
     test-prefill-fp32 test-prefill-int8 test-bf16-engine test-bf16-engine-emul test-q8-engine test-q8-engine-emul)
 set(TL_TOOLS_BINS run runq probe-fp32 probe-int8 probe-fp32-amx-emul probe-int8-amx-emul probe-fp32-avx512-emul
-    probe-int8-avx512-emul gemm-bench gemm-bench-emul amx-bench-emul)
+    probe-int8-avx512-emul)
 set(TL_NUMA_BINS test-regions test-workers numa_probe)
 set(TL_XENGINE70_BINS xengine70-fp32 xengine70-q8)
-set(TL_ATTENTION_ARGS --mode prefill --shape 8/2/64 --prompt 200 --m 32 --reps 2 --portable)
 
 # ----------------------------------------------------------------------------------------- quick (ctest --preset quick)
 tl_test(quick-q8-emul.test-q8-emul TIER quick LANE quick-q8-emul ENV LLAMA_TEST_TEAMS=3 NEEDS test-q8-emul
@@ -99,8 +98,6 @@ foreach(bin test-gemm test-gemm-emul test-amx test-amx-emul test-bf16 test-bf16-
             test-regions test-sizing)
   tl_test(quick-units.${bin} TIER quick LANE quick-units NEEDS ${bin} COMMAND $<TARGET_FILE:${bin}>)
 endforeach()
-tl_test(quick-units.attention-bench TIER quick LANE quick-units DEVNULL NEEDS attention-bench
-        COMMAND $<TARGET_FILE:attention-bench> ${TL_ATTENTION_ARGS})
 foreach(suite test_xengine test_hbm_ddr test_hybrid_limits test_hybrid_campaign)
   tl_test(quick-suites.${suite} TIER quick LANE quick-suites NEEDS ${TL_XENGINE70_BINS}
           COMMAND python3 tests/tools/${suite}.py)
@@ -113,8 +110,6 @@ foreach(bin test-kernels test-kernels-emul test-gemm test-gemm-emul test-amx tes
             test-q8 test-q8-emul test-manifest test-shards test-regions test-workers test-sizing)
   tl_test(full.${bin} TIER full NEEDS ${bin} COMMAND $<TARGET_FILE:${bin}>)
 endforeach()
-tl_test(full.attention-bench TIER full DEVNULL NEEDS attention-bench
-        COMMAND $<TARGET_FILE:attention-bench> ${TL_ATTENTION_ARGS})
 tl_test(full.test_runtime TIER full NEEDS ${TL_RUNTIME_BINS} COMMAND python3 tests/integration/test_runtime.py ${TL_B})
 tl_test(full.test_numa TIER full NEEDS ${TL_NUMA_BINS} COMMAND python3 tests/integration/test_numa.py ${TL_B})
 tl_test(full.test_tp TIER full ENV LLAMA_TEST_QUICK= NEEDS ${TL_TP_BINS}

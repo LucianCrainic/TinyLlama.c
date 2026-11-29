@@ -416,6 +416,31 @@ static int bitwise_expected(void) {
   return !strcmp(kernels_name(), "scalar");
 }
 
+static Team *test_team; /* the team main binds the kernels to, or NULL */
+
+typedef struct {
+  float *out;
+  const float *x, *w;
+  size_t ld;
+  int n, d, kind;
+  atomic_int claim; /* zero before the team starts: the rows a hybrid split claims */
+} F32LdJob;
+static void f32_ld_member(const void *p, int worker, int workers) {
+  const F32LdJob *j = p;
+  k_matmul_ld_worker(j->out, j->x, j->w, j->ld, j->n, j->d, j->kind, worker, workers, (atomic_int *)&j->claim, NULL,
+                     NULL);
+}
+/* An FP32 shard GEMV as one whole job of the bound team, through the per-member entry point the engine calls inside its
+ * team jobs (one member on this thread when no team is bound). */
+static void f32_ld(float *out, const float *x, const float *w, size_t ld, int n, int d, int kind) {
+  F32LdJob job = {.out = out, .x = x, .w = w, .ld = ld, .n = n, .d = d, .kind = kind};
+  atomic_init(&job.claim, 0);
+  if (test_team)
+    team_run(test_team, f32_ld_member, &job);
+  else
+    f32_ld_member(&job, 0, 1);
+}
+
 static void test_partial_f32(void) {
   const int shapes[][2] = {{64, 5}, {96, 9}, {200, 4}, {1024, 7}};
   for (size_t s = 0; s < sizeof(shapes) / sizeof(shapes[0]); s++) {
@@ -442,16 +467,16 @@ static void test_partial_f32(void) {
       }
       for (int i = 0; i < d; i++)
         p0[i] = p1[i] = 1e30f; /* PARTIAL overwrites, like STORE */
-      k_matmul_ld(p0, x, w0, ld, half, d, K_PARTIAL);
-      k_matmul_ld(p1, x + half, w1, ld, n - half, d, K_PARTIAL);
+      f32_ld(p0, x, w0, ld, half, d, K_PARTIAL);
+      f32_ld(p1, x + half, w1, ld, n - half, d, K_PARTIAL);
       for (int i = 0; i < d; i++)
         check("partial.sum", (double)p0[i] + (double)p1[i], ref[i], 2e-5 * mag[i] + 1e-6);
       /* Row slices of the full tensor: the shard's rows are the full product's rows. */
       k_matmul(full, x, w, n, d);
       int split = d / 2;
       memcpy(p0, base, d * sizeof(float));
-      k_matmul_ld(p0, x, w, (size_t)n, n, split, K_STORE);
-      k_matmul_ld(p0 + split, x, w + (size_t)split * n, (size_t)n, n, d - split, K_STORE);
+      f32_ld(p0, x, w, (size_t)n, n, split, K_STORE);
+      f32_ld(p0 + split, x, w + (size_t)split * n, (size_t)n, n, d - split, K_STORE);
       for (int i = 0; i < d; i++) {
         checks++;
         if (bitwise_expected() ? memcmp(&p0[i], &full[i], sizeof(float)) != 0
@@ -462,7 +487,7 @@ static void test_partial_f32(void) {
       }
       /* K_ADD with padded rows accumulates. */
       memcpy(p1, base, d * sizeof(float));
-      k_matmul_ld(p1, x, w0, ld, half, d, K_ADD);
+      f32_ld(p1, x, w0, ld, half, d, K_ADD);
       for (int i = 0; i < d; i++) {
         double ref0 = 0, mag0 = 0;
         for (int j = 0; j < half; j++) {
@@ -475,8 +500,6 @@ static void test_partial_f32(void) {
     }
   }
 }
-
-static Team *test_team; /* the team main binds the kernels to, or NULL */
 
 typedef struct {
   float *out;
@@ -683,16 +706,16 @@ static void test_gemv_rows(void) {
         k_quantize(xq, xs, x, n, gs);
         K8Input in = mode ? (K8Input){NULL, NULL, x} : (K8Input){xq, xs, x};
         K8Weight whole[2] = {{wq, ws}, {wq + (size_t)d * n, ws + (size_t)d * groups}};
-        float *want[4];
-        for (int k = 0; k < 4; k++) {
+        static const char *const forms[] = {"add", "swiglu"};
+        float *want[3];
+        for (int k = 0; k < 3; k++) {
           want[k] = zeroed(d, sizeof(float));
           for (int i = 0; i < d; i++)
             want[k][i] = 0.25f * (float)(i % 7);
         }
-        k_matmul_q8(want[0], &in, whole[0], n, d, gs);
-        k_matmul_q8_add_rows(want[1], &in, one_place(whole[0], d), n, d, gs);
-        k_matmul_q8_swiglu_rows(want[2], &in, one_place(whole[0], d), one_place(whole[1], d), n, d, gs);
-        q8_ld(want[3], &in, whole[1], (size_t)n, n, d, gs, K_PARTIAL);
+        k_matmul_q8_add_rows(want[0], &in, one_place(whole[0], d), n, d, gs);
+        k_matmul_q8_swiglu_rows(want[1], &in, one_place(whole[0], d), one_place(whole[1], d), n, d, gs);
+        q8_ld(want[2], &in, whole[1], (size_t)n, n, d, gs, K_PARTIAL);
         int splits[] = {0, 32, d / 2 / 32 * 32, d - 32, d};
         for (size_t si = 0; si < sizeof(splits) / sizeof(*splits); si++) {
           const int h = splits[si];
@@ -709,23 +732,24 @@ static void test_gemv_rows(void) {
           }
           for (int on = 0; on < 2; on++) {
             kernels_set_team(on ? team : NULL); /* on = 0: the team-less path */
-            float *got[3];
-            for (int k = 0; k < 3; k++) {
+            float *got[2];
+            for (int k = 0; k < 2; k++) {
               got[k] = zeroed(d, sizeof(float));
               for (int i = 0; i < d; i++)
                 got[k][i] = 0.25f * (float)(i % 7);
             }
-            k_matmul_q8_rows(got[0], &in, rw[0], n, d, gs);
-            k_matmul_q8_add_rows(got[1], &in, rw[0], n, d, gs);
-            k_matmul_q8_swiglu_rows(got[2], &in, rw[0], rw[1], n, d, gs);
-            for (int k = 0; k < 3; k++) {
+            k_matmul_q8_add_rows(got[0], &in, rw[0], n, d, gs);
+            k_matmul_q8_swiglu_rows(got[1], &in, rw[0], rw[1], n, d, gs);
+            for (int k = 0; k < 2; k++) {
               checks++;
               if (memcmp(got[k], want[k], (size_t)d * sizeof(float)) && failures++ < 20)
-                fprintf(stderr, "gemv rows [%s]: form %d d=%d split=%d gs=%d team=%d differs from the unsplit result\n",
-                        current, k, d, h, gs, on);
+                fprintf(stderr, "gemv rows [%s]: form %s d=%d split=%d gs=%d team=%d differs from the unsplit result\n",
+                        current, forms[k], d, h, gs, on);
             }
             /* qkv: three projections of one input, each split at its own place */
             float *qkv = zeroed(3 * (size_t)d, sizeof(float)), *qkv_want = zeroed(3 * (size_t)d, sizeof(float));
+            for (int i = 0; i < 3 * d; i++) /* prefilled: the split STORE path must overwrite, not accumulate */
+              qkv[i] = qkv_want[i] = 0.25f * (float)(i % 7);
             k_matmul_q8_qkv_rows(qkv, qkv + d, qkv + 2 * d, &in, rw[0], rw[1], rw[0], n, d, d, gs);
             k_matmul_q8_qkv_rows(qkv_want, qkv_want + d, qkv_want + 2 * d, &in, one_place(whole[0], d),
                                  one_place(whole[1], d), one_place(whole[0], d), n, d, d, gs);
@@ -733,7 +757,7 @@ static void test_gemv_rows(void) {
             if (memcmp(qkv, qkv_want, 3 * (size_t)d * sizeof(float)) && failures++ < 20)
               fprintf(stderr, "gemv rows [%s]: qkv d=%d split=%d gs=%d differs\n", current, d, h, gs);
             free(qkv), free(qkv_want);
-            for (int k = 0; k < 3; k++)
+            for (int k = 0; k < 2; k++)
               free(got[k]);
           }
           /* the per-member entry point does not use the bound team: once, after both team settings */
@@ -746,7 +770,7 @@ static void test_gemv_rows(void) {
                 k_matmul_q8_ld_worker_rows(serial, &in, &rw[1], (size_t)n, n, d, gs, K_PARTIAL, worker, workers, NULL,
                                            count_rows, seen);
               checks++;
-              if (memcmp(serial, want[3], (size_t)d * sizeof(float)) && failures++ < 20)
+              if (memcmp(serial, want[2], (size_t)d * sizeof(float)) && failures++ < 20)
                 fprintf(stderr, "gemv rows [%s]: worker entry d=%d split=%d workers=%d cores=%d differs\n", current, d,
                         h, workers, cores);
               for (int i = 0; i < d; i++) {
@@ -761,7 +785,7 @@ static void test_gemv_rows(void) {
           for (int m = 0; m < 2; m++)
             free(hq[m]), free(hs[m]);
         }
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 3; k++)
           free(want[k]);
         free(x), free(ws), free(wq), free(xq), free(xs);
       }
@@ -1379,66 +1403,15 @@ static void test_attention_forced_plans(void) {
   attn_force_workers = 0;
 }
 
-/* Tiled attention on many-worker plans against the reference, and the task hook (the benchmark's path) changes nothing
- * bit for bit, also with several waves. (E2 also swept the block size and the claim order; both fixed since F5.) */
-static atomic_long hook_tasks, hook_positions;
-static void count_task(void *ctx, const AttentionTaskInfo *info) {
-  (void)ctx;
-  atomic_fetch_add(&hook_tasks, 1);
-  atomic_fetch_add(&hook_positions, info->positions);
-}
-
-static void test_attention_tiled_hook(void) {
+/* Tiled attention on many-worker plans against the reference. (E2 also swept the block size and the claim order; both
+ * fixed since F5.) */
+static void test_attention_tiled_workers(void) {
   attn_force_workers = 6;
   attention_batch_case((AttnShape){2, 4, 64}, 13, 61, 0);
   attention_batch_case((AttnShape){2, 2, 40}, 9, 33, 0);
   attention_batch_case((AttnShape){2, 8, 64}, 5, 250, 0);
+  attention_batch_case((AttnShape){2, 2, 128}, 21, 200, 0);
   attn_force_workers = 0;
-  const AttnShape shapes[] = {{2, 4, 64}, {2, 2, 128}, {2, 1, 40}};
-  for (size_t sh = 0; sh < sizeof(shapes) / sizeof(*shapes); sh++) {
-    int heads = shapes[sh].kv_heads * shapes[sh].group, kv_heads = shapes[sh].kv_heads, hd = shapes[sh].hd;
-    int m = 21, pos0 = 200, seq = pos0 + m, workers = 6;
-    size_t dim = (size_t)heads * hd, kv_dim = (size_t)kv_heads * hd;
-    float *q = zeroed(m * dim, sizeof(float)), *kc = zeroed(seq * kv_dim, sizeof(float));
-    float *vc = zeroed(seq * kv_dim, sizeof(float)), *att = zeroed((size_t)heads * seq, sizeof(float));
-    float *want = zeroed(m * dim, sizeof(float)), *got = zeroed(m * dim, sizeof(float));
-    fill(q, m * dim, 2), fill(kc, seq * kv_dim, 2), fill(vc, seq * kv_dim, 1);
-    AttentionWork work;
-    k_attention_init_rows(&work, heads, kv_heads, hd, seq, m, NULL);
-    k_attention_free(&work);
-    work.workers = workers, work.max_chunks = (workers + kv_heads - 1) / kv_heads > (seq + 255) / 256
-                                                  ? (workers + kv_heads - 1) / kv_heads
-                                                  : (seq + 255) / 256;
-    size_t one_row = (size_t)heads * work.max_chunks * (hd + 2);
-    work.partial = zeroed(m * one_row, sizeof(float)), work.external = 1;
-    for (int pass = 0; pass < 2; pass++) {
-      work.capacity = pass ? 3 * one_row : m * one_row; /* pass 1: waves of three rows */
-      assert(kernels_attention_select("tiled", NULL));
-      k_attention_batch(want, q, kc, vc, att, &work, heads, kv_heads, hd, seq, pos0, m);
-      memset(got, 0xAB, m * dim * sizeof(float));
-      atomic_store(&hook_tasks, 0), atomic_store(&hook_positions, 0);
-      k_attention_set_task_hook(count_task, NULL); /* the benchmark's path through the tasks */
-      k_attention_batch(got, q, kc, vc, att, &work, heads, kv_heads, hd, seq, pos0, m);
-      k_attention_set_task_hook(NULL, NULL);
-      /* every row sees pos0 + i + 1 positions and each of them is scored by one task per KV head */
-      long visible = 0;
-      for (int i = 0; i < m; i++)
-        visible += (long)(pos0 + i + 1) * kv_heads;
-      int ran_tiled = strcmp(kernels_name(), "scalar") != 0; /* the scalar level hands tiled to split, which has no hook */
-      checks += 2;
-      if (ran_tiled && atomic_load(&hook_tasks) <= 0 && failures++ < 20)
-        fprintf(stderr, "tiled hook [%s]: no task reported\n", current);
-      if (ran_tiled && atomic_load(&hook_positions) != visible && failures++ < 20)
-        fprintf(stderr, "tiled hook [%s]: %ld positions reported, %ld expected\n", current,
-                (long)atomic_load(&hook_positions), visible);
-      assert(kernels_attention_select("split", NULL));
-      checks++;
-      if (memcmp(got, want, m * dim * sizeof(float)) && failures++ < 20)
-        fprintf(stderr, "tiled hook [%s] hd=%d g=%d pass=%d: the hook changed the result\n", current, hd,
-                shapes[sh].group, pass);
-    }
-    free(work.partial), free(q), free(kc), free(vc), free(att), free(want), free(got);
-  }
 }
 
 /* E5: long single-row contexts through every decode variant (the chunk plan is at its 256-position chunks there), up to
@@ -1845,7 +1818,7 @@ int main(int argc, char **argv) {
     if (!full_level(isas[i])) {
       if (isas[i] == KERNELS_SCALAR) { /* the AVX-512 build's fallbacks: group decode and tiled attention to split */
         test_attention_head_layout(0);
-        test_attention_tiled_hook();
+        test_attention_tiled_workers();
       }
       test_attention_amx(NULL);
       rng = seed;
@@ -1865,7 +1838,7 @@ int main(int argc, char **argv) {
     test_attention_batch_head_layout(1);
     test_attention_forced_plans();
     test_attention_empty_partial();
-    test_attention_tiled_hook();
+    test_attention_tiled_workers();
     test_partial();
     test_row_parallel();
     test_two_teams();
