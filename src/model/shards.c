@@ -522,7 +522,7 @@ size_t shards_scratch_bytes(const ShardSet *set, int socket) {
 
 void shards_load_placed(ShardSet *set, int fd, int socket, Team *team, void *scratch) {
   int workers = team ? team_size(team) : 1;
-  /* shards_load runs on the coordinator of one socket, possibly while the other socket's coordinator loads too, so it
+  /* shards_load_placed runs on the coordinator of one socket, possibly while the other socket's coordinator loads too, so it
    * avoids the engine's global accounting and uses plain allocations. */
   int *status = calloc((size_t)workers, sizeof(int));
 
@@ -600,8 +600,4 @@ void shards_load_placed(ShardSet *set, int fd, int socket, Team *team, void *scr
   }
   set->cols_seconds[socket] += monotonic_seconds() - start;
   free(status);
-}
-
-void shards_load(ShardSet *set, int fd, int socket, Team *team) {
-  shards_load_placed(set, fd, socket, team, NULL);
 }

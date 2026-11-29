@@ -422,8 +422,9 @@ typedef struct {
 } AbortSide;
 
 static void *abort_later(void *p) {
+  (void)p;
   usleep(50000);
-  exchange_abort(((AbortSide *)p)->exchange);
+  workers_abort(); /* process-wide: every wait loop of the exchange and of the team barriers returns */
   return NULL;
 }
 

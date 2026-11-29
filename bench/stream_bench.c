@@ -391,16 +391,16 @@ static void fill_fn(const void *p, int worker, int workers) {
  * sockets of an E4 run overlap), run for `warm` unmeasured seconds, then `seconds` measured ones (kind=gemv:
  * warm_passes and passes over 40 layers). With --reps R the loop is `for rep: for cfg`, so configurations are
  * interleaved. One JSON line per window and socket. Idle gaps (--gap) separate the windows; the perf process started by
- * --perf-cmd prints interval counters, so tools/concurrent_tier.py attributes each burst of memory traffic to its
- * window and converts CAS counts to bytes. Configuration keys (all optional except kind): kind=split   ch cores read
- * HBM and cd cores read DDR at once (cores beyond ch+cd idle; alt=1 spreads the DDR cores) kind=shared  every core
- * reads both tiers in the byte ratio a:b, as chunks of `unit` lines (unit>=8) or, with unit=1, as two interleaved
- * streams (a lines of HBM, b lines of DDR) kind=inter   one region whose pages are placed HBM:DDR = a:b (per page,
- * set_mempolicy before first touch); all cores read kind=gemv    the Q8 decode GEMV over a 70B per-socket shard,
- * gs=32|64, a fraction r of the rows of every matrix in the DDR copy, cdw workers on DDR rows (gshared=1: every worker
- * does both parts, alternating the order) streams=1|2|4|8 pf=bytes hint=0|1|2 (T0, T1, NTA) nt=0|1 (non-temporal load)
- * probe=0|1|2 (pointer chase on the last core in HBM|DDR) volume=MiB (split: fixed volume per worker instead of fixed
- * time) warm seconds warm_passes passes */
+ * --perf-cmd prints interval counters, from which the P1 study's summarizer (merge af75fac) attributed each burst of
+ * memory traffic to its window and converted CAS counts to bytes. Configuration keys (all optional except kind):
+ * kind=split   ch cores read HBM and cd cores read DDR at once (cores beyond ch+cd idle; alt=1 spreads the DDR cores)
+ * kind=shared  every core reads both tiers in the byte ratio a:b, as chunks of `unit` lines (unit>=8) or, with unit=1,
+ * as two interleaved streams (a lines of HBM, b lines of DDR) kind=inter   one region whose pages are placed HBM:DDR =
+ * a:b (per page, set_mempolicy before first touch); all cores read kind=gemv    the Q8 decode GEMV over a 70B
+ * per-socket shard, gs=32|64, a fraction r of the rows of every matrix in the DDR copy, cdw workers on DDR rows
+ * (gshared=1: every worker does both parts, alternating the order) streams=1|2|4|8 pf=bytes hint=0|1|2 (T0, T1, NTA)
+ * nt=0|1 (non-temporal load) probe=0|1|2 (pointer chase on the last core in HBM|DDR) volume=MiB (split: fixed volume
+ * per worker instead of fixed time) warm seconds warm_passes passes */
 enum { CFG_SPLIT, CFG_SHARED, CFG_INTER, CFG_GEMV };
 typedef struct {
   char name[96];
@@ -817,8 +817,9 @@ static void gemv_part(const Cfg *c, Sock *s, int m, int layer, int tier, int gi,
   size_t n = (size_t)shard[m].n, lay = (size_t)layer * layer_stride + c->off + (size_t)gi * c->skew;
   K8Weight wt = {(const int8_t *)(s->base[tier] + lay + mat_q_off[m]) + (size_t)first * n,
                  (const float *)(s->base[tier] + lay + mat_s_off[m]) + (size_t)first * (n / (size_t)c->gs)};
+  K8Rows wr = {.lo = wt, .split = rows}; /* every row in one place */
   K8Input x = {s->xq, s->xs, NULL};
-  k_matmul_q8_ld_worker(s->out[m] + first, &x, &wt, n, (int)n, rows, c->gs, K_STORE, gi, gn, NULL, NULL, NULL);
+  k_matmul_q8_ld_worker_rows(s->out[m] + first, &x, &wr, n, (int)n, rows, c->gs, K_STORE, gi, gn, NULL, NULL, NULL);
 }
 
 static void gemv_worker(const void *p, int w, int workers) {
@@ -1223,6 +1224,13 @@ static void run_window(Run *R, const Cfg *c, int rep, int index) {
 }
 
 /* ---- options ----------------------------------------------------------------------------------------------------- */
+/* A configuration's name: the first sizeof(Cfg.name) - 1 bytes of `text`. */
+static void set_name(Cfg *c, const char *text) {
+  size_t length = strnlen(text, sizeof(c->name) - 1);
+  memcpy(c->name, text, length);
+  c->name[length] = 0;
+}
+
 static int parse_cfg(const char *text, Cfg *c) {
   *c = (Cfg){.kind = CFG_SPLIT,
              .streams = 1,
@@ -1238,7 +1246,7 @@ static int parse_cfg(const char *text, Cfg *c) {
              .dhint = -1,
              .dnt = -1,
              .dpf = -1};
-  snprintf(c->name, sizeof(c->name), "%s", text);
+  set_name(c, text);
   char buf[512];
   snprintf(buf, sizeof(buf), "%s", text);
   for (char *save = NULL, *tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
@@ -1248,7 +1256,7 @@ static int parse_cfg(const char *text, Cfg *c) {
     *eq = 0;
     const char *k = tok, *v = eq + 1;
     if (!strcmp(k, "name"))
-      snprintf(c->name, sizeof(c->name), "%s", v);
+      set_name(c, v);
     else if (!strcmp(k, "kind"))
       c->kind = !strcmp(v, "split")    ? CFG_SPLIT
                 : !strcmp(v, "shared") ? CFG_SHARED

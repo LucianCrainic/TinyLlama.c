@@ -125,6 +125,7 @@ void check_retired_knobs(void) {
       {"LLAMA_ATTN_TILED_ORDER", "the sweep is finished: the tiled attention claims tasks in plan order (F5)"},
       {"LLAMA_ATTN_WORKSPACE_MIB", "the batched attention workspace is fixed at 32 MiB (F5)"},
       {"LLAMA_GEMM_KC", "the sweep is finished: the AVX-512 GEMM uses its default K block (F5)"},
+      {"LLAMA_TOPOLOGY_ALLOW_FAR_HBM", "the far-HBM map was the A6 remote-HBM control only (job 5713402)"},
   };
   for (size_t i = 0; i < sizeof(retired) / sizeof(retired[0]); i++) {
     const char *value = getenv(retired[i][0]);

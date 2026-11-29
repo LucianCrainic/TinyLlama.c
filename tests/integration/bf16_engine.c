@@ -34,7 +34,7 @@ static float *forward_all(const char *path, const char *kernels, const char *pre
   snprintf(batch, sizeof(batch), "%d", split > 1 ? split : (precision ? 2 : 1));
   setenv("LLAMA_PREFILL_BATCH", batch, 1);
   Model model = {0};
-  engine_load(&model, path);
+  engine_load_context(&model, path, 0);
   size_t vocab = (size_t)model.config.vocab_size;
   float *logits = memory_alloc(checked_mul(TOKENS, vocab), sizeof(float), MEM_METADATA);
   int tokens[TOKENS];

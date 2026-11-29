@@ -9,7 +9,7 @@ Subcommands (all stdlib only, so they run on any node):
       Writes DIR/markers.json from DIR/anchors (wall-clock anchors recorded by the job), DIR/report.json (the engine's
       own report) and DIR/perf.csv (only its last time stamp is read, to line the perf clock up with the wall clock).
   check-c DIR --sockets S --mem hbm|ddr|cache --generation G --prompt-tokens N
-      Verifies a llama3.x.c report: completed, exactly G generated tokens (--benchmark does not ignore EOS), N prompt
+      Verifies a TinyLlama.c report: completed, exactly G generated tokens (--benchmark does not ignore EOS), N prompt
       tokens, the socket count, and the memory placement of every region. Prints PASS/FAIL lines, exit 1 on any FAIL.
   assemble OUT [--campaign K=V ...]
       Merges OUT/runs/*/cell.json into OUT/manifest.json.
@@ -34,7 +34,7 @@ Anchors recorded by the job around the process (DIR/anchors, key=value):
   end_ns            taken immediately after `wait` returned for the engine process (process exit)
   perf_start_ns     taken immediately before the system-wide perf was started; perf_mode is sys, wrap or none
 
-llama3.x.c has no hooks, so the markers come from its JSON timings (timing_seconds) placed on the anchors:
+TinyLlama.c has no hooks, so the markers come from its JSON timings (timing_seconds) placed on the anchors:
   load_start_ns     = launch_ns (includes exec, checkpoint load, weight pack, placement populate and verify)
   load_end_seen_ns  = observed anchor above. The engine logs `placement=...` (src/app/app.c) right after
                       initialisation and before it tokenises the prompt, so this is the start of generate(); error is
@@ -114,7 +114,7 @@ def last_perf_time(path):
 
 
 def derive_markers_c(anchors, report, perf_csv=None):
-    """Markers of one llama3.x.c run (see the module docstring)."""
+    """Markers of one TinyLlama.c run (see the module docstring)."""
     launch = int(anchors['launch_ns'])
     end = int(anchors['end_ns'])
     seen = anchors.get('load_end_seen_ns')
@@ -243,7 +243,7 @@ def cmd_assemble(args):
 
 
 def check_c(report, sockets, mem, generation, prompt_tokens):
-    """List of (ok, name, detail) for one llama3.x.c report."""
+    """List of (ok, name, detail) for one TinyLlama.c report."""
     res = []
 
     def check(name, ok, detail=''):

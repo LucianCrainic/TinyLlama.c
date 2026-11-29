@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# The steps of scripts/xengine.sbatch, the cross-engine campaign (llama3.x.c, llama.cpp, vLLM CPU) on a CRESCO8 Flat or
+# The steps of scripts/xengine.sbatch, the cross-engine campaign (TinyLlama.c, llama.cpp, vLLM CPU) on a CRESCO8 Flat or
 # Cache node (plan: docs/plans/xengine-comparison.md). Source this file after `set -euo pipefail`. Host names, gateways,
 # credentials and cluster paths never belong here: every location arrives through an environment variable.
 #
@@ -488,7 +488,7 @@ xe_print_estimate() {
   } | tee -a "$OUT/dry-run.txt"
 }
 
-# ---- llama3.x.c ----------------------------------------------------------------------------------------------------
+# ---- TinyLlama.c ---------------------------------------------------------------------------------------------------
 C_EXPLICIT='explicit:0/2/0,1/3/1' # package/HBM/DDR per socket on a Flat node: S0 = cores 0-55, DDR 0, HBM 2; S1 = 56-111, DDR 1, HBM 3
 C_STAGED=
 C_COMMIT=

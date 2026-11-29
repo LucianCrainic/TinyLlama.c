@@ -79,7 +79,7 @@ float *exchange_partial(Exchange *exchange, int socket);
  * pointer exchange_partial returned. A no-op after an abort. */
 void exchange_reduce_add(Exchange *exchange, int socket, int worker, int workers, float *residual, int elements);
 /* Seconds (monotonic_seconds) at which one worker passed each step of exchange_reduce_add: left the first barrier, saw
- * the peer's partial, finished adding, left the closing barrier. For bench/reduce_bench.c. */
+ * the peer's partial, finished adding, left the closing barrier. */
 typedef struct {
   double after_barrier1, after_peer, after_add, after_barrier2;
 } ReduceStamps;
@@ -110,9 +110,6 @@ void exchange_blocks_done(Exchange *exchange, int socket, int b0, int b1);
 int exchange_block_ready(const Exchange *exchange, int socket, int b);
 int exchange_block_wait(const Exchange *exchange, int socket, int b);
 void exchange_buffers(const Exchange *exchange, int socket, const float **p0, const float **p1);
-/* Process-wide and irreversible in production (it is workers_abort): every wait loop of the exchange and of the
- * team barriers returns, and the results of the generation in flight are garbage. */
-void exchange_abort(Exchange *exchange);
 /* With timing on (LLAMA_PROFILE), the leader of each socket accumulates where its reductions spend time:
  * seconds[0] waiting for the team's last partial write (the slowest member of the socket),
  * [1] waiting for the peer socket's partial, [2] adding, [3] the closing barrier, [4] waiting for a free partial buffer

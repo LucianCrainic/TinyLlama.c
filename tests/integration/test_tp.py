@@ -553,12 +553,12 @@ class TensorParallelTests(unittest.TestCase):
         self.assertEqual([r for r in data['regions'] if r['role'] == 'packed'], [])
 
     def test_amx_int8_tiled_kernels_are_bitwise_the_chunk_kernel(self):
-        """LLAMA_Q8_GEMM=skewed (the default: the pipelined kernel with each tile store issued after the next half-step's
-        tile products) and =pipelined (tile-order activations, transposed weight scales, overlapped rescale) give bitwise
+        """LLAMA_Q8_GEMM=skewed (the default: the tiled kernel on tile-order activations and transposed weight scales,
+        with an overlapped rescale and each tile store issued after the next half-step's tile products) gives bitwise
         the logits of the chunk kernel (LLAMA_Q8_GEMM=chunk, the way back), on one and two sockets, all positions,
-        batches that end mid-block, in both K-block orders (LLAMA_Q8_KB_ORDER=rows, the default, and =chunks); the mode
-        is reported in build.q8_gemm and the order in build.q8_kb_order, the tiled kernels pack the transposed scales,
-        and other values are refused."""
+        batches that end mid-block; the mode is reported in build.q8_gemm and the K-block order (LLAMA_Q8_KB_ORDER=rows,
+        the only one) in build.q8_kb_order, the tiled kernel packs the transposed scales, the retired
+        LLAMA_Q8_GEMM=pipelined and LLAMA_Q8_KB_ORDER=chunks fail and other values are refused."""
         self.need('probe-int8-amx-emul')
         knobs = {'LLAMA_KERNELS': 'amx', 'LLAMA_PREFILL_LOGITS': 'all'}
         for prompt in (5, 33):
@@ -568,35 +568,40 @@ class TensorParallelTests(unittest.TestCase):
                     with self.subTest(prompt=prompt, batch=batch, sockets=sockets):
                         args = dict(tokens=tokens, binary='probe-int8-amx-emul', LLAMA_PREFILL_BATCH=str(batch), **knobs)
                         chunk = self.probe('int8', 'wide', 'batch', sockets, LLAMA_Q8_GEMM='chunk', **args)
-                        pipelined = self.probe('int8', 'wide', 'batch', sockets, LLAMA_Q8_GEMM='pipelined', **args)
                         skewed = self.probe('int8', 'wide', 'batch', sockets, **args)
-                        chunks = self.probe('int8', 'wide', 'batch', sockets, LLAMA_Q8_KB_ORDER='chunks', **args)
                         self.assertEqual(len(chunk), prompt * TP_WIDE_CONFIG[5] * 4)
-                        self.assertEqual(chunk, pipelined)
                         self.assertEqual(chunk, skewed)
-                        self.assertEqual(chunk, chunks)
         for sockets in (1, 2):
             reports = {mode: self.report('runq', 'int8.bin', sockets=sockets, fixture='wide', binary='runq-amx-emul',
                                          full=True, LLAMA_KERNELS='amx', LLAMA_PREFILL_BATCH='4', LLAMA_Q8_GEMM=mode)
-                       for mode in ('chunk', 'pipelined', 'skewed', '')}
-            for mode in ('chunk', 'pipelined', 'skewed'):
+                       for mode in ('chunk', 'skewed', '')}
+            for mode in ('chunk', 'skewed'):
                 self.assertEqual(reports[mode]['build']['q8_gemm'], mode)
             self.assertEqual(reports['']['build']['q8_gemm'], 'skewed')
             self.assertEqual(reports['']['build']['q8_kb_order'], 'rows')
-            for mode in ('pipelined', 'skewed'):
-                self.assertGreater(reports[mode]['memory_bytes']['packed_weights_peak'],
-                                   reports['chunk']['memory_bytes']['packed_weights_peak'])
+            self.assertGreater(reports['skewed']['memory_bytes']['packed_weights_peak'],
+                               reports['chunk']['memory_bytes']['packed_weights_peak'])
         directory = self.fixtures['wide']
         result = subprocess.run([str(BUILD/'runq-amx-emul'), str(directory/'int8.bin'), '-z',
                                  str(directory/'tokenizer.bin'), '-i', 'A', '-t', '0'], capture_output=True, text=True,
                                 timeout=60, env=environment(1, LLAMA_Q8_GEMM='bogus'))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('LLAMA_Q8_GEMM must be skewed, pipelined or chunk', result.stderr)
+        self.assertIn('LLAMA_Q8_GEMM must be skewed or chunk', result.stderr)
+        result = subprocess.run([str(BUILD/'runq-amx-emul'), str(directory/'int8.bin'), '-z',
+                                 str(directory/'tokenizer.bin'), '-i', 'A', '-t', '0'], capture_output=True, text=True,
+                                timeout=60, env=environment(1, LLAMA_Q8_GEMM='pipelined'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_Q8_GEMM=pipelined is no longer supported', result.stderr)
         result = subprocess.run([str(BUILD/'runq-amx-emul'), str(directory/'int8.bin'), '-z',
                                  str(directory/'tokenizer.bin'), '-i', 'A', '-t', '0'], capture_output=True, text=True,
                                 timeout=60, env=environment(1, LLAMA_Q8_KB_ORDER='bogus'))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('LLAMA_Q8_KB_ORDER must be rows or chunks', result.stderr)
+        self.assertIn('LLAMA_Q8_KB_ORDER must be rows', result.stderr)
+        result = subprocess.run([str(BUILD/'runq-amx-emul'), str(directory/'int8.bin'), '-z',
+                                 str(directory/'tokenizer.bin'), '-i', 'A', '-t', '0'], capture_output=True, text=True,
+                                timeout=60, env=environment(1, LLAMA_Q8_KB_ORDER='chunks'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_Q8_KB_ORDER=chunks is no longer supported', result.stderr)
 
     @heavy
     def test_amx_int8_gs32_half_tiles(self):
@@ -614,10 +619,8 @@ class TensorParallelTests(unittest.TestCase):
                 with self.subTest(batch=batch, sockets=sockets):
                     args = dict(tokens=tokens, binary='probe-int8-amx-emul', LLAMA_PREFILL_BATCH=str(batch), **knobs)
                     chunk = self.logits('int8', 'wide-gs32', 'batch', sockets, LLAMA_Q8_GEMM='chunk', **args)
-                    for mode, order in (('skewed', 'rows'), ('pipelined', 'rows'), ('skewed', 'chunks')):
-                        tiled = self.logits('int8', 'wide-gs32', 'batch', sockets, LLAMA_Q8_GEMM=mode,
-                                            LLAMA_Q8_KB_ORDER=order, **args)
-                        self.assertEqual(chunk.tobytes(), tiled.tobytes(), (mode, order))
+                    tiled = self.logits('int8', 'wide-gs32', 'batch', sockets, LLAMA_Q8_GEMM='skewed', **args)
+                    self.assertEqual(chunk.tobytes(), tiled.tobytes())
                     self.assert_agree_but_flips(reference, chunk, TP_WIDE_CONFIG[5])
         for sockets in (1, 2):
             data = self.report('runq', 'int8.bin', sockets=sockets, fixture='wide-gs32', binary='runq-amx-emul',
@@ -646,15 +649,14 @@ class TensorParallelTests(unittest.TestCase):
 
     def test_interleaved_batch_reduction_is_bitwise_the_barrier_one(self):
         """LLAMA_TP_BATCH_REDUCE=interleaved (each stored block of the two-socket W8A8 Wo/W2 partials is added into the
-        residual during the projection) and =wo (Wo only) give bitwise the logits of the barrier reduction,
-        on the portable and the AMX kernels (skewed, pipelined and chunk), all positions, batches that end mid-block and thread
-        counts that split the blocks unevenly; LLAMA_TP_CHECK holds; it is reported in build.tp_batch_reduce and refuses
-        other values."""
+        residual during the projection) gives bitwise the logits of the barrier reduction,
+        on the portable and the AMX kernels (skewed and chunk), all positions, batches that end mid-block and thread
+        counts that split the blocks unevenly; LLAMA_TP_CHECK holds; it is reported in build.tp_batch_reduce, the retired
+        =wo fails and other values are refused."""
         self.need('probe-int8-amx-emul')
         tokens = [65 + (i * 7) % 20 for i in range(33)]
         cases = [('shared', None, {'LLAMA_PREFILL_GEMM': 'on'}), ('odd', None, {'LLAMA_PREFILL_GEMM': 'on'}),
                  ('wide', 'probe-int8-amx-emul', {'LLAMA_KERNELS': 'amx'}),
-                 ('wide', 'probe-int8-amx-emul', {'LLAMA_KERNELS': 'amx', 'LLAMA_Q8_GEMM': 'pipelined'}),
                  ('wide', 'probe-int8-amx-emul', {'LLAMA_KERNELS': 'amx', 'LLAMA_Q8_GEMM': 'chunk'})]
         for fixture, binary, knobs in cases:
             for batch in (3, 32):
@@ -664,12 +666,10 @@ class TensorParallelTests(unittest.TestCase):
                                     LLAMA_PREFILL_LOGITS='all', LLAMA_TP_CHECK='1', **knobs)
                         barrier = self.probe('int8', fixture, 'batch', 2, threads, LLAMA_TP_BATCH_REDUCE='barrier', **args)
                         interleaved = self.probe('int8', fixture, 'batch', 2, threads, **args)
-                        self.assertEqual(barrier, self.probe('int8', fixture, 'batch', 2, threads,
-                                                             LLAMA_TP_BATCH_REDUCE='wo', **args))
                         self.assertEqual(len(barrier), len(tokens) * (TP_WIDE_CONFIG if fixture == 'wide' else
                                                                       TP_ODD_CONFIG if fixture == 'odd' else TP_CONFIG)[5] * 4)
                         self.assertEqual(barrier, interleaved)
-        for mode in ('interleaved', 'wo', 'barrier'):
+        for mode in ('interleaved', 'barrier'):
             data = self.report('runq', 'int8.bin', full=True, LLAMA_PREFILL_BATCH='4', LLAMA_TP_BATCH_REDUCE=mode)
             self.assertEqual(data['build']['tp_batch_reduce'], mode)
         self.assertEqual(self.report('runq', 'int8.bin', full=True)['build']['tp_batch_reduce'], 'interleaved')
@@ -678,7 +678,12 @@ class TensorParallelTests(unittest.TestCase):
                                  'A', '-t', '0'], capture_output=True, text=True, timeout=60,
                                 env=environment(2, LLAMA_TP_BATCH_REDUCE='bogus'))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('LLAMA_TP_BATCH_REDUCE must be interleaved, wo or barrier', result.stderr)
+        self.assertIn('LLAMA_TP_BATCH_REDUCE must be interleaved or barrier', result.stderr)
+        result = subprocess.run([str(BUILD/'runq'), str(directory/'int8.bin'), '-z', str(directory/'tokenizer.bin'), '-i',
+                                 'A', '-t', '0'], capture_output=True, text=True, timeout=60,
+                                env=environment(2, LLAMA_TP_BATCH_REDUCE='wo'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_TP_BATCH_REDUCE=wo is no longer supported', result.stderr)
 
     def test_amx_bf16_attention_on_one_and_two_sockets(self):
         """LLAMA_ATTN=amx (BF16 tile products, prefill only): each socket packs its own KV heads into the BF16 copy
@@ -760,7 +765,7 @@ class TensorParallelTests(unittest.TestCase):
         the per-token path on the same attention and SwiGLU exponential (LLAMA_ATTN=tiled, LLAMA_SWIGLU_EXP=libm: the
         W8A8 defaults round attention to BF16 in prefill only, moving this fixture by up to 0.31, hardware job
         5892453); two sockets agree with one within the W8A8 noise (each socket quantizes its own Wo/W2 input slice, as a
-        tensor-parallel rank does); on the AMX tile model the pipelined kernel (its full-K path) equals the chunk kernel
+        tensor-parallel rank does); on the AMX tile model the skewed kernel (its full-K path) equals the chunk kernel
         bitwise; the report names format 4 and group size 0."""
         tokens = [65 + (i * 7) % 20 for i in range(33)]
         all_logits = {'LLAMA_PREFILL_LOGITS': 'all', 'LLAMA_PREFILL_BATCH': '32', 'LLAMA_ATTN': 'tiled',
@@ -777,11 +782,11 @@ class TensorParallelTests(unittest.TestCase):
         self.need('probe-int8-amx-emul')
         amx = {'LLAMA_KERNELS': 'amx', **all_logits}
         for sockets in (1, 2):
-            with self.subTest(sockets=sockets, kernel='pipelined'):
+            with self.subTest(sockets=sockets, kernel='skewed'):
                 args = dict(tokens=tokens, binary='probe-int8-amx-emul', **amx)
                 chunk = self.logits('int8', 'wide-pc', 'batch', sockets, LLAMA_Q8_GEMM='chunk', **args)
-                pipelined = self.logits('int8', 'wide-pc', 'batch', sockets, **args)
-                self.assertEqual(chunk.tobytes(), pipelined.tobytes())
+                skewed = self.logits('int8', 'wide-pc', 'batch', sockets, **args)
+                self.assertEqual(chunk.tobytes(), skewed.tobytes())
                 self.assert_agree(batched[sockets], chunk, TP_WIDE_CONFIG[5], abs_tol=0.05, rel_tol=0.02)
             data = self.report('runq', 'int8.bin', sockets, fixture='wide-pc', binary='runq-amx-emul', full=True,
                                LLAMA_KERNELS='amx', LLAMA_PREFILL_BATCH='4')
@@ -929,7 +934,8 @@ class TensorParallelTests(unittest.TestCase):
                             ('LLAMA_TP_TRACE', '/dev/null'), ('LLAMA_TEAM_JOIN', 'counter'),
                             ('LLAMA_GEMV_SCHED', 'dynamic'), ('LLAMA_ATTN_ROW_BLOCK', '4'),
                             ('LLAMA_ATTN_TILED_QUERIES', '16'), ('LLAMA_ATTN_TILED_ORDER', 'longest'),
-                            ('LLAMA_ATTN_WORKSPACE_MIB', '1'), ('LLAMA_GEMM_KC', '512')):
+                            ('LLAMA_ATTN_WORKSPACE_MIB', '1'), ('LLAMA_GEMM_KC', '512'),
+                            ('LLAMA_TOPOLOGY_ALLOW_FAR_HBM', '1')):
             with self.subTest(name=name):
                 result = subprocess.run([str(BUILD/'probe-fp32'), str(model), '1'], capture_output=True, timeout=60,
                                         env=environment(2, 3, **{name: value}))
@@ -1231,7 +1237,7 @@ class TensorParallelTests(unittest.TestCase):
 
     def test_fused_norm_quantizer_runs_with_a_split_kv_region(self):
         """Hazard 4: the fused RMSNorm + tile-order quantizer (develop) and the KV accessor (the branch) are both in the
-        batched prefill loop. With the caches split over two tiers the pipelined (fused) and chunk (unfused) kernels give
+        batched prefill loop. With the caches split over two tiers the skewed (fused) and chunk (unfused) kernels give
         the same logits bitwise, as the unplanned fused run does."""
         self.need('probe-int8-amx-emul')
         tokens = [65 + (i * 7) % 20 for i in range(33)]
@@ -1276,8 +1282,7 @@ class TensorParallelTests(unittest.TestCase):
         args = dict(tokens=tokens, binary='probe-int8-amx-emul', LLAMA_KERNELS='amx', LLAMA_PREFILL_BATCH='8',
                     LLAMA_PREFILL_LOGITS='all', **split)
         runs = {mode: self.probe('int8', 'wide', 'batch', 2, LLAMA_TP_BATCH_REDUCE=mode, **args)
-                for mode in ('barrier', 'wo', 'interleaved')}
-        self.assertEqual(runs['barrier'], runs['wo'])
+                for mode in ('barrier', 'interleaved')}
         self.assertEqual(runs['barrier'], runs['interleaved'])
         whole = {k: v for k, v in args.items() if not k.startswith('LLAMA_HYBRID')} | dict(LLAMA_PLACEMENT='hbm-only')
         self.assertEqual(runs['barrier'], self.probe('int8', 'wide', 'batch', 2, LLAMA_TP_BATCH_REDUCE='interleaved',
@@ -1369,7 +1374,8 @@ class TensorParallelTests(unittest.TestCase):
                                                                              tokens=tokens, **knobs))
 
     def test_row_split_with_fp32_activations_and_the_stagger(self):
-        """W8A32 decode (the FP32-activation kernel) and the staggered GEMV are bitwise the unsplit run too."""
+        """W8A32 decode (the FP32-activation kernel) and the staggered GEMV are bitwise the unsplit run too; the retired
+        LLAMA_GEMV_STAGGER=0 fails."""
         tokens = [65 + (i * 7) % 20 for i in range(9)]
         for sockets in (1, 2):
             for extra in (dict(LLAMA_Q8_ACTIVATIONS='fp32'), dict(LLAMA_GEMV_STAGGER='1')):
@@ -1380,6 +1386,12 @@ class TensorParallelTests(unittest.TestCase):
                     self.assertEqual(reference, self.probe('int8', 'wide', 'generate', sockets, tokens=tokens,
                                                            LLAMA_PLACEMENT='hybrid', LLAMA_HYBRID_SPLIT='rows',
                                                            LLAMA_HYBRID_DDR_FRACTION='0.5', **common))
+        directory = self.fixtures['shared']
+        result = subprocess.run([str(BUILD/'runq'), str(directory/'int8.bin'), '-z', str(directory/'tokenizer.bin'), '-i',
+                                 'A', '-t', '0'], capture_output=True, text=True, timeout=60,
+                                env=environment(1, LLAMA_GEMV_STAGGER='0'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_GEMV_STAGGER=0 is no longer supported', result.stderr)
 
     def test_row_split_plan_arithmetic(self):
         """The planner's DDR weights arena is exactly the split rows' values and scales, the HBM weights arena shrinks by the

@@ -194,9 +194,6 @@ static void load_context(Model *model, const char *path, int context, int plan_o
   metrics.runtime_s = monotonic_seconds() - start;
   metrics.runtime_ready = 1;
 }
-void engine_load(Model *model, const char *path) {
-  engine_load_context(model, path, 0);
-}
 void engine_load_context(Model *model, const char *path, int context) {
   load_context(model, path, context, 0);
 }

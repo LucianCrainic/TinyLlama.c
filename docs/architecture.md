@@ -317,3 +317,9 @@ defaults unless engine knobs are exported job-wide:
 ad-hoc studies. The phase scripts and one-campaign summarizers of the finished tracks (A-E) are at tag `campaigns-2026-11`;
 each results document cites the commit, job IDs and node it was produced on, so an old campaign is reproduced from that
 commit.
+The P1 concurrent read-bandwidth study (`scripts/concurrent-tier.sbatch`, `tools/concurrent_tier.py`) is reproducible from merge
+`af75fac`; its successor, `scripts/concurrent-tiers.sbatch`, stays.
+The 70B time-to-first-token diagnosis (`scripts/ttft-diagnosis.sbatch`, `tools/ttft_diagnosis_summary.py`, `tools/xengine70/native_profile.c`
+and its `xengine70-profile-q8` target) is reproducible from merge `b3e2e9c`.
+The gemv-stagger campaign (`scripts/gemv-stagger.sbatch`, `tools/gemv_stagger_summary.py`) is finished; it is reproducible from `9f44895`.
+The B7 Wo/W2 reduction benchmark (`bench/reduce_bench.c`, `reduce-bench`) was removed with the test-only kernel entries; it is at `develop` `e4cd6f7`.

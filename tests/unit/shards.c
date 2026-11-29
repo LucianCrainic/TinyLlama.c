@@ -138,9 +138,10 @@ static void check_packing(const ShardSet *set, int fd) {
     if (q8) {
       size_t bytes = s8_vnni_bytes(sh->rows, sh->cols);
       int8_t *via_shard = calloc(bytes, 1), *via_slice = calloc(bytes, 1);
-      PackS8 job = pack_s8_job_from_shard(via_shard, sh);
-      assert(job.rows == sh->rows && job.cols == sh->cols && job.ld == sh->ld);
-      pack_s8_vnni_many(&job, 1);
+      PackS8 jobs[2];
+      int count = pack_s8_jobs_from_shard(via_shard, sh, jobs);
+      assert(count == 1 && jobs[0].rows == sh->rows && jobs[0].cols == sh->cols && jobs[0].ld == sh->ld);
+      pack_s8_vnni_many(jobs, count);
       pack_s8_vnni(via_slice, (const int8_t *)slice, sh->rows, sh->cols, (size_t)t->cols);
       assert(!memcmp(via_shard, via_slice, bytes));
       free(via_shard), free(via_slice);
@@ -193,7 +194,7 @@ static void run_case(const Case *c) {
   if (c->threads > 1)
     pool_start(&pool);
   for (int s = 0; s < c->sockets; s++)
-    shards_load(&set, fd, s, c->threads > 1 ? pool_team(s) : NULL);
+    shards_load_placed(&set, fd, s, c->threads > 1 ? pool_team(s) : NULL, NULL);
   if (c->threads > 1)
     pool_stop();
 
@@ -434,7 +435,7 @@ typedef struct {
 
 static void *load_main(void *p) {
   LoadArg *arg = p;
-  shards_load(arg->set, arg->fd, arg->socket, arg->team);
+  shards_load_placed(arg->set, arg->fd, arg->socket, arg->team, NULL);
   return NULL;
 }
 

@@ -6,7 +6,7 @@
 #SBATCH --exclusive
 #SBATCH --mem=0
 #SBATCH --time=03:00:00
-# The cross-engine campaign job (llama3.x.c, llama.cpp, vLLM CPU) on one CRESCO8 Xeon Max node; the plan and the rules are
+# The cross-engine campaign job (TinyLlama.c, llama.cpp, vLLM CPU) on one CRESCO8 Xeon Max node; the plan and the rules are
 # in docs/plans/xengine-comparison.md. Separate from scripts/cresco8.sbatch, which it leaves untouched; the steps live in
 # scripts/lib/xengine-common.sh. Submit with a verified --partition/--nodelist and separate -o/-e paths.
 #

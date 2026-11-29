@@ -55,7 +55,7 @@ static void unit_tests(void) {
   softmax(x, 3);
   assert(fabsf(x[0] + x[1] + x[2] - 1) < 1e-6f && sample_argmax(x, 3) == 2);
   float input[] = {1, 2, 3, 4}, weights[] = {1, 1, 1, 1}, out[4];
-  rmsnorm(out, input, weights, 4);
+  rmsnorm_eps(out, input, weights, 4, 1e-5f);
   assert(fabsf(out[3] - 4 / sqrtf(7.5f + 1e-5f)) < 1e-6f);
   Sampler first = {0}, second = {0};
   build_sampler(&first, 3, 1, .9f, 123);
@@ -99,7 +99,7 @@ int main(int argc, char **argv) {
   unit_tests();
   if (argc == 2) {
     Model model = {0};
-    engine_load(&model, argv[1]);
+    engine_load_context(&model, argv[1], 0);
     for (int p = 0; p < 4; p++) {
       float *logits = engine_forward(&model, 65 + p, p);
       for (int i = 0; i < 12; i++)

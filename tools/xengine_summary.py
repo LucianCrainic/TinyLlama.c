@@ -145,7 +145,7 @@ def idle_power(out):
 
 # ---- per-engine readers --------------------------------------------------------------------------------------------
 def read_c_phases(report):
-    """Native numbers of a llama3.x.c report: {'prefill': {...}, 'decode': {...}} (decode absent when G = 1)."""
+    """Native numbers of a TinyLlama.c report: {'prefill': {...}, 'decode': {...}} (decode absent when G = 1)."""
     t = report['timing_seconds']
     thr = report['throughput_tokens_per_second']
     tok = report['tokens']

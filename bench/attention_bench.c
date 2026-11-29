@@ -291,7 +291,8 @@ static void prefill_cell(const Setup *s, int prompt, int m, int reps, int seq_ex
   }
   TraceStats stats = trace_stats(trace, work.workers, traced_seconds);
   double sorted[MAX_REPS], sorted_last[MAX_REPS], sum = 0;
-  memcpy(sorted, times, reps * sizeof(double)), memcpy(sorted_last, last_times, reps * sizeof(double));
+  for (int i = 0; i < reps; i++) /* a loop, not memcpy: gcc cannot bound reps * sizeof(double) here */
+    sorted[i] = times[i], sorted_last[i] = last_times[i];
   qsort(sorted, reps, sizeof(double), compare_double), qsort(sorted_last, reps, sizeof(double), compare_double);
   for (int i = 0; i < reps; i++)
     sum += times[i];
@@ -356,8 +357,8 @@ static void decode_cell(const Setup *s, int context, int reps, int cold_mib) {
     q[i] = uniform();
   region_mark_populated(&qr);
   AttentionWork work;
-  float *memory = carve(&wr, k_attention_bytes(heads, kv_heads, hd, context), ROLE_WORK, s->node);
-  k_attention_init_in(&work, heads, kv_heads, hd, context, memory);
+  float *memory = carve(&wr, k_attention_bytes_rows(heads, kv_heads, hd, context, 1), ROLE_WORK, s->node);
+  k_attention_init_rows(&work, heads, kv_heads, hd, context, 1, memory);
   region_mark_populated(&wr);
   double flops = 4.0 * heads * hd * context;
   Trace *trace = aligned_alloc(64, (sizeof(Trace) + 63) / 64 * 64);

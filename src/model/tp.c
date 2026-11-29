@@ -47,7 +47,7 @@ typedef struct {
                                     socket, or the one-socket loader's run memory and packed store) */
   size_t work_size, packed_size;
   void **packed_at;     /* [layer * 7 + PACK_ROLES index]: the packed copy in `packed`, or NULL */
-  float **pscales_at;   /* the same index: the tiled Q8 kernel (LLAMA_Q8_GEMM=skewed|pipelined), the transposed scales after the packed copy */
+  float **pscales_at;   /* the same index: the tiled Q8 kernel (LLAMA_Q8_GEMM=skewed), the transposed scales after the packed copy */
   uint16_t *cls_bf16;   /* the packed classifier range, once all-position logits were asked for (BF16 mode) */
   AlignedBuffer panel;  /* BF16 mode: the activations converted to BF16 */
   float *x, *xb, *hb, *q, *att, *rope; /* socket-local activations, in the work region */
@@ -112,7 +112,7 @@ struct Tp {
   Config c;
   int sockets; /* 1: the one-socket engine (tp_create_local); 2: tensor parallel over two sockets (tp_create) */
   int quantized, gs, check, fp32_activations;
-  int tiled; /* LLAMA_Q8_GEMM=skewed|pipelined on packed int8: activations quantized in tile order, scales transposed */
+  int tiled; /* LLAMA_Q8_GEMM=skewed on packed int8: activations quantized in tile order, scales transposed */
   /* One socket: the run state and packed copies live where the one-socket loader places them (A4, A5, C5). */
   RunMemory mem;
   PackedStore local_packed, local_cls;
@@ -398,8 +398,8 @@ static K8Rows q8_rows(const Shard *sh) {
   } while (0)
 
 /* Wo or W2 for one token, out += W x into the residual: on one socket the one-socket kernel itself (k_matmul_add,
- * k_matmul_q8_add); on two, this socket's column share into the exchange, reduced into both residuals. FP32 reads x,
- * Q8 the prepared input `in`. Returns 0 when the workers aborted. */
+ * k_matmul_q8_add_rows); on two, this socket's column share into the exchange, reduced into both residuals. FP32 reads
+ * x, Q8 the prepared input `in`. Returns 0 when the workers aborted. */
 static int project_residual(Tp *tp, int s, Phase phase, int slot, const Shard *w, const float *x, const K8Input *in,
                             int n) {
   TpSocket *sk = &tp->s[s];
@@ -640,12 +640,12 @@ static void *packed_copy(const TpSocket *sk, int layer, int index) {
   return sk->packed_at ? sk->packed_at[(size_t)layer * 7 + (size_t)index] : NULL;
 }
 
-/* Its transposed scales (LLAMA_Q8_GEMM=skewed|pipelined), or NULL. */
+/* Its transposed scales (LLAMA_Q8_GEMM=skewed), or NULL. */
 static const float *packed_scales(const TpSocket *sk, int layer, int index) {
   return sk->pscales_at ? sk->pscales_at[(size_t)layer * 7 + (size_t)index] : NULL;
 }
 
-/* The W8A8 product on this batch's quantized activations: tile order for the pipelined kernel, else rows. */
+/* The W8A8 product on this batch's quantized activations: tile order for the tiled kernel, else rows. */
 static void gemm_q8(const Tp *tp, const int8_t *xq, const float *xs, int k, const GemmQ8Segment *seg, int count) {
   if (tp->tiled)
     k_gemm_q8_tiled(xq, xs, tp->bcount, k, tp_group(tp, k), seg, count);
@@ -707,20 +707,23 @@ static void gemm_f32_or_bf16(const Tp *tp, TpSocket *sk, const float *a, int lda
   k_gemm_bf16(a, lda, tp->bcount, k, b, count, &sk->panel);
 }
 
-/* LLAMA_TP_BATCH_REDUCE: 0 barrier, 1 wo (Wo interleaved, W2 barrier), 2 interleaved (both). */
+/* LLAMA_TP_BATCH_REDUCE: 0 barrier, 1 interleaved (Wo and W2). */
 static int batch_reduce_mode(void) {
   static int mode = -1;
   if (mode < 0) {
     const char *value = getenv("LLAMA_TP_BATCH_REDUCE");
-    if (value && *value && strcmp(value, "interleaved") && strcmp(value, "wo") && strcmp(value, "barrier"))
-      fail("LLAMA_TP_BATCH_REDUCE must be interleaved, wo or barrier");
-    mode = !value || !*value || !strcmp(value, "interleaved") ? 2 : !strcmp(value, "wo") ? 1 : 0;
+    if (value && !strcmp(value, "wo"))
+      fail("LLAMA_TP_BATCH_REDUCE=wo is no longer supported: it was an intermediate step (Wo interleaved, W2 barrier); "
+           "interleaved does both, barrier is the way back");
+    if (value && *value && strcmp(value, "interleaved") && strcmp(value, "barrier"))
+      fail("LLAMA_TP_BATCH_REDUCE must be interleaved or barrier");
+    mode = !value || !*value || !strcmp(value, "interleaved") ? 1 : 0;
   }
   return mode;
 }
 
 const char *tp_batch_reduce_name(void) {
-  static const char *const names[] = {"barrier", "wo", "interleaved"};
+  static const char *const names[] = {"barrier", "interleaved"};
   return names[batch_reduce_mode()];
 }
 
@@ -868,7 +871,7 @@ static int project_batch_reduce(Tp *tp, TpSocket *sk, const float *a, int lda, c
                          .n = tp->c.dim,
                          .kind = kind};
     /* The interleaved reduction flags blocks of one GEMM; a row-split projection takes the barrier form (same result). */
-    if (!one && !w->ddr_rows && batch_reduce_mode() > (slot == TP_W2_MM)) {
+    if (!one && !w->ddr_rows && batch_reduce_mode()) {
       project_interleaved(tp, sk, aq, as, k, &seg, slot);
       return !workers_aborted();
     }
@@ -911,7 +914,7 @@ static void quantize_batch(const Tp *tp, int8_t *q, float *scales, const float *
     k_quantize_rows(q, scales, x, ldx, tp->bcount, n, tp_group(tp, n));
 }
 
-/* RMSNorm of the batch into xb, then (W8A8) its quantization for the next product. The pipelined kernel takes both
+/* RMSNorm of the batch into xb, then (W8A8) its quantization for the next product. The tiled kernel takes both
  * in one pass over the rows (fix 5 of docs/prefill-gap.md; the same k_rmsnorm and k_quantize, so bitwise equal); its
  * time is then counted as quantize. */
 static void norm_quantize_batch(Tp *tp, TpSocket *sk, int s, const float *weight) {
@@ -1826,8 +1829,6 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
   int hybrid = !strcmp(plan->mode, "hybrid"), ddr = !strcmp(plan->mode, "ddr");
   plan->sockets = pool->teams;
   plan->simulated = topology->classification == CLASS_VIRTUAL;
-  if (setting("LLAMA_TOPOLOGY_ALLOW_FAR_HBM") && !strcmp(setting("LLAMA_TOPOLOGY_ALLOW_FAR_HBM"), "1"))
-    fail("planned placement requires socket-local NUMA nodes");
   if (!plan->simulated) {
     char err[512];
     if ((!ddr && numa_check_placement(topology, pool->teams, "hbm", err, sizeof(err))) ||

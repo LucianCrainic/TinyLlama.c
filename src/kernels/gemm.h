@@ -136,25 +136,24 @@ void k_gemm_q8(const int8_t *xq, const float *xs, int m, int k, int gs, const Ge
 /* The backend k_gemm_q8 would choose (for logging and reports). */
 Q8GemmBackend k_gemm_q8_pick(int gs, const GemmQ8Segment *segments, int count);
 
-/* The tiled AMX-INT8 kernel (LLAMA_Q8_GEMM=skewed, the default, or pipelined): the same Q8_0 arithmetic as the AMX
- * chunk kernel, bitwise, on activations quantized straight into tile order and weight scales transposed at pack time,
- * with the FP32 rescale of one 16-row half-step overlapped with the tile instructions of the next; skewed also issues
- * each half-step's tile store after the next half-step's tile products.
+/* The tiled AMX-INT8 kernel (LLAMA_Q8_GEMM=skewed, the default): the same Q8_0 arithmetic as the AMX chunk kernel,
+ * bitwise, on activations quantized straight into tile order and weight scales transposed at pack time, with the FP32
+ * rescale of one 16-row half-step overlapped with the tile instructions of the next, and each half-step's tile store
+ * issued after the next half-step's tile products.
  * Tile order of A (k % 64 == 0): row r, bytes [64 t, 64 t + 64) live at
  *   ((r / 32 * 2 + r % 32 / 16) * (k / 64) + t) * 1024 + (r % 16) * 64,
  * so a 32-row block is 32 * k contiguous bytes and every 16 x 64 tile is one 1 KiB load. Rows are padded to whole
  * 32-row blocks. Scales stay dense [row][k / gs]. Transposed weight scales: st[(c / 32 * groups + g) * 32 + c % 32] for
  * channel c and group g, channels padded to 32 with zeros (s8_scales_t_bytes). */
 void gemm_q8_init_env(void); /* reads LLAMA_Q8_GEMM (kernels_init) */
-void gemv_init_env(void);    /* reads LLAMA_GEMV_STAGGER=0|1, default 1 (kernels_init) */
-int k_gemv_stagger_active(void);
+void gemv_init_env(void);    /* validates LLAMA_GEMV_STAGGER (only 1 is accepted; kernels_init) */
 /* LLAMA_SWIGLU_EXP=vector|libm: the batched Q8 GEMM's SwiGLU epilogue with the AVX-512 exponential of the attention
  * kernels (default, where AVX-512 runs) or libm expf (bitwise the GEMV's silu_gate); read by kernels_init. */
 void gemm_swiglu_init_env(void);
 const char *k_gemm_swiglu_exp_name(void);
-const char *k_gemm_q8_mode_name(void); /* "skewed", "pipelined" or "chunk" */
-const char *k_gemm_q8_kb_order_name(void); /* LLAMA_Q8_KB_ORDER: "rows" or "chunks" */
-int k_gemm_q8_tiled_active(void);      /* skewed or pipelined asked for and AMX active */
+const char *k_gemm_q8_mode_name(void); /* "skewed" or "chunk" */
+const char *k_gemm_q8_kb_order_name(void); /* LLAMA_Q8_KB_ORDER: "rows", the only order */
+int k_gemm_q8_tiled_active(void);      /* skewed asked for and AMX active */
 size_t s8_scales_t_bytes(int rows, int cols, int gs);
 void pack_s8_scales_t(float *st, const float *s, int rows, int groups, int first_tile, int last_tile);
 /* k_quantize_rows with the int8 values in tile order (scales as k_quantize_rows); q holds whole 32-row blocks. */
@@ -202,10 +201,9 @@ void pack_s8_vnni_many(const PackS8 *jobs, int count);
  * shard->s, rows x (cols / gs), exactly as a K8Weight reads them; they are not packed. Pack as many shards as you
  * like with one pack_*_many call, then use the result with GemmBf16Segment.w / GemmQ8Segment.pw. */
 PackBf16 pack_bf16_job_from_shard(uint16_t *dst, const Shard *shard);
-PackS8 pack_s8_job_from_shard(int8_t *dst, const Shard *shard);
-/* The same for a shard that may be row-split (Shard.ddr_rows, LLAMA_HYBRID_SPLIT=rows): one job, or two writing the
- * packed copy of the whole shard (the second job's tiles start at the tile boundary of the split). Returns the count.
- * The jobs carry no scales; the caller adds st/s/groups where it packs transposed scales. */
+/* The int8 form, for a Q8 shard that may be row-split (Shard.ddr_rows, LLAMA_HYBRID_SPLIT=rows): one job, or two
+ * writing the packed copy of the whole shard (the second job's tiles start at the tile boundary of the split). Returns
+ * the count. The jobs carry no scales; the caller adds st/s/groups where it packs transposed scales. */
 int pack_s8_jobs_from_shard(int8_t *dst, const Shard *shard, PackS8 jobs[2]);
 
 #endif

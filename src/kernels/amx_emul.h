@@ -43,9 +43,6 @@ static inline void emul_tile_loadconfig(const void *config) {
 static inline void emul_tile_release(void) {
   memset(&emul_tiles, 0, sizeof(emul_tiles));
 }
-static inline int emul_tile_configured(void) {
-  return emul_tiles.configured;
-}
 static inline void emul_tile_zero(int t) {
   assert(emul_tiles.configured);
   memset(emul_tiles.data[t], 0, sizeof(emul_tiles.data[t]));

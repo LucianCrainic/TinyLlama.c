@@ -95,7 +95,7 @@ typedef struct {
   size_t global_bytes;    /* the GLOBAL area (coordinator DDR) */
   size_t scratch_limit;   /* COLS block scratch in bytes (default 64 MiB; at least one source row is always read) */
   size_t scratch_peak[2]; /* largest scratch each socket's load allocated */
-  double rows_seconds[2], cols_seconds[2]; /* load time per socket, measured by shards_load */
+  double rows_seconds[2], cols_seconds[2]; /* load time per socket, measured by shards_load_placed */
 } ShardSet;
 
 /* Validates and plans. `_try` returns -1 with a message (incompatible heads, hidden size, or group size); the plain
@@ -122,6 +122,5 @@ void shards_bind_placed(ShardSet *set, void *base[2][2], void *global_base);
 size_t shards_scratch_bytes(const ShardSet *set, int socket);
 struct Team;
 void shards_load_placed(ShardSet *set, int fd, int socket, struct Team *team, void *scratch);
-void shards_load(ShardSet *set, int fd, int socket, struct Team *team);
 
 #endif
