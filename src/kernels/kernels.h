@@ -86,7 +86,7 @@ void k_matmul_swiglu(float *out, const float *x, const float *w1, const float *w
  * not use K_ADD. K_SWIGLU is internal to the SwiGLU entry points. For Q8, ld must be a multiple of gs. */
 typedef enum { K_STORE, K_ADD, K_PARTIAL, K_SWIGLU } KernelEpilogue;
 /* The FP32 shard GEMV's share of member `worker` of `workers`, for a caller that is already inside a team job (every
- * member calls it; the union is the team-level GEMV's result on the same rows, bitwise). Teams backend only. `claim` is
+ * member calls it; the union is k_matmul's result on the same rows (ld = n), bitwise). Teams backend only. `claim` is
  * a counter shared by the members of this one job and zero before the team starts; a large FP32 job claims the last
  * quarter of its rows from it (the hybrid split). NULL means a static split; Q8 always splits statically and ignores
  * it. */
