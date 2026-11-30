@@ -385,6 +385,8 @@ void write_report(void) {
   string(f, kernels_name() ? k_gemm_swiglu_exp_name() : NULL);
   fputs(",\n    \"tp_batch_reduce\": ", f);
   string(f, tp_batch_reduce_name());
+  fputs(",\n    \"tp_residual\": ", f);
+  string(f, tp_residual_name());
   fputs(",\n    \"amx_permission\": ", f);
   string(f, gemm_amx_permission());
   fputs("\n  },\n  \"parameters\": {\n    \"mode\": ", f);

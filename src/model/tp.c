@@ -16,8 +16,10 @@
 #include <unistd.h>
 
 enum { SOCKETS = 2, SPIN_LIMIT = 2048 };
-/* Per-socket profile slots: the engine's phases, then the projections that end in a reduction, timed on their own. */
-enum { TP_WO_MM = PHASE_COUNT, TP_W2_MM, TP_SLOTS };
+/* Per-socket profile slots: the engine's phases, then the projections that end in a reduction, timed on their own, and
+ * with LLAMA_TP_RESIDUAL=split the all-gather of the quantized rows (gather; gather_wait is its share spent waiting for
+ * the other socket). */
+enum { TP_WO_MM = PHASE_COUNT, TP_W2_MM, TP_GATHER, TP_GATHER_WAIT, TP_SLOTS };
 
 typedef enum {
   CMD_SETUP, CMD_LOAD, CMD_PACK, CMD_PACK_CLS, CMD_FORWARD, CMD_FORWARD_BATCH, CMD_STOP,
@@ -63,7 +65,15 @@ typedef struct {
   float *xs;
   int8_t *aq; /* quantized slice that feeds Wo / W2 */
   float *as;
+  /* LLAMA_TP_RESIDUAL=split: generations of this socket's all-gathers of quantized rows and of its final-row shares.
+   * Only the socket's coordinator touches them; both sockets count the same sequence. */
+  unsigned gathers, finals;
 } TpSocket;
+
+/* A cross-socket generation counter on a cache line of its own. */
+typedef struct {
+  _Alignas(64) atomic_uint value;
+} TpFlag;
 
 enum { HBM, DDR, TIERS };
 typedef enum {
@@ -136,6 +146,12 @@ struct Tp {
   int bcount, bpos0;
   LogitsWanted bwant;
   float *batch_logits;
+  /* LLAMA_TP_RESIDUAL=split (sequence-parallel residual): whether this batch runs it (set before CMD_FORWARD_BATCH),
+   * whether this model can (residual_setup), and the cross-socket counters of its all-gathers: published[s] = g when
+   * socket s's own rows of gather g are quantized, copied[s] = g when socket s holds the peer's rows of gather g (the
+   * peer may overwrite them after), shared[s] = g when socket s wrote the rows the peer's classifier needs. */
+  int bsplit, split_ok;
+  TpFlag published[SOCKETS], copied[SOCKETS], shared[SOCKETS];
   /* Coordination with the socket-1 coordinator thread. */
   pthread_t thread;
   int started;
@@ -586,19 +602,29 @@ static void forward_q8(Tp *tp, int s) {
 /* Both sockets hold the same M x dim residual. Each runs the GEMMs of its own shards on its own team: row shards (QKV,
  * W1, W3) produce this socket's heads and hidden channels, the column shards (Wo, W2) a full M x dim partial that the
  * exchange adds to both residuals once. K/V rows go straight into the socket's own cache, and attention reads only
- * that cache, so no cross-socket barrier is needed besides the two reductions per layer. */
+ * that cache, so no cross-socket barrier is needed besides the two reductions per layer.
+ *
+ * LLAMA_TP_RESIDUAL=split (the sequence-parallel residual, two-socket W8A8 with the interleaved reduction): each socket
+ * holds only its own rows of the residual (split_rows). It embeds them, normalizes and quantizes them before QKV and
+ * W1/W3, then takes the peer's quantized rows (an all-gather of int8 rows and their scales, norm_quantize_split), so
+ * both GEMMs see the full M-row input as before. Wo and W2 still produce full M x dim partials; each socket adds only
+ * its own rows of them (a reduce-scatter, project_interleaved). Every row gets exactly the arithmetic of the full
+ * residual, on one socket instead of two, so the logits are bitwise the same. The classifier's rows are shared at the
+ * end (share_final_rows). */
 typedef struct {
   const Tp *tp;
   TpSocket *sk;
+  int r0; /* embed_chunks: the first row */
 } EmbedJob;
 
-/* Rows [first, last) of the batch's embeddings: a copy, or the dequantized Q8 row (the per-token path's arithmetic). */
+/* Rows [r0 + first, r0 + last) of the batch's embeddings: a copy, or the dequantized Q8 row (the per-token path's
+ * arithmetic). */
 static void embed_chunks(const void *p, int segment, int first, int last) {
   (void)segment;
   const EmbedJob *job = p;
   const Tp *tp = job->tp;
   size_t dim = (size_t)tp->c.dim;
-  for (int i = first; i < last; i++) {
+  for (int i = job->r0 + first; i < job->r0 + last; i++) {
     float *x = job->sk->x + (size_t)i * dim;
     if (!tp->quantized) {
       memcpy(x, embedding_row(tp, tp->btokens[i]), dim * sizeof(float));
@@ -612,10 +638,12 @@ static void embed_chunks(const void *p, int segment, int first, int last) {
   }
 }
 
-static void embed_rows(const Tp *tp, TpSocket *sk) {
-  EmbedJob job = {tp, sk};
-  int rows = tp->bcount;
-  kernels_parallel_segments(1, &rows, embed_chunks, &job);
+/* Rows [r0, r1) of the batch: all of them, or with LLAMA_TP_RESIDUAL=split this socket's own. */
+static void embed_rows(const Tp *tp, TpSocket *sk, int r0, int r1) {
+  EmbedJob job = {tp, sk, r0};
+  int rows = r1 - r0;
+  if (rows > 0)
+    kernels_parallel_segments(1, &rows, embed_chunks, &job);
 }
 
 static void rope_chunks(const void *p, int segment, int first, int last) {
@@ -626,7 +654,7 @@ static void rope_chunks(const void *p, int segment, int first, int last) {
 }
 
 static void rope_tables(const Tp *tp, TpSocket *sk) {
-  EmbedJob job = {tp, sk};
+  EmbedJob job = {tp, sk, 0};
   int rows = tp->bcount;
   kernels_parallel_segments(1, &rows, rope_chunks, &job);
 }
@@ -727,6 +755,50 @@ const char *tp_batch_reduce_name(void) {
   return names[batch_reduce_mode()];
 }
 
+/* LLAMA_TP_RESIDUAL: 0 full (both sockets hold every residual row), 1 split (each socket holds its own rows). */
+static int residual_mode(void) {
+  static int mode = -1;
+  if (mode < 0) {
+    const char *value = getenv("LLAMA_TP_RESIDUAL");
+    if (value && *value && strcmp(value, "full") && strcmp(value, "split"))
+      fail("LLAMA_TP_RESIDUAL must be full or split");
+    mode = value && !strcmp(value, "split");
+  }
+  return mode;
+}
+
+const char *tp_residual_name(void) {
+  static const char *const names[] = {"full", "split"};
+  return names[residual_mode()];
+}
+
+/* Whether this model can run the batched forward with the sequence-parallel residual, logged once at creation when it
+ * was asked for and cannot: it needs two sockets, W8A8 and the interleaved reduction on projections that sit in one
+ * place. LLAMA_TP_BATCH_REDUCE=barrier and row-split Wo/W2 shards (LLAMA_HYBRID_SPLIT=rows, which take the barrier
+ * form) keep the full residual, as do FP32 and BF16 checkpoints. */
+static void residual_setup(Tp *tp) {
+  const char *why = tp->sockets != 2                         ? "one socket"
+                    : !tp->quantized || tp->fp32_activations ? "it needs W8A8"
+                    : !batch_reduce_mode()                   ? "LLAMA_TP_BATCH_REDUCE=barrier"
+                                                             : NULL;
+  for (int l = 0; l < tp->c.n_layers && !why; l++)
+    for (int s = 0; s < tp->sockets && !why; s++)
+      if (shards_find(&tp->set, T_WO, l, s)->ddr_rows || shards_find(&tp->set, T_W2, l, s)->ddr_rows)
+        why = "row-split Wo/W2 shards (LLAMA_HYBRID_SPLIT=rows)";
+  tp->split_ok = !why;
+  if (residual_mode() && why)
+    LOG(LOG_INFO, "LLAMA_TP_RESIDUAL=split: the batched forward keeps the full residual (%s)", why);
+}
+
+/* LLAMA_TP_RESIDUAL=split: socket 0 owns rows [0, cut) of an m-row batch and socket 1 rows [cut, m). The cut is the
+ * multiple of 32 nearest m / 2 (ties up), so each socket owns whole 32-row blocks: the row blocks of the GEMM and of
+ * the tile-order activations. It is at most m; below 32 rows socket 1 owns the whole batch. */
+static void split_rows(int m, int socket, int *r0, int *r1) {
+  int cut = (m + 32) / 64 * 32;
+  *r0 = socket ? cut : 0;
+  *r1 = socket ? m : cut;
+}
+
 /* LLAMA_TP_BATCH_REDUCE=interleaved: the reduction of a W8A8 Wo/W2 partial runs inside the projection's team job. Every
  * worker flags each block of the partial it stored (GemmQ8Hooks.stored) and, between its compute units, adds up to
  * INTERLEAVE_BUDGET of its own stored blocks whose peer block is stored too (residual += p0 + p1, the operand order of
@@ -743,6 +815,8 @@ typedef struct {
   float *residual;
   const float *p0, *p1;
   GemmQ8Hooks hooks;
+  int own0, own1; /* the row blocks [own0, own1) this socket adds: all of them, or with LLAMA_TP_RESIDUAL=split
+                   * those of its own rows (a reduce-scatter) */
   int timed;                /* LLAMA_PROFILE: the worker whose range starts at block 0 records its share */
   double check, add, wait, finish; /* seconds checking peer flags during the range, adding, waiting for peer blocks
                                     * after the range; when its range was done */
@@ -786,12 +860,23 @@ static void interleave_stored(void *ctx, int t0, int t1) {
   exchange_blocks_done(iv->e, iv->socket, t0, t1);
 }
 
+/* The first block from t on whose rows this socket adds, or `limit` (or t) when there is none below limit. With the
+ * full residual every block is added and this is t. */
+static int interleave_skip(const Interleave *iv, int t, int limit) {
+  while (t < limit && (t % iv->hooks.mblocks < iv->own0 || t % iv->hooks.mblocks >= iv->own1))
+    t++;
+  return t;
+}
+
 static int interleave_turn(void *ctx, int first, int next, int done, int final) {
   Interleave *iv = ctx;
   int timed = iv->timed && first == 0;
   double start = timed ? monotonic_seconds() : 0.0;
   if (!final) {
-    for (int i = 0; i < INTERLEAVE_BUDGET && next < done - INTERLEAVE_LAG; i++) {
+    for (int i = 0; i < INTERLEAVE_BUDGET; i++) {
+      next = interleave_skip(iv, next, done - INTERLEAVE_LAG);
+      if (next >= done - INTERLEAVE_LAG)
+        break;
       double c0 = timed ? monotonic_seconds() : 0.0;
       int ready = exchange_block_ready(iv->e, iv->socket, next);
       if (timed)
@@ -800,19 +885,21 @@ static int interleave_turn(void *ctx, int first, int next, int done, int final) 
         break;
       interleave_add(iv, next++);
     }
+    next = interleave_skip(iv, next, done - INTERLEAVE_LAG);
     if (next < done - INTERLEAVE_LAG && exchange_block_ready(iv->e, iv->socket, next))
       interleave_prefetch(iv, next);
     if (timed)
       iv->add += monotonic_seconds() - start;
     return next;
   }
-  for (; next < done; next++) {
+  for (; (next = interleave_skip(iv, next, done)) < done; next++) {
     double t0 = timed ? monotonic_seconds() : 0.0;
     if (!exchange_block_wait(iv->e, iv->socket, next))
       return next;
     double t1 = timed ? monotonic_seconds() : 0.0;
-    if (next + 1 < done && exchange_block_ready(iv->e, iv->socket, next + 1))
-      interleave_prefetch(iv, next + 1);
+    int after = interleave_skip(iv, next + 1, done);
+    if (after < done && exchange_block_ready(iv->e, iv->socket, after))
+      interleave_prefetch(iv, after);
     interleave_add(iv, next);
     if (timed) {
       iv->wait += t1 - t0;
@@ -824,9 +911,15 @@ static int interleave_turn(void *ctx, int first, int next, int done, int final) 
   return next;
 }
 
-/* The two-socket W8A8 Wo/W2 with the interleaved reduction; the GEMM's team job is the whole reduction. */
+/* The two-socket W8A8 Wo/W2 with the interleaved reduction; the GEMM's team job is the whole reduction. With the full
+ * residual each socket adds every block (an all-reduce); with LLAMA_TP_RESIDUAL=split only the blocks of its own rows,
+ * reading the peer's partial for those rows only (a reduce-scatter). Either way an added element gets exactly
+ * residual += p0 + p1. */
 static void project_interleaved(Tp *tp, TpSocket *sk, const int8_t *aq, const float *as, int k, GemmQ8Segment *seg,
                                 int slot) {
+  int r0 = 0, r1 = INT_MAX - 31;
+  if (tp->bsplit)
+    split_rows(tp->bcount, sk->socket, &r0, &r1);
   Interleave iv = {.e = tp->exchange,
                    .socket = sk->socket,
                    .m = tp->bcount,
@@ -834,6 +927,8 @@ static void project_interleaved(Tp *tp, TpSocket *sk, const int8_t *aq, const fl
                    .ld = seg->ldc,
                    .residual = sk->x,
                    .hooks = {.stored = interleave_stored, .turn = interleave_turn},
+                   .own0 = r0 / 32,
+                   .own1 = (r1 + 31) / 32,
                    .timed = profile_enabled};
   iv.hooks.ctx = &iv;
   exchange_buffers(tp->exchange, sk->socket, &iv.p0, &iv.p1);
@@ -875,6 +970,8 @@ static int project_batch_reduce(Tp *tp, TpSocket *sk, const float *a, int lda, c
       project_interleaved(tp, sk, aq, as, k, &seg, slot);
       return !workers_aborted();
     }
+    if (tp->bsplit)
+      fail("internal error: LLAMA_TP_RESIDUAL=split reached the barrier reduction");
     gemm_q8_rows(tp, aq, as, k, &seg, &w, NULL, 1);
   } else {
     GemmSegment seg = {.c = partial, .ldc = tp->c.dim, .w = w->q, .ldw = w->ld, .n = tp->c.dim, .kind = kind};
@@ -929,16 +1026,150 @@ static void norm_quantize_batch(Tp *tp, TpSocket *sk, int s, const float *weight
     SPROFILE(PHASE_QUANTIZE, quantize_batch(tp, sk->xq, sk->xs, sk->xb, (size_t)dim, dim));
 }
 
+/* ---- Sequence-parallel residual (LLAMA_TP_RESIDUAL=split) ------------------------------------------------------- */
+
+/* Spins until the peer's counter reaches `target` (modular), or the abort flag; returns 0 on abort. */
+static int wait_flag(const TpFlag *flag, unsigned target) {
+  for (unsigned spins = 0; (int)(atomic_load_explicit(&flag->value, memory_order_acquire) - target) < 0; spins++) {
+    if (workers_aborted())
+      return 0;
+    if (spins < SPIN_LIMIT)
+      relax();
+    else
+      sched_yield();
+  }
+  return 1;
+}
+
+/* Up to two byte spans copied by a team, each split into whole cache lines per member. */
+typedef struct {
+  char *dst[2];
+  const char *src[2];
+  size_t bytes[2];
+} CopyJob;
+
+static void copy_spans(const void *p, int worker, int workers) {
+  const CopyJob *job = p;
+  for (int i = 0; i < 2; i++) {
+    size_t lines = (job->bytes[i] + 63) / 64;
+    size_t lo = lines * (size_t)worker / (size_t)workers * 64, hi = lines * (size_t)(worker + 1) / (size_t)workers * 64;
+    if (hi > job->bytes[i])
+      hi = job->bytes[i];
+    if (hi > lo)
+      memcpy(job->dst[i] + lo, job->src[i] + lo, hi - lo);
+  }
+}
+
+/* RMSNorm and quantization of this socket's own rows, then the all-gather of the peer's quantized rows and scales into
+ * this socket's xq/xs, so QKV and W1/W3 run on the full M-row input. The peer's rows are copied once, read from its
+ * buffers and written locally, rather than read in place by the GEMM: every GEMM member re-reads its activation slice
+ * once per piece of blocks, which in place would cross the sockets many times over. Rows start on a 32-row block, so
+ * the tile-order offset of row r0 is r0 * dim (gemm.h); a partial last block is copied whole (its padding rows are
+ * never stored by the GEMM). Each row's values come from its owner's k_rmsnorm and k_quantize of the same residual row,
+ * the arithmetic of the full residual, so xq/xs are bitwise the same. Three counters order the two sockets: this
+ * socket overwrites its rows of gather g only once the peer copied those of gather g - 1, publishes its rows, and
+ * copies the peer's once they are published. Returns 0 on abort. */
+static int norm_quantize_split(Tp *tp, TpSocket *sk, int s, const float *weight) {
+  const TpSocket *peer = &tp->s[1 - s];
+  int m = tp->bcount, dim = tp->c.dim, gs = tp_group(tp, dim), groups = dim / gs, r0, r1, p0, p1, ok;
+  split_rows(m, s, &r0, &r1);
+  split_rows(m, 1 - s, &p0, &p1);
+  unsigned g = ++sk->gathers;
+  double t0 = profile_enabled ? monotonic_seconds() : 0.0;
+  SPROFILE(PHASE_QUANTIZE, ok = wait_flag(&tp->copied[1 - s], g - 1));
+  if (!ok)
+    return 0;
+  double t1 = profile_enabled ? monotonic_seconds() : 0.0;
+  size_t at = (size_t)r0 * (size_t)dim, sat = (size_t)r0 * (size_t)groups;
+  if (r1 > r0) {
+    if (tp->tiled)
+      SPROFILE(PHASE_QUANTIZE, k_rmsnorm_quantize_rows_tiled(sk->xq + at, sk->xs + sat, sk->xb + at, sk->x + at, weight,
+                                                             r1 - r0, dim, tp->c.norm_eps, gs));
+    else {
+      SPROFILE(PHASE_RMSNORM, rmsnorm_rows(tp, sk->xb + at, sk->x + at, weight, r1 - r0));
+      SPROFILE(PHASE_QUANTIZE, k_quantize_rows(sk->xq + at, sk->xs + sat, sk->xb + at, (size_t)dim, r1 - r0, dim, gs));
+    }
+  }
+  atomic_store_explicit(&tp->published[s].value, g, memory_order_release);
+  double t2 = profile_enabled ? monotonic_seconds() : 0.0, t3 = t2;
+  SPROFILE(PHASE_QUANTIZE, ok = wait_flag(&tp->published[1 - s], g));
+  if (!ok)
+    return 0;
+  if (profile_enabled)
+    t3 = monotonic_seconds();
+  if (p1 > p0) {
+    size_t q0 = (size_t)p0 * (size_t)dim, q1 = (size_t)(tp->tiled ? (p1 + 31) / 32 * 32 : p1) * (size_t)dim;
+    size_t s0 = (size_t)p0 * (size_t)groups, sbytes = (size_t)(p1 - p0) * (size_t)groups * sizeof(float);
+    CopyJob job = {{(char *)(sk->xq + q0), (char *)(sk->xs + s0)},
+                   {(const char *)(peer->xq + q0), (const char *)(peer->xs + s0)},
+                   {q1 - q0, sbytes}};
+    SPROFILE(PHASE_QUANTIZE, team_run(sk->team, copy_spans, &job));
+  }
+  atomic_store_explicit(&tp->copied[s].value, g, memory_order_release);
+  if (profile_enabled) {
+    double *slot = tp->prof[s][profile_stage];
+    slot[TP_GATHER] += (t1 - t0) + (monotonic_seconds() - t2);
+    slot[TP_GATHER_WAIT] += (t1 - t0) + (t3 - t2);
+  }
+  return !workers_aborted();
+}
+
+/* Before the classifier: each socket's vocabulary shard needs the final residual of the rows it classifies (the last
+ * row, or every row for LOGITS_ALL), some of which only the peer holds. Each socket writes the rows it owns that the
+ * peer needs into the peer's residual, whose copy of those rows is dead, then publishes; the classifier reads the
+ * peer's rows once the peer published. Pushing keeps the owner from waiting before its in-place final RMSNorm: its own
+ * rows are read only by itself after the copy. */
+static int share_final_rows(Tp *tp, TpSocket *sk, int s) {
+  TpSocket *peer = &tp->s[1 - s];
+  int m = tp->bcount, dim = tp->c.dim, first = tp->bwant == LOGITS_ALL ? 0 : m - 1, r0, r1, p0, p1;
+  split_rows(m, s, &r0, &r1);
+  split_rows(m, 1 - s, &p0, &p1);
+  unsigned g = ++sk->finals;
+  int lo = first > r0 ? first : r0;
+  if (r1 > lo) {
+    size_t at = (size_t)lo * (size_t)dim, bytes = (size_t)(r1 - lo) * (size_t)dim * sizeof(float);
+    CopyJob job = {{(char *)(peer->x + at), NULL}, {(const char *)(sk->x + at), NULL}, {bytes, 0}};
+    if (r1 - lo == 1)
+      copy_spans(&job, 0, 1);
+    else
+      team_run(sk->team, copy_spans, &job);
+  }
+  atomic_store_explicit(&tp->shared[s].value, g, memory_order_release);
+  return (first > p0 ? first : p0) >= p1 || wait_flag(&tp->shared[1 - s], g);
+}
+
+static uint64_t hash_bytes(uint64_t h, const void *p, size_t n) {
+  const unsigned char *b = p;
+  for (size_t i = 0; i < n; i++)
+    h = (h ^ b[i]) * 1099511628211ull;
+  return h;
+}
+
+/* LLAMA_TP_CHECK under LLAMA_TP_RESIDUAL=split: each residual row lives on one socket, so the sockets compare the
+ * gathered input of W1/W3 instead (quantized rows, whole tile-order blocks, and their scales), which must be the same
+ * bytes on both. */
+static uint64_t hash_gathered(const Tp *tp, const TpSocket *sk) {
+  int m = tp->bcount, dim = tp->c.dim, groups = dim / tp_group(tp, dim);
+  size_t rows = (size_t)(tp->tiled ? (m + 31) / 32 * 32 : m);
+  uint64_t h = hash_bytes(1469598103934665603ull, sk->xq, rows * (size_t)dim);
+  return hash_bytes(h, sk->xs, (size_t)m * (size_t)groups * sizeof(float));
+}
+
 static void forward_batch(Tp *tp, int s) {
   TpSocket *sk = &tp->s[s];
   const Config *p = &tp->c;
   int S = tp->sockets, dim = p->dim, hd = p->head_dim, hl = p->n_heads / S, kl = p->n_kv_heads / S, kvl = kl * hd;
   int ql = dim / S, hidden_l = p->hidden_dim / S, m = tp->bcount, pos0 = tp->bpos0, gs = tp_group(tp, dim);
-  int q8 = tp->quantized;
-  SPROFILE(PHASE_EMBED, embed_rows(tp, sk));
+  int q8 = tp->quantized, r0 = 0, r1 = m;
+  if (tp->bsplit)
+    split_rows(m, s, &r0, &r1);
+  SPROFILE(PHASE_EMBED, embed_rows(tp, sk, r0, r1));
   SPROFILE(PHASE_ROPE_TABLE, rope_tables(tp, sk));
   for (int l = 0; l < p->n_layers; l++) {
-    norm_quantize_batch(tp, sk, s, norm_weight(tp, T_RMS_ATT, l, s));
+    if (!tp->bsplit)
+      norm_quantize_batch(tp, sk, s, norm_weight(tp, T_RMS_ATT, l, s));
+    else if (!norm_quantize_split(tp, sk, s, norm_weight(tp, T_RMS_ATT, l, s)))
+      return;
     KvLayer cache = kv_layer(sk, l);
     float *kc = cache.k, *vc = cache.v;
     int head_layout = kernels_kv_layout_head();
@@ -993,7 +1224,10 @@ static void forward_batch(Tp *tp, int s) {
     if (!ok)
       return;
 
-    norm_quantize_batch(tp, sk, s, norm_weight(tp, T_RMS_FFN, l, s));
+    if (!tp->bsplit)
+      norm_quantize_batch(tp, sk, s, norm_weight(tp, T_RMS_FFN, l, s));
+    else if (!norm_quantize_split(tp, sk, s, norm_weight(tp, T_RMS_FFN, l, s)))
+      return;
     const Shard *w1 = shards_find(&tp->set, T_W1, l, s), *w3 = shards_find(&tp->set, T_W3, l, s);
     if (q8) {
       GemmQ8Segment up = {.c = sk->hb,
@@ -1020,10 +1254,16 @@ static void forward_batch(Tp *tp, int s) {
     if (!ok)
       return;
     if (sk->debug_hash)
-      sk->debug_hash[l] = hash_floats(sk->x, (size_t)m * dim);
+      sk->debug_hash[l] = tp->bsplit ? hash_gathered(tp, sk) : hash_floats(sk->x, (size_t)m * dim);
   }
   if (tp->bwant == LOGITS_NONE)
     return;
+  if (tp->bsplit) {
+    int ok;
+    SPROFILE(PHASE_CLASSIFIER, ok = share_final_rows(tp, sk, s));
+    if (!ok)
+      return;
+  }
   /* The classifier is per row, exactly as the single-socket batch does it: only the last row for LOGITS_LAST. */
   const Shard *cls = shards_find(&tp->set, T_WCLS, -1, s);
   const float *final_norm = norm_weight(tp, T_RMS_FINAL, -1, s);
@@ -1436,6 +1676,7 @@ static Tp *tp_new(const Config *p, int sockets, int quantized, int gs, int fp32_
   int widths = (p->dim / sockets) % 64 == 0 && (p->hidden_dim / sockets) % 64 == 0;
   int steps = gs ? gs % 64 == 0 || (gs == 32 && widths) : widths;
   tp->tiled = pack == TP_PACK_INT8 && steps && k_gemm_q8_tiled_active();
+  residual_mode(); /* LLAMA_TP_RESIDUAL validated at load */
   return tp;
 }
 
@@ -1485,6 +1726,7 @@ Tp *tp_create_local(const Config *p, const TensorManifest *m, const WeightStore 
     LOG(LOG_INFO, "packed %zu bytes of %s in %.2f s", tp->local_packed.region.logical_bytes,
         pack == TP_PACK_BF16 ? "BF16 weights" : "int8 weights for AMX-INT8", monotonic_seconds() - start);
   }
+  residual_setup(tp);
   return tp;
 }
 
@@ -1616,6 +1858,7 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
   metrics.placement_verify_s = monotonic_seconds() - start;
   metrics.placement_owned = strcmp(mode, "file") != 0;
   metrics.sockets = SOCKETS;
+  residual_setup(tp);
   return tp;
 }
 
@@ -2120,6 +2363,7 @@ Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int q
     }
   metrics.placement_verify_s = monotonic_seconds() - start;
   metrics.placement_owned = 1;
+  residual_setup(tp);
   return tp;
 }
 
@@ -2135,11 +2379,12 @@ void tp_set_exchange_timing(Tp *tp, int enabled) {
  * close (final barrier) and buffer (waiting for a free partial buffer). With LLAMA_TP_BATCH_REDUCE=interleaved the
  * batched wo_mm/w2_mm are the whole fused job and the `exchange` line holds the leader's flag checks (in place of
  * straggler), its waits for peer blocks after its range (peer), its adds (add) and its wait for the rest of the team
- * (close). */
+ * (close). With LLAMA_TP_RESIDUAL=split those cover this socket's own rows only, and `gather` is the all-gather of the
+ * quantized rows before QKV and W1/W3 (inside `quantize`), `gather_wait` its time waiting for the other socket. */
 static void log_profile(const Tp *tp) {
-  static const char *const names[TP_SLOTS] = {"embedding", "rope_table", "rmsnorm",   "quantize", "qkv",
-                                              "rope",      "kv_store",   "attention", "wo",       "w1_w3",
-                                              "w2",        "classifier", "wo_mm",     "w2_mm"};
+  static const char *const names[TP_SLOTS] = {"embedding", "rope_table", "rmsnorm", "quantize",   "qkv", "rope",
+                                              "kv_store",  "attention",  "wo",      "w1_w3",      "w2",  "classifier",
+                                              "wo_mm",     "w2_mm",      "gather",  "gather_wait"};
   static const char *const xnames[5] = {"straggler", "peer", "add", "close", "buffer"};
   for (int stage = 0; stage < STAGE_COUNT; stage++) {
     if (!tp->tokens[stage])
@@ -2215,6 +2460,7 @@ float *tp_forward_batch(Tp *tp, const int *tokens, int count, int pos0, LogitsWa
   tp->bcount = count;
   tp->bpos0 = pos0;
   tp->bwant = want;
+  tp->bsplit = residual_mode() && tp->split_ok;
   run_both(tp, CMD_FORWARD_BATCH);
   if (tp->sockets == 2 && profile_enabled && !workers_aborted()) {
     tp->tokens[profile_stage] += (size_t)count;
@@ -2230,8 +2476,8 @@ float *tp_forward_batch(Tp *tp, const int *tokens, int count, int pos0, LogitsWa
   if (tp->check && !workers_aborted())
     for (int l = 0; l < tp->c.n_layers; l++)
       if (tp->s[0].debug_hash[l] != tp->s[1].debug_hash[l])
-        fail("LLAMA_TP_CHECK: the residual copies of the two sockets differ after layer %d (positions %d..%d)", l,
-             pos0, pos0 + count - 1);
+        fail("LLAMA_TP_CHECK: the %s of the two sockets differ after layer %d (positions %d..%d)",
+             tp->bsplit ? "gathered W1/W3 inputs" : "residual copies", l, pos0, pos0 + count - 1);
   return want == LOGITS_NONE ? NULL : want == LOGITS_ALL ? tp->batch_logits : tp->logits;
 }
 
