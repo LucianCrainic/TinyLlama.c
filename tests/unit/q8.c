@@ -645,8 +645,8 @@ static int blocking_job(const Case *c, int job, const float *st, const float *st
  * signed zeros: the fresh first group must still give +0 where the memset form does (fma(-0, w, +0) = +0, while a
  * plain multiply would leave -0, which survives to the output in channels 0-7, where every product of a zero row is -0
  * because their weight scales are all positive). */
-static void check_blocking_shape(int m, int k, int interleaved) {
-  const int n = 80, gs = 64, groups = k / gs, ldc = 80 + 24 + 40 + 3;
+static void check_blocking_shape(int m, int k, int gs, int interleaved) {
+  const int n = 80, groups = k / gs, ldc = 80 + 24 + 40 + 3;
   Case c;
   make_case(&c, m, n, k, gs);
   for (int r = 0; r < m; r += 5) {
@@ -683,7 +683,7 @@ static void check_blocking_shape(int m, int k, int interleaved) {
       int count = blocking_job(&c, job, st, st3, out, ldc, segs);
       k_gemm_q8_tiled(tq, c.xs, m, k, gs, segs, count);
       char detail[200];
-      snprintf(detail, sizeof(detail), "m=%d k=%d job=%d, %s", m, k, job, blocking_modes[mode].what);
+      snprintf(detail, sizeof(detail), "m=%d k=%d gs=%d job=%d, %s", m, k, gs, job, blocking_modes[mode].what);
       checks++;
       if (mode && memcmp(want, got, (size_t)m * ldc * 4))
         bad("k_gemm_q8_tiled: LLAMA_Q8_ACC/LLAMA_Q8_PIECE changed the output", detail);
@@ -722,9 +722,19 @@ static void run_blocking(const char *label, int team) {
   gemm_amx_enable(1);
   for (size_t i = 0; i < sizeof(ms) / sizeof(*ms); i++)
     for (size_t j = 0; j < sizeof(ks) / sizeof(*ks) && (team || ms[i] % 32); j++)
-      check_blocking_shape(ms[i], ks[j], ms[i] == 33 || ms[i] == 256);
+      check_blocking_shape(ms[i], ks[j], 64, ms[i] == 33 || ms[i] == 256);
+  /* The other group sizes: gs = 32 (twice the groups per K-block) and per-channel (gs = k: one group, one pass, the
+   * one-group path), at a few shapes around the row block and K-block edges. */
+  const int ms2[] = {1, 15, 16, 17, 33, 100}, ks2[] = {64, 128, 2048, 2112, 4096};
+  for (size_t i = 0; i < sizeof(ms2) / sizeof(*ms2); i++)
+    for (size_t j = 0; j < sizeof(ks2) / sizeof(*ks2); j++) {
+      if (!team && ms2[i] % 32 == 0)
+        continue;
+      check_blocking_shape(ms2[i], ks2[j], 32, 0);
+      check_blocking_shape(ms2[i], ks2[j], ks2[j], 0);
+    }
   gemm_amx_enable(0);
-  printf("q8: %s: LLAMA_Q8_ACC=zeroed|fresh x LLAMA_Q8_PIECE=64|fit: %s\n", label,
+  printf("q8: %s: LLAMA_Q8_ACC=zeroed|fresh x LLAMA_Q8_PIECE=64|fit, gs 32/64/k: %s\n", label,
          failures == before ? "bitwise equal" : "FAILED");
 }
 
