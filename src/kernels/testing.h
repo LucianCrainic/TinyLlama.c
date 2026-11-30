@@ -53,5 +53,13 @@ int k_gemm_f32_simd_test(const float *a, int lda, int m, int k, const GemmSegmen
 int k_gemm_q8_backend_test(Q8GemmBackend backend, const int8_t *xq, const float *xs, int m, int k, int gs,
                            const GemmQ8Segment *segments, int count);
 int k_gemm_q8_amx_dots_test(int32_t *dots, const int8_t *xq, int m, int k, int gs, const int8_t *packed, int n);
+/* The K-blocked tiled driver's knobs set directly (LLAMA_Q8_ACC=fresh, LLAMA_Q8_PIECE=fit, LLAMA_Q8_L2_KIB; l2_kib <= 0
+ * keeps the budget) without the environment's range check, so tests can force one-block pieces. */
+void k_gemm_q8_blocking_test(int fresh, int fit, int l2_kib);
+/* The pieces the K-blocked driver cuts the worker range [first, last) into for m rows, K-blocks of kbytes bytes, a
+ * SwiGLU job or not, with or without interleaved work (hooks), under the current knobs: ends[i] is the end of piece i
+ * (empty ones left out), *cap the most blocks a piece may hold. Returns the number of pieces, -1 if over capacity. */
+int k_gemm_q8_pieces_test(int *ends, int capacity, int *cap, int m, int kbytes, int swiglu, int hooks, int first,
+                          int last);
 
 #endif

@@ -8,6 +8,7 @@
 #include "kernels/gemm.h"
 #include "kernels/kernels.h"
 #include "kernels/testing.h"
+#include <errno.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -1229,6 +1230,7 @@ typedef struct {
   int tiled;                     /* xq in tile order: the tiled AMX kernel */
   int kgroups;                   /* groups per K-block (tiled; = groups: one block) */
   int fresh;                     /* LLAMA_Q8_ACC=fresh: no accumulator memset, the first group adds to +0 (tiled) */
+  int fit;                       /* LLAMA_Q8_PIECE=fit: K-blocked pieces sized to the L2 budget */
   int accs;                      /* accumulators per block in the K-blocked buffer: 2 (zeroed), or 1 + any SwiGLU */
   int swiglu;                    /* some segment is GEMM_SWIGLU: two weight slices per chunk */
   GemmQ8Hooks *hooks;            /* interleaved work (one segment), or NULL */
@@ -1355,25 +1357,88 @@ static void q8_gemm_block(const Q8GemmJob *job, const GemmQ8Segment *seg, int n0
 
 /* The tiled product runs in K-blocks of Q8_KBLOCK elements (prefill-gap fix 8: of 1024 and 2048, 2048 measured
  * fastest, P 2048 TTFT -1.7% on one socket and -2.5% on two, bitwise; software prefetch of the next tiles was slower),
- * and a worker holds the accumulators of up to Q8_KB_PIECE blocks across them. */
-enum { Q8_KBLOCK = 2048, Q8_KB_PIECE = 64 };
+ * and a worker holds the accumulators of a piece of its blocks across them: Q8_KB_PIECE blocks (LLAMA_Q8_PIECE=64, the
+ * default) or as many as an L2 budget holds (=fit, q8_piece_cap). */
+enum { Q8_KBLOCK = 2048, Q8_KB_PIECE = 64, Q8_PIECE_MAX = 512 };
+enum { Q8_L2_KIB_DEFAULT = 1280, Q8_L2_KIB_MIN = 64, Q8_L2_KIB_MAX = 65536 };
 
-static int q8_acc_fresh; /* LLAMA_Q8_ACC=fresh (set by gemm_q8_init_env); zeroed (0) is the default */
+/* Set by gemm_q8_init_env (or the test hook); every job copies them when it starts. */
+static int q8_acc_fresh;                  /* LLAMA_Q8_ACC=fresh; zeroed (0) is the default */
+static int q8_piece_fit;                  /* LLAMA_Q8_PIECE=fit; 64 (0) is the default */
+static int q8_l2_kib = Q8_L2_KIB_DEFAULT; /* LLAMA_Q8_L2_KIB: the fit pieces' working-set budget */
 
-/* The tiled product in K-blocks: a worker takes up to Q8_KB_PIECE of its blocks at a time and, for each K-block of
- * job->kgroups groups, adds that K-block's sums to every block's FP32 accumulator before moving to the next. Within a
- * K-block the piece's blocks run row block outer (LLAMA_Q8_KB_ORDER=rows): one row block's activation slice (Q8_MB x
- * K-block bytes, 64 KiB) stays in L2 while the piece's channel chunks (their weight slices, 64 KiB each, stay in L2
- * across the row blocks) pass over it. In channel chunk order (the retired =chunks) the whole activation slice of the
- * K-block (m x K-block bytes, 2 MiB at m = 1024) passed between two uses of a row block's slice and came from LLC every
- * time. Each output element still adds its groups in ascending order through the same fma, so the result is bitwise
- * the one-pass kernel's.
+/* LLAMA_Q8_PIECE=fit: the largest piece whose working set fits the L2 budget. Per K-block of kbytes bytes a piece of p
+ * blocks over mblocks row blocks keeps live its p accumulators (accs x 4 KiB each), the weight slices of the chunks it
+ * covers (32 x kbytes each, two per chunk for SwiGLU; at most p / mblocks + 2 chunks when it starts and ends mid-chunk)
+ * and the activation slice of its current row block (Q8_MB x kbytes):
+ *   p * accs * 4096 + (p / mblocks + 2) * ws * 32 * kbytes + 32 * kbytes <= budget.
+ * At kbytes = 2048, the default 1280 KiB and m = 1024 (32 row blocks): 181 blocks with one accumulator per block, 108
+ * with two (zeroed), 80 for SwiGLU; at m = 256, 90 and 40. At least 1, at most Q8_PIECE_MAX. */
+static int q8_piece_cap(int mblocks, int kbytes, int accs, int swiglu) {
+  const long long slice = 32LL * kbytes, ws = swiglu ? 2 : 1;
+  const long long room = ((long long)q8_l2_kib * 1024 - slice - 2 * ws * slice) * mblocks;
+  const long long per = (long long)accs * Q8_MB * 32 * (long long)sizeof(float) * mblocks + ws * slice;
+  const long long p = room > 0 ? room / per : 1;
+  return p < 1 ? 1 : p > Q8_PIECE_MAX ? Q8_PIECE_MAX : (int)p;
+}
+
+/* How a worker range [first, last) is cut into pieces: count pieces of at most cap blocks. */
+typedef struct {
+  int first, last, count, cap, mblocks, fit;
+} Q8Pieces;
+
+static Q8Pieces q8_pieces(int fit, int mblocks, int kbytes, int accs, int swiglu, int first, int last) {
+  Q8Pieces p = {first, last, 0, Q8_KB_PIECE, mblocks, fit};
+  if (fit)
+    p.cap = q8_piece_cap(mblocks, kbytes, accs, swiglu);
+  p.count = (last - first + p.cap - 1) / p.cap;
+  return p;
+}
+
+/* The end of piece i (1-based) that starts at prev. 64: every Q8_KB_PIECE blocks from first, the last piece takes the
+ * rest (today's cut). fit: count pieces of near-equal size (count is the least that keeps every piece within cap), each
+ * cut moved to the nearest chunk boundary when the pieces stay within cap (a multiple of mblocks: every segment has
+ * whole chunks of mblocks blocks, so its base is one too), so a piece shares no weight slice with the next one. The
+ * bounds keep the invariant last - cut_i <= (count - i) * cap, so the last piece fits too. A piece may come out empty
+ * (end == prev) when the cap is below half a chunk; the driver skips it. */
+static int q8_piece_end(const Q8Pieces *p, int i, int prev) {
+  if (!p->fit)
+    return p->last - prev < Q8_KB_PIECE ? p->last : prev + Q8_KB_PIECE;
+  if (i >= p->count)
+    return p->last;
+  const int ideal = p->first + (int)((long long)(p->last - p->first) * i / p->count);
+  const int after = p->last - (p->count - i) * p->cap, lo = after > prev ? after : prev;
+  const int hi = p->last - prev < p->cap ? p->last : prev + p->cap;
+  const int down = ideal - ideal % p->mblocks,
+            near = ideal - down <= down + p->mblocks - ideal ? down : down + p->mblocks;
+  if (near > prev && near >= lo && near <= hi)
+    return near;
+  return ideal < lo ? lo : ideal > hi ? hi : ideal;
+}
+
+/* The tiled product in K-blocks: a worker takes a piece of its blocks at a time and, for each K-block of job->kgroups
+ * groups, adds that K-block's sums to every block's FP32 accumulator before moving to the next. Within a K-block the
+ * piece's blocks run row block outer (LLAMA_Q8_KB_ORDER=rows): one row block's activation slice (Q8_MB x K-block bytes,
+ * 64 KiB) stays in L2 while the piece's channel chunks (their weight slices, 64 KiB each, stay in L2 across the row
+ * blocks) pass over it. In channel chunk order (the retired =chunks) the whole activation slice of the K-block (m x
+ * K-block bytes, 2 MiB at m = 1024) passed between two uses of a row block's slice and came from LLC every time. Each
+ * output element still adds its groups in ascending order through the same fma, so the result is bitwise the one-pass
+ * kernel's.
+ * The pieces (q8_piece_end) only decide which blocks share a K-block pass: an element's accumulator belongs to its
+ * block alone, its groups run in ascending order (K-block g0 before g0 + kgroups, ascending groups within one) whatever
+ * the piece, and the epilogue reads it after the last group, so any cut of the range gives the same bits.
  * Accumulators: LLAMA_Q8_ACC=zeroed (the default) clears two 4 KiB accumulators per block for every piece (the second
  * one is SwiGLU's gate); =fresh clears nothing, since group 0 writes every element the epilogue reads
- * (amx_q8_block_tiled), and keeps one per block unless the job has a SwiGLU segment. */
+ * (amx_q8_block_tiled), and keeps one per block unless the job has a SwiGLU segment.
+ * Interleaved work (hooks, the two-socket Wo/W2 reduction): the pieces stay the 64 cut whatever LLAMA_Q8_PIECE says.
+ * The hooks' contract would hold for any cut (pieces are contiguous and run in ascending order, and stored() reports
+ * each one after its epilogue), but a fit piece is the worker's whole range for W2 at m = 1024, which would flag every
+ * block only after the range and turn the overlapped reduction into an add after the product. */
 static void q8_gemm_blocks_kblocked(const Q8GemmJob *job, int first, int last) {
   const int mblocks = (job->m + Q8_MB - 1) / Q8_MB, per = Q8_MB * 32, stride = job->accs * per;
-  const size_t need = (size_t)Q8_KB_PIECE * (size_t)stride;
+  const Q8Pieces plan =
+      q8_pieces(job->fit && !job->hooks, mblocks, job->kgroups * job->gs, job->accs, job->swiglu, first, last);
+  const size_t need = (size_t)plan.cap * (size_t)stride;
   if (q8_kb_floats < need) {
     free(q8_kb_buffer);
     q8_kb_buffer = aligned_alloc(64, need * sizeof(float));
@@ -1383,12 +1448,14 @@ static void q8_gemm_blocks_kblocked(const Q8GemmJob *job, int first, int last) {
   }
   GemmQ8Hooks *hooks = job->hooks;
   int next = first, upto = first; /* blocks [first, upto) are stored */
-  for (int p0 = first; p0 < last; p0 += Q8_KB_PIECE) {
-    const int p1 = last - p0 < Q8_KB_PIECE ? last : p0 + Q8_KB_PIECE;
+  for (int i = 1, p0 = first, p1; p0 < last; i++, p0 = p1) {
+    p1 = q8_piece_end(&plan, i, p0);
+    if (p1 == p0)
+      continue;
     if (!job->fresh)
       memset(q8_kb_buffer, 0, (size_t)(p1 - p0) * (size_t)stride * sizeof(float));
     /* The piece's blocks with their segments, in the order they run: row block outer. */
-    int order[Q8_KB_PIECE], segs[Q8_KB_PIECE], bases[Q8_KB_PIECE], count = 0;
+    int order[Q8_PIECE_MAX], segs[Q8_PIECE_MAX], bases[Q8_PIECE_MAX], count = 0;
     for (int r = 0; r < mblocks; r++)
       for (int t = p0, s = 0, base = 0; t < p1; t++) {
         while (t >= base + job->blocks[s])
@@ -1400,9 +1467,9 @@ static void q8_gemm_blocks_kblocked(const Q8GemmJob *job, int first, int last) {
     for (int g0 = 0, g1, done = 0; !done; g0 = g1) {
       done = g0 >= job->groups;
       g1 = done || job->groups - g0 < job->kgroups ? job->groups : g0 + job->kgroups;
-      for (int i = 0; i < count; i++) {
-        const int t = order[i], base = bases[i];
-        const GemmQ8Segment *seg = &job->segment[segs[i]];
+      for (int j = 0; j < count; j++) {
+        const int t = order[j], base = bases[j];
+        const GemmQ8Segment *seg = &job->segment[segs[j]];
         const int chunk = (t - base) / mblocks, n0 = chunk * 32, nc = seg->n - n0 < 32 ? seg->n - n0 : 32,
                   m0 = ((t - base) % mblocks) * Q8_MB, mb = job->m - m0 < Q8_MB ? job->m - m0 : Q8_MB;
         float *acc = q8_kb_buffer + (size_t)(t - p0) * (size_t)stride, *gate = job->accs == 2 ? acc + per : acc;
@@ -1508,6 +1575,7 @@ static void q8_gemm_run(Q8GemmBackend backend, const int8_t *xq, const float *xs
                    .tiled = tiled,
                    .kgroups = k / gs,
                    .fresh = q8_acc_fresh,
+                   .fit = q8_piece_fit,
                    .accs = 2,
                    .hooks = hooks};
   if (tiled && gs <= Q8_KBLOCK && k > Q8_KBLOCK) /* K-blocks of whole groups (per-channel: one group, one pass) */
@@ -1548,14 +1616,29 @@ void k_gemm_q8_interleaved(const int8_t *xq, const float *xs, int m, int k, int 
  * half-step's tile products) or chunk (the kernel on row-major activations). Both give bitwise the same results; chunk
  * is the way back (decision tables in docs/results/prefill-gap.md and docs/results/gs64-gemm.md). */
 void gemm_q8_init_env(void) {
-  /* LLAMA_Q8_ACC: bitwise either way (q8_tiled_rescale). The default is set first, so a report written while fail()
-   * exits reads a valid value from the getter below, which never looks at the environment again. */
-  q8_acc_fresh = 0;
+  /* The data-movement knobs of the K-blocked tiled driver; every value is bitwise the default (q8_tiled_rescale,
+   * q8_gemm_blocks_kblocked). The defaults are set first, so a report written while fail() exits reads valid values
+   * from the getters below, which never look at the environment again. */
+  q8_acc_fresh = 0, q8_piece_fit = 0, q8_l2_kib = Q8_L2_KIB_DEFAULT;
   const char *acc = getenv("LLAMA_Q8_ACC");
   if (acc && *acc && strcmp(acc, "zeroed")) {
     if (strcmp(acc, "fresh"))
       fail("LLAMA_Q8_ACC must be zeroed or fresh");
     q8_acc_fresh = 1;
+  }
+  const char *piece = getenv("LLAMA_Q8_PIECE");
+  if (piece && *piece && strcmp(piece, "64")) {
+    if (strcmp(piece, "fit"))
+      fail("LLAMA_Q8_PIECE must be 64 or fit");
+    q8_piece_fit = 1;
+  }
+  const char *budget = getenv("LLAMA_Q8_L2_KIB");
+  if (budget && *budget) {
+    errno = 0; /* decimal digits only: strtol alone also takes signs and spaces */
+    long value = strspn(budget, "0123456789") == strlen(budget) ? strtol(budget, NULL, 10) : -1;
+    if (errno || value < Q8_L2_KIB_MIN || value > Q8_L2_KIB_MAX)
+      fail("LLAMA_Q8_L2_KIB must be an integer in %d..%d (KiB)", Q8_L2_KIB_MIN, Q8_L2_KIB_MAX);
+    q8_l2_kib = (int)value;
   }
   const char *order = getenv("LLAMA_Q8_KB_ORDER"); /* rows is the only order left; the name is still accepted */
   if (order && *order && strcmp(order, "rows")) {
@@ -1584,6 +1667,37 @@ const char *k_gemm_q8_mode_name(void) {
 }
 const char *k_gemm_q8_acc_name(void) {
   return q8_acc_fresh ? "fresh" : "zeroed";
+}
+const char *k_gemm_q8_piece_name(void) {
+  return q8_piece_fit ? "fit" : "64";
+}
+int k_gemm_q8_l2_kib(void) {
+  return q8_l2_kib;
+}
+
+/* Test hooks: set the knobs directly (l2_kib <= 0 keeps the budget), and the pieces a worker range of a K-blocked job
+ * would run (ends[i] is the end of piece i; empty pieces are left out). Returns the number of pieces, or -1 when they
+ * do not fit in `capacity`. */
+void k_gemm_q8_blocking_test(int fresh, int fit, int l2_kib) {
+  q8_acc_fresh = fresh != 0, q8_piece_fit = fit != 0;
+  if (l2_kib > 0)
+    q8_l2_kib = l2_kib;
+}
+int k_gemm_q8_pieces_test(int *ends, int capacity, int *cap, int m, int kbytes, int swiglu, int hooks, int first,
+                          int last) {
+  const int mblocks = (m + Q8_MB - 1) / Q8_MB, accs = q8_acc_fresh ? (swiglu ? 2 : 1) : 2;
+  const Q8Pieces plan = q8_pieces(q8_piece_fit && !hooks, mblocks, kbytes, accs, swiglu, first, last);
+  *cap = plan.cap;
+  int count = 0;
+  for (int i = 1, p0 = first, p1; p0 < last; i++, p0 = p1) {
+    p1 = q8_piece_end(&plan, i, p0);
+    if (p1 == p0)
+      continue;
+    if (count == capacity)
+      return -1;
+    ends[count++] = p1;
+  }
+  return count;
 }
 
 int k_gemm_q8_tiled_active(void) {

@@ -381,6 +381,13 @@ void write_report(void) {
   string(f, kernels_name() ? k_gemm_q8_kb_order_name() : NULL);
   fputs(",\n    \"q8_acc\": ", f);
   string(f, kernels_name() ? k_gemm_q8_acc_name() : NULL);
+  fputs(",\n    \"q8_piece\": ", f);
+  string(f, kernels_name() ? k_gemm_q8_piece_name() : NULL);
+  fputs(",\n    \"q8_l2_kib\": ", f);
+  if (kernels_name())
+    fprintf(f, "%d", k_gemm_q8_l2_kib());
+  else
+    fputs("null", f);
   fputs(",\n    \"gemv_stagger\": ", f);
   fputs(kernels_name() ? "true" : "false", f); /* the Q8 team GEMV is always staggered */
   fputs(",\n    \"swiglu_exp\": ", f);
