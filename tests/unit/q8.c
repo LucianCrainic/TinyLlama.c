@@ -489,6 +489,245 @@ static void run_large(const char *label) {
   printf("q8: %s: real-size shapes: %s\n", label, failures == before ? "all within budget" : "FAILED");
 }
 
+/* ---- LLAMA_Q8_ACC and LLAMA_Q8_PIECE: data movement only ------------------------------------------------------------
+ * fresh drops the accumulator memset (group 0 adds to a +0 register) and keeps one accumulator per block unless the job
+ * has a SwiGLU segment; fit cuts each worker range into pieces sized to an L2 budget. Neither may change a bit. */
+
+/* The knobs from the environment: valid values are taken and reported, unset means the defaults. */
+static void check_blocking_env(void) {
+  setenv("LLAMA_Q8_ACC", "fresh", 1);
+  setenv("LLAMA_Q8_PIECE", "fit", 1);
+  setenv("LLAMA_Q8_L2_KIB", "768", 1);
+  gemm_q8_init_env();
+  checks++;
+  if (strcmp(k_gemm_q8_acc_name(), "fresh") || strcmp(k_gemm_q8_piece_name(), "fit") || k_gemm_q8_l2_kib() != 768)
+    bad("gemm_q8_init_env", "LLAMA_Q8_ACC=fresh LLAMA_Q8_PIECE=fit LLAMA_Q8_L2_KIB=768 not taken");
+  setenv("LLAMA_Q8_ACC", "zeroed", 1);
+  setenv("LLAMA_Q8_PIECE", "64", 1);
+  unsetenv("LLAMA_Q8_L2_KIB");
+  gemm_q8_init_env();
+  checks++;
+  if (strcmp(k_gemm_q8_acc_name(), "zeroed") || strcmp(k_gemm_q8_piece_name(), "64") || k_gemm_q8_l2_kib() != 1280)
+    bad("gemm_q8_init_env", "the defaults zeroed, 64 and 1280 not restored");
+  unsetenv("LLAMA_Q8_ACC");
+  unsetenv("LLAMA_Q8_PIECE");
+  gemm_q8_init_env();
+}
+
+/* The pieces of the K-blocked driver: a partition of every worker range into ascending pieces of at most cap blocks;
+ * the 64 cut (and any job with interleaved work) is today's; fit takes the fewest pieces that fit the cap, and on the
+ * 8B shapes of the design (m = 1024, K-blocks of 2048 bytes, 56 workers) gives the modelled caps and cuts. */
+static void check_pieces(void) {
+  static int ends[65536];
+  int cap;
+  const int ms[] = {1, 33, 256, 1024, 1100, 4096}, chunks[] = {1, 3, 7, 192, 448}, workers[] = {1, 3, 7, 56};
+  const int kibs[] = {64, 448, 1280, 4096, 65536};
+  int before = failures;
+  for (int fresh = 0; fresh < 2; fresh++)
+    for (int fit = 0; fit < 2; fit++)
+      for (size_t b = 0; b < sizeof(kibs) / sizeof(*kibs); b++) {
+        k_gemm_q8_blocking_test(fresh, fit, kibs[b]);
+        for (size_t mi = 0; mi < sizeof(ms) / sizeof(*ms); mi++)
+          for (size_t ci = 0; ci < sizeof(chunks) / sizeof(*chunks); ci++)
+            for (size_t wi = 0; wi < sizeof(workers) / sizeof(*workers); wi++)
+              for (int swiglu = 0; swiglu < 2; swiglu++)
+                for (int hooks = 0; hooks < 2; hooks++) {
+                  const int mblocks = (ms[mi] + 31) / 32, total = chunks[ci] * mblocks;
+                  for (int w = 0; w < workers[wi]; w++) {
+                    const int first = (int)((long long)total * w / workers[wi]);
+                    const int last = (int)((long long)total * (w + 1) / workers[wi]);
+                    if (last <= first)
+                      continue;
+                    const int count =
+                        k_gemm_q8_pieces_test(ends, 65536, &cap, ms[mi], 2048, swiglu, hooks, first, last);
+                    char detail[200];
+                    snprintf(
+                        detail, sizeof(detail),
+                        "fresh=%d fit=%d kib=%d m=%d chunks=%d swiglu=%d hooks=%d range [%d, %d): %d pieces, cap %d",
+                        fresh, fit, kibs[b], ms[mi], chunks[ci], swiglu, hooks, first, last, count, cap);
+                    checks++;
+                    if (count < 1 || ends[count - 1] != last || cap < 1 || cap > 512) {
+                      bad("K-blocked pieces: not a partition of the range", detail);
+                      continue;
+                    }
+                    int ok = 1;
+                    for (int i = 0, p0 = first; i < count; p0 = ends[i++])
+                      ok &= ends[i] > p0 && ends[i] - p0 <= cap;
+                    if (!fit || hooks) {
+                      ok &= cap == 64 && count == (last - first + 63) / 64;
+                      for (int i = 0; i < count; i++)
+                        ok &= ends[i] == (last - first > 64 * (i + 1) ? first + 64 * (i + 1) : last);
+                    } else
+                      ok &= count <= (last - first + cap - 1) / cap;
+                    checks++;
+                    if (!ok)
+                      bad("K-blocked pieces: wrong cut", detail);
+                  }
+                }
+      }
+  /* The design's 8B numbers at the default budget. */
+  const struct {
+    int fresh, m, swiglu, cap;
+  } caps[] = {{1, 1024, 0, 181}, {1, 1024, 1, 80}, {0, 1024, 0, 108},
+              {0, 1024, 1, 80},  {1, 256, 0, 90},  {1, 256, 1, 40}};
+  for (size_t i = 0; i < sizeof(caps) / sizeof(*caps); i++) {
+    k_gemm_q8_blocking_test(caps[i].fresh, 1, 1280);
+    k_gemm_q8_pieces_test(ends, 65536, &cap, caps[i].m, 2048, caps[i].swiglu, 0, 0, 1);
+    checks++;
+    if (cap != caps[i].cap)
+      bad("K-blocked pieces", "the fit cap differs from the design's live-set model");
+  }
+  /* 1S, 56 workers, m = 1024 (32 row blocks): W1W3 (448 chunks) keeps 4 chunk-aligned pieces of 64, QKV (192 chunks),
+   * Wo and W2 (128 chunks) run one piece per worker. */
+  k_gemm_q8_blocking_test(1, 1, 1280);
+  for (int w = 0; w < 56; w++) {
+    int count = k_gemm_q8_pieces_test(ends, 65536, &cap, 1024, 2048, 1, 0, 256 * w, 256 * w + 256);
+    checks++;
+    if (count != 4 || ends[0] != 256 * w + 64 || ends[1] != 256 * w + 128 || ends[2] != 256 * w + 192)
+      bad("K-blocked pieces", "8B W1W3: not four chunk-aligned pieces of 64 blocks per worker");
+    for (int shape = 0; shape < 2; shape++) {
+      const int total = shape ? 6144 : 4096, first = total * w / 56, last = total * (w + 1) / 56;
+      checks++;
+      if (k_gemm_q8_pieces_test(ends, 65536, &cap, 1024, 2048, 0, 0, first, last) != 1)
+        bad("K-blocked pieces", "8B QKV/Wo/W2: not one piece per worker");
+    }
+  }
+  /* A range of 10 chunks of 8 row blocks under a cap of 26 blocks (m = 256, 512 KiB): 4 pieces, every cut on a chunk
+   * boundary. */
+  k_gemm_q8_blocking_test(1, 1, 512);
+  int count = k_gemm_q8_pieces_test(ends, 65536, &cap, 256, 2048, 0, 0, 0, 80);
+  checks++;
+  if (cap != 26 || count != 4 || ends[0] % 8 || ends[1] % 8 || ends[2] % 8)
+    bad("K-blocked pieces", "fit cuts are not on chunk boundaries where the cap allows it");
+  k_gemm_q8_blocking_test(0, 0, 1280);
+  printf("q8: K-blocked piece cuts (64 and fit, every budget and range): %s\n", failures == before ? "ok" : "FAILED");
+}
+
+static const struct {
+  int fresh, fit, kib;
+  const char *what;
+} blocking_modes[] = {
+    {0, 0, 1280, "zeroed/64, the defaults: the reference of the others"},
+    {1, 0, 1280, "fresh/64"},
+    {0, 1, 1280, "zeroed/fit 1280 KiB"},
+    {1, 1, 1280, "fresh/fit 1280 KiB"},
+    {1, 1, 64, "fresh/fit 64 KiB: one-block pieces"},
+    {0, 1, 448, "zeroed/fit 448 KiB: pieces of up to 3 chunks at m <= 32, within one chunk at m = 1100"},
+};
+
+/* The jobs of the blocking check: one segment of 48 channels (a 32-wide and a 16-wide chunk) of every kind, and a
+ * QKV-like job of three segments (80, 24 and 40 channels: STORE, ADD, SWIGLU) whose pieces cross segment bases. All
+ * segments use the leading channels of the case's weights. */
+static int blocking_job(const Case *c, int job, const float *st, const float *st3, float *out, int ldc,
+                        GemmQ8Segment *segs) {
+  const GemmKind kinds[] = {GEMM_STORE, GEMM_ADD, GEMM_PARTIAL, GEMM_SWIGLU};
+  const GemmQ8Segment proto = {.ldc = ldc,
+                               .w = {c->wq, c->ws},
+                               .w3 = {c->wq3, c->ws3},
+                               .pw = c->packed,
+                               .pw3 = c->packed3,
+                               .pws = st,
+                               .pws3 = st3};
+  if (job < 4) {
+    segs[0] = proto, segs[0].c = out, segs[0].n = 48, segs[0].kind = kinds[job];
+    return 1;
+  }
+  const int widths[3] = {80, 24, 40};
+  const GemmKind mixed[3] = {GEMM_STORE, GEMM_ADD, GEMM_SWIGLU};
+  for (int s = 0, at = 0; s < 3; at += widths[s++])
+    segs[s] = proto, segs[s].c = out + at, segs[s].n = widths[s], segs[s].kind = mixed[s];
+  return 3;
+}
+
+/* One shape: every mode of blocking_modes gives bitwise the defaults' output for every job, the STORE job equals the
+ * AMX chunk kernel (the oracle of check_tiled), and the interleaved product keeps its hooks' contract. Every fifth row
+ * is all-zero activations with negative or -0 scales, and some weight scales are negative or -0, so many products are
+ * signed zeros: the fresh first group must still give +0 where the memset form does (fma(-0, w, +0) = +0, while a
+ * plain multiply would leave -0, which survives to the output in channels 0-7, where every product of a zero row is -0
+ * because their weight scales are all positive). */
+static void check_blocking_shape(int m, int k, int interleaved) {
+  const int n = 80, gs = 64, groups = k / gs, ldc = 80 + 24 + 40 + 3;
+  Case c;
+  make_case(&c, m, n, k, gs);
+  for (int r = 0; r < m; r += 5) {
+    memset(c.xq + (size_t)r * k, 0, (size_t)k);
+    for (int g = 0; g < groups; g++)
+      c.xs[(size_t)r * groups + g] = g % 2 ? -0.0f : -1.5f;
+  }
+  for (size_t i = 8 * (size_t)groups; i < (size_t)n * groups; i++) { /* channels 0-7 keep positive scales */
+    if (i % 3 == 1)
+      c.ws[i] = -c.ws[i], c.ws3[i] = -c.ws3[i];
+    if (i % 11 == 5)
+      c.ws[i] = c.ws3[i] = -0.0f;
+  }
+  for (size_t i = 0; i < 8 * (size_t)groups; i++)
+    c.ws[i] = 0.0078125f + c.ws[i]; /* every product of a zero row there is -0: a multiply would keep -0 to the end */
+  const size_t rows = up((size_t)m, 32);
+  int8_t *tq = zeroed(rows * k, 1);
+  for (size_t r = 0; r < rows; r++) /* tile order, padding rows included */
+    for (int t = 0; t < k / 64; t++)
+      memcpy(tq + ((r / 32 * 2 + r % 32 / 16) * (size_t)(k / 64) + (size_t)t) * 1024 + r % 16 * 64,
+             c.xq + r * (size_t)k + (size_t)t * 64, 64);
+  float *st = zeroed(s8_scales_t_bytes(n, k, gs), 1), *st3 = zeroed(s8_scales_t_bytes(n, k, gs), 1);
+  pack_s8_scales_t(st, c.ws, n, groups, 0, (n + 15) / 16);
+  pack_s8_scales_t(st3, c.ws3, n, groups, 0, (n + 15) / 16);
+  float *base = zeroed((size_t)m * ldc, 4), *want = zeroed((size_t)m * ldc, 4), *got = zeroed((size_t)m * ldc, 4);
+  for (size_t i = 0; i < (size_t)m * ldc; i++)
+    base[i] = uniform() * 3;
+  GemmQ8Segment segs[3];
+  for (int job = 0; job < 5; job++) {
+    for (size_t mode = 0; mode < sizeof(blocking_modes) / sizeof(*blocking_modes); mode++) {
+      k_gemm_q8_blocking_test(blocking_modes[mode].fresh, blocking_modes[mode].fit, blocking_modes[mode].kib);
+      float *out = mode ? got : want;
+      memcpy(out, base, (size_t)m * ldc * 4);
+      int count = blocking_job(&c, job, st, st3, out, ldc, segs);
+      k_gemm_q8_tiled(tq, c.xs, m, k, gs, segs, count);
+      char detail[200];
+      snprintf(detail, sizeof(detail), "m=%d k=%d job=%d, %s", m, k, job, blocking_modes[mode].what);
+      checks++;
+      if (mode && memcmp(want, got, (size_t)m * ldc * 4))
+        bad("k_gemm_q8_tiled: LLAMA_Q8_ACC/LLAMA_Q8_PIECE changed the output", detail);
+      if (job == 0 || job == 2) /* STORE and PARTIAL: the zero rows sum to +0, as in the chunk kernel */
+        for (int r = 0; r < m; r += 5)
+          for (int j = 0; j < 48; j++) {
+            checks++;
+            if (signbit(out[(size_t)r * ldc + j]) || out[(size_t)r * ldc + j] != 0.0f)
+              bad("k_gemm_q8_tiled: a zero row's output is not +0", detail);
+          }
+      if (interleaved && job == 2) {
+        Case narrow = c;
+        narrow.n = 48;
+        check_interleaved(&narrow, tq, c.xs, st, 1);
+      }
+    }
+    if (job == 0) { /* the oracle: the AMX chunk kernel on row-major activations */
+      k_gemm_q8_blocking_test(0, 0, 1280);
+      memcpy(got, base, (size_t)m * ldc * 4);
+      blocking_job(&c, job, st, st3, got, ldc, segs);
+      k_gemm_q8_backend_test(Q8_GEMM_AMX, c.xq, c.xs, m, k, gs, segs, 1);
+      checks++;
+      if (memcmp(want, got, (size_t)m * ldc * 4))
+        bad("k_gemm_q8_tiled: differs from the AMX chunk kernel", "signed-zero case");
+    }
+  }
+  k_gemm_q8_blocking_test(0, 0, 1280);
+  free(tq), free(st), free(st3), free(base), free(want), free(got);
+  free_case(&c);
+}
+
+/* Every m and K on a team; one thread (a single range over the whole product) takes the m that end mid-block. */
+static void run_blocking(const char *label, int team) {
+  const int ms[] = {1, 31, 32, 33, 256, 1024, 1100}, ks[] = {2048, 4096, 14336};
+  int before = failures;
+  gemm_amx_enable(1);
+  for (size_t i = 0; i < sizeof(ms) / sizeof(*ms); i++)
+    for (size_t j = 0; j < sizeof(ks) / sizeof(*ks) && (team || ms[i] % 32); j++)
+      check_blocking_shape(ms[i], ks[j], ms[i] == 33 || ms[i] == 256);
+  gemm_amx_enable(0);
+  printf("q8: %s: LLAMA_Q8_ACC=zeroed|fresh x LLAMA_Q8_PIECE=64|fit: %s\n", label,
+         failures == before ? "bitwise equal" : "FAILED");
+}
+
 int main(void) {
   /* LLAMA_SWIGLU_EXP=libm (the way back from the vector default) keeps the epilogue bitwise the GEMV's silu_gate. */
   setenv("LLAMA_SWIGLU_EXP", "libm", 1);
@@ -508,6 +747,10 @@ int main(void) {
   }
   run_matrix("single thread");
   run_large("single thread");
+  check_blocking_env();
+  check_pieces();
+  if (amx_usable())
+    run_blocking("single thread", 0);
   /* The default LLAMA_SWIGLU_EXP=vector: the AVX-512 exponential in the SwiGLU epilogue, within the same budget. */
   unsetenv("LLAMA_SWIGLU_EXP");
   gemm_swiglu_init_env();
@@ -532,6 +775,8 @@ int main(void) {
     snprintf(label, sizeof(label), "teams:%d", team_sizes[t]);
     run_matrix(label);
     run_large(label);
+    if (amx_usable())
+      run_blocking(label, 1);
     kernels_set_team(NULL);
     pool_stop();
   }
