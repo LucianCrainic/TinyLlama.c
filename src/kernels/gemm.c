@@ -684,14 +684,22 @@ AMX_AVX_TARGET void amx_q8_chunk(float *out, size_t ldo, const int8_t *a, size_t
 }
 
 /* One group's rescale of a 16-row half-step: o[r][c] = fma((float)d[r][c] * xs[r], w[c], o[r][c]) for r < rows and
- * c < 16 or 32, the chunk kernel's expression element by element (ascending groups, so bitwise the same result). */
-AMX_AVX_TARGET static inline void q8_tiled_rescale(float *o, const int32_t *d, const float *xs, size_t xs_ld,
-                                                   const float *w, int rows, int wide) {
+ * c < 16 or 32, the chunk kernel's expression element by element (ascending groups, so bitwise the same result).
+ * fresh (a constant at every call site, so each instantiation is branch-free): o holds no sums yet and the addend is a
+ * +0.0f register instead of a load of o. The chunk kernel and the memset form (LLAMA_Q8_ACC=zeroed) load +0.0f from
+ * memory there, so every operand of the fma is the same value and the result is the same bits, signed zeros, NaN and
+ * Inf included. Storing the product alone (mul, no fma) would not be: (-0) * w or p * (-0) is -0, while fma(.., +0) is
+ * +0 in round to nearest. With no -ffast-math / -fno-signed-zeros, the compiler may not fold an fma with a +0 addend
+ * into a multiply either (only a -0 addend is the identity). */
+AMX_AVX_TARGET static inline __attribute__((always_inline)) void q8_tiled_rescale(float *o, const int32_t *d,
+                                                                                  const float *xs, size_t xs_ld,
+                                                                                  const float *w, int rows, int wide,
+                                                                                  const int fresh) {
 #if GEMM_AMX_EMULATED
   for (int r = 0; r < rows; r++) {
     const float x = xs[(size_t)r * xs_ld];
     for (int c = 0; c < (wide ? 32 : 16); c++)
-      o[r * 32 + c] = fmaf((float)d[r * 32 + c] * x, w[c], o[r * 32 + c]);
+      o[r * 32 + c] = fmaf((float)d[r * 32 + c] * x, w[c], fresh ? 0.0f : o[r * 32 + c]);
   }
 #else
   const __m512 w0 = _mm512_loadu_ps(w), w1 = _mm512_loadu_ps(w + 16);
@@ -699,24 +707,28 @@ AMX_AVX_TARGET static inline void q8_tiled_rescale(float *o, const int32_t *d, c
     const __m512 x = _mm512_set1_ps(xs[(size_t)r * xs_ld]);
     float *orow = o + r * 32;
     const int32_t *drow = d + r * 32;
-    _mm512_store_ps(
-        orow, _mm512_fmadd_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_load_si512(drow)), x), w0, _mm512_load_ps(orow)));
+    _mm512_store_ps(orow, _mm512_fmadd_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_load_si512(drow)), x), w0,
+                                          fresh ? _mm512_setzero_ps() : _mm512_load_ps(orow)));
     if (wide)
       _mm512_store_ps(orow + 16, _mm512_fmadd_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_load_si512(drow + 16)), x), w1,
-                                                 _mm512_load_ps(orow + 16)));
+                                                 fresh ? _mm512_setzero_ps() : _mm512_load_ps(orow + 16)));
   }
 #endif
 }
 
-/* The tiled block kernel (LLAMA_Q8_GEMM=skewed): out[32 x 32] (stride 32, 64-byte aligned) = the Q8_0 sums of
- * the m <= 32 rows of one tile-ordered activation block `ap` (gemm.h) against the n <= 32 channels of one chunk of
- * packed weights `bp` (pack_s8_vnni) with transposed scales `wst` ([group][32]). The work is a sequence of half-steps
- * (group g, 16-row half rb); each computes its exact int32 group dots on one of two C tile pairs ({0,1} or {2,3}) into
- * one of two dot buffers, and the FP32 rescale of the previous half-step runs after its tile instructions are issued,
- * so the vector work overlaps the tile unit. */
+/* The tiled block kernel (LLAMA_Q8_GEMM=skewed): out[32 x 32] (stride 32, 64-byte aligned) += the Q8_0 sums of
+ * groups [g0, g1) of the m <= 32 rows of one tile-ordered activation block `ap` (gemm.h) against the n <= 32 channels
+ * of one chunk of packed weights `bp` (pack_s8_vnni) with transposed scales `wst` ([group][32]). The work is a sequence
+ * of half-steps (group g, 16-row half rb); each computes its exact int32 group dots on one of two C tile pairs ({0,1}
+ * or {2,3}) into one of two dot buffers, and the FP32 rescale of the previous half-step runs after its tile
+ * instructions are issued, so the vector work overlaps the tile unit. fresh (LLAMA_Q8_ACC=fresh): `out` holds no sums
+ * yet (it may be garbage) and group 0 writes it with a +0 addend (q8_tiled_rescale); a call with g0 > 0 then continues
+ * sums that an earlier call from group 0 started. Group 0 writes exactly the elements every later group and the
+ * epilogue touch: rows [0, m) (both halves) and columns [0, 16) or [0, 32) (wide = n > 16), so no unwritten float is
+ * ever read. */
 AMX_AVX_TARGET static void amx_q8_block_tiled(float *out, const int8_t *ap, const float *xs, size_t xs_ld,
                                               const int8_t *bp, const float *wst, int m, int n, int k, int gs, int g0,
-                                              int g1) {
+                                              int g1, int fresh) {
   const int kstep = q8_kstep(gs), half = kstep == 32;
   amx_thread_configure_k(kstep);
   const size_t tile = (size_t)k * 16, ksteps = (size_t)k / 64;
@@ -743,8 +755,13 @@ AMX_AVX_TARGET static void amx_q8_block_tiled(float *out, const int8_t *ap, cons
     AMX_STORED(1, dots[0] + 16, 32 * sizeof(int32_t));
     AMX_STORED(2, dots[1], 32 * sizeof(int32_t));
     AMX_STORED(3, dots[1] + 16, 32 * sizeof(int32_t));
-    q8_tiled_rescale(out, dots[0], xs, xs_ld, wst, 16, 1);
-    q8_tiled_rescale(out + 16 * 32, dots[1], xs + 16 * xs_ld, xs_ld, wst, m - 16, 1);
+    if (fresh) {
+      q8_tiled_rescale(out, dots[0], xs, xs_ld, wst, 16, 1, 1);
+      q8_tiled_rescale(out + 16 * 32, dots[1], xs + 16 * xs_ld, xs_ld, wst, m - 16, 1, 1);
+    } else {
+      q8_tiled_rescale(out, dots[0], xs, xs_ld, wst, 16, 1, 0);
+      q8_tiled_rescale(out + 16 * 32, dots[1], xs + 16 * xs_ld, xs_ld, wst, m - 16, 1, 0);
+    }
     return;
   }
   /* Half-step h's tile products are issued first (C pair {0,1} or {2,3}, A tile 4 or 5 by parity), then half-step
@@ -795,8 +812,12 @@ AMX_AVX_TARGET static void amx_q8_block_tiled(float *out, const int8_t *ap, cons
         if (wide)
           AMX_STORED(1, d + 16, 32 * sizeof(int32_t));
       }
-      q8_tiled_rescale(out + rb * 16 * 32, d, xs + (size_t)rb * 16 * xs_ld + (size_t)g, xs_ld, wst + (size_t)g * 32,
-                       rows, wide);
+      float *o = out + rb * 16 * 32;
+      const float *x = xs + (size_t)rb * 16 * xs_ld + (size_t)g, *w = wst + (size_t)g * 32;
+      if (fresh && g == 0) /* the first group of a fresh accumulator: g == 0 occurs only when g0 == 0 */
+        q8_tiled_rescale(o, d, x, xs_ld, w, rows, wide, 1);
+      else
+        q8_tiled_rescale(o, d, x, xs_ld, w, rows, wide, 0);
     }
   }
 }
@@ -817,9 +838,9 @@ void amx_q8_chunk(float *out, size_t ldo, const int8_t *a, size_t lda, const flo
   fail("AMX tile kernels are not compiled into this build");
 }
 static void amx_q8_block_tiled(float *out, const int8_t *ap, const float *xs, size_t xs_ld, const int8_t *bp,
-                               const float *wst, int m, int n, int k, int gs, int g0, int g1) {
+                               const float *wst, int m, int n, int k, int gs, int g0, int g1, int fresh) {
   (void)out, (void)ap, (void)xs, (void)xs_ld, (void)bp, (void)wst, (void)m, (void)n, (void)k, (void)gs, (void)g0,
-      (void)g1;
+      (void)g1, (void)fresh;
   fail("AMX tile kernels are not compiled into this build");
 }
 #endif
@@ -1207,16 +1228,20 @@ typedef struct {
   int blocks[GEMM_MAX_SEGMENTS]; /* blocks of each segment: channel chunks x row blocks */
   int tiled;                     /* xq in tile order: the tiled AMX kernel */
   int kgroups;                   /* groups per K-block (tiled; = groups: one block) */
+  int fresh;                     /* LLAMA_Q8_ACC=fresh: no accumulator memset, the first group adds to +0 (tiled) */
+  int accs;                      /* accumulators per block in the K-blocked buffer: 2 (zeroed), or 1 + any SwiGLU */
+  int swiglu;                    /* some segment is GEMM_SWIGLU: two weight slices per chunk */
   GemmQ8Hooks *hooks;            /* interleaved work (one segment), or NULL */
 } Q8GemmJob;
 
-/* acc[mb][32] (+)= the tiled sums of groups [g0, g1) of activation rows [m0, m0 + mb) against channels [n0, n0 + nc).
- */
+/* acc[mb][32] (+)= the tiled sums of groups [g0, g1) of activation rows [m0, m0 + mb) against channels [n0, n0 + nc);
+ * with job->fresh, group 0 starts the sums instead of adding to them (amx_q8_block_tiled). */
 static void q8_sums_tiled(const Q8GemmJob *job, const int8_t *packed, const float *pscales, int n0, int nc, int m0,
                           int mb, float *acc, int g0, int g1) {
   amx_q8_block_tiled(acc, job->xq + (size_t)m0 * (size_t)job->k, job->xs + (size_t)m0 * (size_t)job->groups,
                      (size_t)job->groups, packed + (size_t)(n0 / 16) * (size_t)job->k * 16,
-                     pscales + (size_t)(n0 / 32) * (size_t)job->groups * 32, mb, nc, job->k, job->gs, g0, g1);
+                     pscales + (size_t)(n0 / 32) * (size_t)job->groups * 32, mb, nc, job->k, job->gs, g0, g1,
+                     job->fresh);
 }
 
 /* acc[mb][32] = the Q8 sums of activation rows [m0, m0 + mb) against weight rows [n0, n0 + nc). */
@@ -1226,7 +1251,8 @@ static void q8_sums(const Q8GemmJob *job, K8Weight w, const int8_t *packed, cons
   const int8_t *x = job->xq + (size_t)m0 * (size_t)job->k;
   const float *xs = job->xs + (size_t)m0 * (size_t)groups;
   if (job->tiled) { /* m0 is a multiple of 32: the block is 32 * k contiguous bytes of the tile order */
-    memset(acc, 0, Q8_MB * 32 * sizeof(float));
+    if (!job->fresh)
+      memset(acc, 0, Q8_MB * 32 * sizeof(float));
     q8_sums_tiled(job, packed, pscales, n0, nc, m0, mb, acc, 0, groups);
     return;
   }
@@ -1332,6 +1358,8 @@ static void q8_gemm_block(const Q8GemmJob *job, const GemmQ8Segment *seg, int n0
  * and a worker holds the accumulators of up to Q8_KB_PIECE blocks across them. */
 enum { Q8_KBLOCK = 2048, Q8_KB_PIECE = 64 };
 
+static int q8_acc_fresh; /* LLAMA_Q8_ACC=fresh (set by gemm_q8_init_env); zeroed (0) is the default */
+
 /* The tiled product in K-blocks: a worker takes up to Q8_KB_PIECE of its blocks at a time and, for each K-block of
  * job->kgroups groups, adds that K-block's sums to every block's FP32 accumulator before moving to the next. Within a
  * K-block the piece's blocks run row block outer (LLAMA_Q8_KB_ORDER=rows): one row block's activation slice (Q8_MB x
@@ -1339,10 +1367,13 @@ enum { Q8_KBLOCK = 2048, Q8_KB_PIECE = 64 };
  * across the row blocks) pass over it. In channel chunk order (the retired =chunks) the whole activation slice of the
  * K-block (m x K-block bytes, 2 MiB at m = 1024) passed between two uses of a row block's slice and came from LLC every
  * time. Each output element still adds its groups in ascending order through the same fma, so the result is bitwise
- * the one-pass kernel's. */
+ * the one-pass kernel's.
+ * Accumulators: LLAMA_Q8_ACC=zeroed (the default) clears two 4 KiB accumulators per block for every piece (the second
+ * one is SwiGLU's gate); =fresh clears nothing, since group 0 writes every element the epilogue reads
+ * (amx_q8_block_tiled), and keeps one per block unless the job has a SwiGLU segment. */
 static void q8_gemm_blocks_kblocked(const Q8GemmJob *job, int first, int last) {
-  const int mblocks = (job->m + Q8_MB - 1) / Q8_MB, per = Q8_MB * 32;
-  const size_t need = (size_t)Q8_KB_PIECE * 2 * (size_t)per;
+  const int mblocks = (job->m + Q8_MB - 1) / Q8_MB, per = Q8_MB * 32, stride = job->accs * per;
+  const size_t need = (size_t)Q8_KB_PIECE * (size_t)stride;
   if (q8_kb_floats < need) {
     free(q8_kb_buffer);
     q8_kb_buffer = aligned_alloc(64, need * sizeof(float));
@@ -1354,7 +1385,8 @@ static void q8_gemm_blocks_kblocked(const Q8GemmJob *job, int first, int last) {
   int next = first, upto = first; /* blocks [first, upto) are stored */
   for (int p0 = first; p0 < last; p0 += Q8_KB_PIECE) {
     const int p1 = last - p0 < Q8_KB_PIECE ? last : p0 + Q8_KB_PIECE;
-    memset(q8_kb_buffer, 0, (size_t)(p1 - p0) * 2 * (size_t)per * sizeof(float));
+    if (!job->fresh)
+      memset(q8_kb_buffer, 0, (size_t)(p1 - p0) * (size_t)stride * sizeof(float));
     /* The piece's blocks with their segments, in the order they run: row block outer. */
     int order[Q8_KB_PIECE], segs[Q8_KB_PIECE], bases[Q8_KB_PIECE], count = 0;
     for (int r = 0; r < mblocks; r++)
@@ -1373,7 +1405,7 @@ static void q8_gemm_blocks_kblocked(const Q8GemmJob *job, int first, int last) {
         const GemmQ8Segment *seg = &job->segment[segs[i]];
         const int chunk = (t - base) / mblocks, n0 = chunk * 32, nc = seg->n - n0 < 32 ? seg->n - n0 : 32,
                   m0 = ((t - base) % mblocks) * Q8_MB, mb = job->m - m0 < Q8_MB ? job->m - m0 : Q8_MB;
-        float *acc = q8_kb_buffer + (size_t)(t - p0) * 2 * (size_t)per, *gate = acc + per;
+        float *acc = q8_kb_buffer + (size_t)(t - p0) * (size_t)stride, *gate = job->accs == 2 ? acc + per : acc;
         if (done) {
           q8_gemm_epilogue(seg, n0, nc, m0, mb, acc, gate);
           continue;
@@ -1475,9 +1507,15 @@ static void q8_gemm_run(Q8GemmBackend backend, const int8_t *xq, const float *xs
                    .backend = backend,
                    .tiled = tiled,
                    .kgroups = k / gs,
+                   .fresh = q8_acc_fresh,
+                   .accs = 2,
                    .hooks = hooks};
   if (tiled && gs <= Q8_KBLOCK && k > Q8_KBLOCK) /* K-blocks of whole groups (per-channel: one group, one pass) */
     job.kgroups = Q8_KBLOCK / gs;
+  for (int s = 0; s < count; s++)
+    job.swiglu |= segments[s].kind == GEMM_SWIGLU;
+  if (job.fresh)
+    job.accs = job.swiglu ? 2 : 1;
   const int chunk_n = backend == Q8_GEMM_AMX ? 32 : 16, mblocks = (m + Q8_MB - 1) / Q8_MB;
   int total = 0;
   for (int s = 0; s < count; s++) {
@@ -1510,6 +1548,15 @@ void k_gemm_q8_interleaved(const int8_t *xq, const float *xs, int m, int k, int 
  * half-step's tile products) or chunk (the kernel on row-major activations). Both give bitwise the same results; chunk
  * is the way back (decision tables in docs/results/prefill-gap.md and docs/results/gs64-gemm.md). */
 void gemm_q8_init_env(void) {
+  /* LLAMA_Q8_ACC: bitwise either way (q8_tiled_rescale). The default is set first, so a report written while fail()
+   * exits reads a valid value from the getter below, which never looks at the environment again. */
+  q8_acc_fresh = 0;
+  const char *acc = getenv("LLAMA_Q8_ACC");
+  if (acc && *acc && strcmp(acc, "zeroed")) {
+    if (strcmp(acc, "fresh"))
+      fail("LLAMA_Q8_ACC must be zeroed or fresh");
+    q8_acc_fresh = 1;
+  }
   const char *order = getenv("LLAMA_Q8_KB_ORDER"); /* rows is the only order left; the name is still accepted */
   if (order && *order && strcmp(order, "rows")) {
     if (!strcmp(order, "chunks"))
@@ -1534,6 +1581,9 @@ const char *k_gemm_q8_kb_order_name(void) {
 }
 const char *k_gemm_q8_mode_name(void) {
   return q8_tiled ? "skewed" : "chunk";
+}
+const char *k_gemm_q8_acc_name(void) {
+  return q8_acc_fresh ? "fresh" : "zeroed";
 }
 
 int k_gemm_q8_tiled_active(void) {
