@@ -740,6 +740,7 @@ static int batch_reduce_mode(void) {
   static int mode = -1;
   if (mode < 0) {
     const char *value = getenv("LLAMA_TP_BATCH_REDUCE");
+    mode = 1; /* fail() exits through the report writer, which names the mode: it must not validate again */
     if (value && !strcmp(value, "wo"))
       fail("LLAMA_TP_BATCH_REDUCE=wo is no longer supported: it was an intermediate step (Wo interleaved, W2 barrier); "
            "interleaved does both, barrier is the way back");
@@ -760,6 +761,7 @@ static int residual_mode(void) {
   static int mode = -1;
   if (mode < 0) {
     const char *value = getenv("LLAMA_TP_RESIDUAL");
+    mode = 0; /* fail() exits through the report writer, which names the mode: it must not validate again */
     if (value && *value && strcmp(value, "full") && strcmp(value, "split"))
       fail("LLAMA_TP_RESIDUAL must be full or split");
     mode = value && !strcmp(value, "split");
@@ -792,7 +794,8 @@ static void residual_setup(Tp *tp) {
 
 /* LLAMA_TP_RESIDUAL=split: socket 0 owns rows [0, cut) of an m-row batch and socket 1 rows [cut, m). The cut is the
  * multiple of 32 nearest m / 2 (ties up), so each socket owns whole 32-row blocks: the row blocks of the GEMM and of
- * the tile-order activations. It is at most m; below 32 rows socket 1 owns the whole batch. */
+ * the tile-order activations. It is at most m: below 32 rows socket 1 owns the whole batch, and at m = 32 socket 0
+ * owns the whole batch and socket 1 none. */
 static void split_rows(int m, int socket, int *r0, int *r1) {
   int cut = (m + 32) / 64 * 32;
   *r0 = socket ? cut : 0;
