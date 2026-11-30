@@ -284,6 +284,15 @@ layer). Partials are double-buffered by generation, so a socket can write the ne
 previous one. Decode uses the per-row flag protocol (section 6, item 6); batched prefill uses the two-barrier protocol, whose
 cost is amortized over M rows.
 
+**The sequence-parallel residual** (`LLAMA_TP_RESIDUAL=split`, two-socket batched W8A8 with the interleaved reduction; the
+default `full` is the form above) keeps each residual row on one socket: socket 0 the rows before the multiple of 32 nearest
+M / 2, socket 1 the rest. Each socket embeds, normalizes and quantizes only its rows, then copies the other socket's int8
+rows and scales into its own buffers (an all-gather, ordered by generation counters), so QKV and W1/W3 see the full input.
+Wo and W2 still produce full partials; each socket adds only the blocks of its own rows (a reduce-scatter). At the end the
+owners of the rows the classifier needs write them into the other socket's residual. Each row gets the same arithmetic as
+with the full residual, so the logits are bitwise equal; `LLAMA_TP_CHECK=1` then compares the gathered W1/W3 inputs of the
+two sockets.
+
 `fail()` sets a process-wide abort flag before exiting, which releases every spin-wait of the teams and the exchange, so a
 failure on one thread cannot hang the others.
 
