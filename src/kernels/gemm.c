@@ -997,10 +997,45 @@ void pack_bf16_vnni_many(const PackBf16 *jobs, int count) {
 /* ---- Q8_0 batched GEMM (C6) ---------------------------------------------------------------------------------------
  */
 
+/* The mirror copy of the quantizers (k_quantize_rows_mirror, k_rmsnorm_quantize_rows_tiled_mirror): values another
+ * socket reads, written with non-temporal stores where the host has them (x86-64 SSE2, on 16-byte aligned spans), so
+ * the remote lines are written without being read for ownership first; plain stores otherwise (other hosts, the
+ * emulated AVX-512 build). The values are the same bytes either way. */
+#if GEMM_AVX512 && !defined(GEMM_EMULATE_AVX512)
+#define MIRROR_STREAMING 1
+#else
+#define MIRROR_STREAMING 0
+#endif
+
+static void mirror_copy(void *dst, const void *src, size_t bytes) {
+#if MIRROR_STREAMING
+  char *d = dst;
+  const char *from = src;
+  size_t head = (16 - (uintptr_t)d % 16) % 16;
+  if (head > bytes)
+    head = bytes;
+  memcpy(d, from, head);
+  d += head, from += head, bytes -= head;
+  for (; bytes >= 16; bytes -= 16, d += 16, from += 16)
+    _mm_stream_si128((__m128i *)d, _mm_loadu_si128((const __m128i *)from));
+  memcpy(d, from, bytes);
+#else
+  memcpy(dst, src, bytes);
+#endif
+}
+
+/* Orders a worker's non-temporal stores before its later stores (the team's done flag), so whoever acquires the end of
+ * the job sees them. */
+static void mirror_fence(void) {
+#if MIRROR_STREAMING
+  _mm_sfence();
+#endif
+}
+
 typedef struct {
   const float *x;
-  int8_t *q;
-  float *s;
+  int8_t *q, *q2;
+  float *s, *s2;
   size_t ldx;
   int n, gs;
 } QuantizeJob;
@@ -1009,13 +1044,27 @@ typedef struct {
 static void quantize_chunks(const void *p, int segment, int first, int last) {
   const QuantizeJob *job = p;
   (void)segment;
-  for (int row = first; row < last; row++)
-    k_quantize(job->q + (size_t)row * (size_t)job->n, job->s + (size_t)row * (size_t)(job->n / job->gs),
-               job->x + (size_t)row * job->ldx, job->n, job->gs);
+  const size_t groups = (size_t)(job->n / job->gs);
+  for (int row = first; row < last; row++) {
+    int8_t *q = job->q + (size_t)row * (size_t)job->n;
+    float *s = job->s + (size_t)row * groups;
+    k_quantize(q, s, job->x + (size_t)row * job->ldx, job->n, job->gs);
+    if (job->q2) {
+      mirror_copy(job->q2 + (size_t)row * (size_t)job->n, q, (size_t)job->n);
+      mirror_copy(job->s2 + (size_t)row * groups, s, groups * sizeof(float));
+    }
+  }
+  if (job->q2)
+    mirror_fence();
 }
 
 void k_quantize_rows(int8_t *q, float *s, const float *x, size_t ldx, int m, int n, int gs) {
-  QuantizeJob job = {x, q, s, ldx, n, gs};
+  k_quantize_rows_mirror(q, s, NULL, NULL, x, ldx, m, n, gs);
+}
+
+void k_quantize_rows_mirror(int8_t *q, float *s, int8_t *q2, float *s2, const float *x, size_t ldx, int m, int n,
+                            int gs) {
+  QuantizeJob job = {x, q, q2, s, s2, ldx, n, gs};
   kernels_parallel_segments(1, &m, quantize_chunks, &job);
 }
 
@@ -1024,8 +1073,8 @@ enum { Q8_TILED_PIECE = 2048 }; /* values quantized per k_quantize call of the t
 typedef struct {
   const float *x, *weight; /* weight: the RMSNorm applied first (k_rmsnorm_quantize_rows_tiled), else NULL */
   float *xb;               /* the normalised rows, still written for the FP32 consumers */
-  int8_t *q;
-  float *s, eps;
+  int8_t *q, *q2;          /* q2: the mirror (k_rmsnorm_quantize_rows_tiled_mirror), or NULL */
+  float *s, *s2, eps;
   size_t ldx;
   int n, gs, pieces, span;
 } QuantizeTiledJob;
@@ -1034,12 +1083,17 @@ typedef struct {
  * call on the whole row), each 64-byte step then stored at its place in the tile order. `piece` holds span values. */
 static void quantize_tiled_piece(const QuantizeTiledJob *job, int8_t *piece, const float *x, int row, int k0) {
   const size_t ksteps = (size_t)job->n / 64;
-  int8_t *block = job->q + ((size_t)row / 32 * 2 + (size_t)row % 32 / 16) * ksteps * 1024 + (size_t)(row % 16) * 64;
+  const size_t at = ((size_t)row / 32 * 2 + (size_t)row % 32 / 16) * ksteps * 1024 + (size_t)(row % 16) * 64;
+  const size_t sat = (size_t)row * (size_t)(job->n / job->gs) + (size_t)(k0 / job->gs);
   int len = job->n - k0 < job->span ? job->n - k0 : job->span;
-  k_quantize(piece, job->s + (size_t)row * (size_t)(job->n / job->gs) + (size_t)(k0 / job->gs), x + (size_t)k0, len,
-             job->gs);
+  k_quantize(piece, job->s + sat, x + (size_t)k0, len, job->gs);
   for (int t = 0; t < len / 64; t++)
-    memcpy(block + ((size_t)k0 / 64 + (size_t)t) * 1024, piece + (size_t)t * 64, 64);
+    memcpy(job->q + at + ((size_t)k0 / 64 + (size_t)t) * 1024, piece + (size_t)t * 64, 64);
+  if (!job->q2)
+    return;
+  for (int t = 0; t < len / 64; t++)
+    mirror_copy(job->q2 + at + ((size_t)k0 / 64 + (size_t)t) * 1024, piece + (size_t)t * 64, 64);
+  mirror_copy(job->s2 + sat, job->s + sat, (size_t)(len / job->gs) * sizeof(float));
 }
 
 /* The int8 staging of one piece: on the stack, or on the heap for a group wider than Q8_TILED_PIECE (per-channel
@@ -1063,6 +1117,8 @@ static void quantize_tiled_chunks(const void *p, int segment, int first, int las
     int row = c / job->pieces, k0 = c % job->pieces * job->span;
     quantize_tiled_piece(job, piece, job->x + (size_t)row * job->ldx, row, k0);
   }
+  if (job->q2)
+    mirror_fence();
   if (piece != local)
     free(piece);
 }
@@ -1079,6 +1135,8 @@ static void rmsnorm_quantize_tiled_chunks(const void *p, int segment, int first,
     for (int k0 = 0; k0 < job->n; k0 += job->span)
       quantize_tiled_piece(job, piece, xb, row, k0);
   }
+  if (job->q2)
+    mirror_fence();
   if (piece != local)
     free(piece);
 }
@@ -1102,8 +1160,13 @@ void k_quantize_rows_tiled(int8_t *q, float *s, const float *x, size_t ldx, int 
 
 void k_rmsnorm_quantize_rows_tiled(int8_t *q, float *s, float *xb, const float *x, const float *weight, int m, int n,
                                    float eps, int gs) {
+  k_rmsnorm_quantize_rows_tiled_mirror(q, s, NULL, NULL, xb, x, weight, m, n, eps, gs);
+}
+
+void k_rmsnorm_quantize_rows_tiled_mirror(int8_t *q, float *s, int8_t *q2, float *s2, float *xb, const float *x,
+                                          const float *weight, int m, int n, float eps, int gs) {
   QuantizeTiledJob job = quantize_tiled_job(q, s, x, (size_t)n, n, gs);
-  job.xb = xb, job.weight = weight, job.eps = eps;
+  job.xb = xb, job.weight = weight, job.eps = eps, job.q2 = q2, job.s2 = s2;
   kernels_parallel_segments(1, &m, rmsnorm_quantize_tiled_chunks, &job);
 }
 

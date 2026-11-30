@@ -17,8 +17,8 @@
 
 enum { SOCKETS = 2, SPIN_LIMIT = 2048 };
 /* Per-socket profile slots: the engine's phases, then the projections that end in a reduction, timed on their own, and
- * with LLAMA_TP_RESIDUAL=split the all-gather of the quantized rows (gather; gather_wait is its share spent waiting for
- * the other socket). */
+ * with LLAMA_TP_RESIDUAL=split the all-gather of the quantized rows (gather: the norm, quantize and push of the own
+ * rows plus the waits for the other socket; gather_wait: those waits). */
 enum { TP_WO_MM = PHASE_COUNT, TP_W2_MM, TP_GATHER, TP_GATHER_WAIT, TP_SLOTS };
 
 typedef enum {
@@ -148,10 +148,11 @@ struct Tp {
   float *batch_logits;
   /* LLAMA_TP_RESIDUAL=split (sequence-parallel residual): whether this batch runs it (set before CMD_FORWARD_BATCH),
    * whether this model can (residual_setup), and the cross-socket counters of its all-gathers: published[s] = g when
-   * socket s's own rows of gather g are quantized, copied[s] = g when socket s holds the peer's rows of gather g (the
-   * peer may overwrite them after), shared[s] = g when socket s wrote the rows the peer's classifier needs. */
+   * socket s wrote its own rows of gather g into both sockets' buffers, consumed[s] = g when the GEMM of socket s that
+   * read gather g has joined (the peer may then write gather g + 1 into it), shared[s] = g when socket s wrote the rows
+   * the peer's classifier needs. */
   int bsplit, split_ok;
-  TpFlag published[SOCKETS], copied[SOCKETS], shared[SOCKETS];
+  TpFlag published[SOCKETS], consumed[SOCKETS], shared[SOCKETS];
   /* Coordination with the socket-1 coordinator thread. */
   pthread_t thread;
   int started;
@@ -1063,58 +1064,59 @@ static void copy_spans(const void *p, int worker, int workers) {
   }
 }
 
-/* RMSNorm and quantization of this socket's own rows, then the all-gather of the peer's quantized rows and scales into
- * this socket's xq/xs, so QKV and W1/W3 run on the full M-row input. The peer's rows are copied once, read from its
- * buffers and written locally, rather than read in place by the GEMM: every GEMM member re-reads its activation slice
- * once per piece of blocks, which in place would cross the sockets many times over. Rows start on a 32-row block, so
- * the tile-order offset of row r0 is r0 * dim (gemm.h); a partial last block is copied whole (its padding rows are
- * never stored by the GEMM). Each row's values come from its owner's k_rmsnorm and k_quantize of the same residual row,
- * the arithmetic of the full residual, so xq/xs are bitwise the same. Three counters order the two sockets: this
- * socket overwrites its rows of gather g only once the peer copied those of gather g - 1, publishes its rows, and
- * copies the peer's once they are published. Returns 0 on abort. */
+/* RMSNorm and quantization of this socket's own rows, which the same team job also writes into the peer's xq/xs (an
+ * all-gather by push), so QKV and W1/W3 run on the full M-row input on both sockets. Each worker writes the int8 values
+ * and scales it just produced, still in its caches, with non-temporal stores, and fences them before it leaves the job
+ * (k_rmsnorm_quantize_rows_tiled_mirror, k_quantize_rows_mirror). Pulling the rows after the job measured about
+ * 14 GB/s: the lines are dirty in the owner's caches, and the copy was one more team job per gather. Rows start on a
+ * 32-row block, so the tile-order offset of row r0 is r0 * dim in both buffers (gemm.h); only the m rows are written,
+ * the padding rows of a partial last block are never stored by the GEMM. Each row's values come from its owner's
+ * k_rmsnorm and k_quantize of the same residual row, the arithmetic of the full residual: xq/xs are bitwise equal.
+ *
+ * Order (gather g): this socket writes into the peer's buffers only once the peer published consumed >= g - 1, that is
+ * once the peer's GEMM that read gather g - 1 (QKV or W1/W3) has joined; after the job it publishes published = g, and
+ * its own GEMM starts once the peer published g. The team join orders the workers' fenced stores before the leader's
+ * release. Returns 0 on abort. */
 static int norm_quantize_split(Tp *tp, TpSocket *sk, int s, const float *weight) {
-  const TpSocket *peer = &tp->s[1 - s];
-  int m = tp->bcount, dim = tp->c.dim, gs = tp_group(tp, dim), groups = dim / gs, r0, r1, p0, p1, ok;
+  TpSocket *peer = &tp->s[1 - s];
+  int m = tp->bcount, dim = tp->c.dim, gs = tp_group(tp, dim), groups = dim / gs, r0, r1, ok;
   split_rows(m, s, &r0, &r1);
-  split_rows(m, 1 - s, &p0, &p1);
   unsigned g = ++sk->gathers;
   double t0 = profile_enabled ? monotonic_seconds() : 0.0;
-  SPROFILE(PHASE_QUANTIZE, ok = wait_flag(&tp->copied[1 - s], g - 1));
+  SPROFILE(PHASE_QUANTIZE, ok = wait_flag(&tp->consumed[1 - s], g - 1));
   if (!ok)
     return 0;
   double t1 = profile_enabled ? monotonic_seconds() : 0.0;
   size_t at = (size_t)r0 * (size_t)dim, sat = (size_t)r0 * (size_t)groups;
   if (r1 > r0) {
     if (tp->tiled)
-      SPROFILE(PHASE_QUANTIZE, k_rmsnorm_quantize_rows_tiled(sk->xq + at, sk->xs + sat, sk->xb + at, sk->x + at, weight,
-                                                             r1 - r0, dim, tp->c.norm_eps, gs));
+      SPROFILE(PHASE_QUANTIZE,
+               k_rmsnorm_quantize_rows_tiled_mirror(sk->xq + at, sk->xs + sat, peer->xq + at, peer->xs + sat,
+                                                    sk->xb + at, sk->x + at, weight, r1 - r0, dim, tp->c.norm_eps, gs));
     else {
       SPROFILE(PHASE_RMSNORM, rmsnorm_rows(tp, sk->xb + at, sk->x + at, weight, r1 - r0));
-      SPROFILE(PHASE_QUANTIZE, k_quantize_rows(sk->xq + at, sk->xs + sat, sk->xb + at, (size_t)dim, r1 - r0, dim, gs));
+      SPROFILE(PHASE_QUANTIZE, k_quantize_rows_mirror(sk->xq + at, sk->xs + sat, peer->xq + at, peer->xs + sat,
+                                                      sk->xb + at, (size_t)dim, r1 - r0, dim, gs));
     }
   }
   atomic_store_explicit(&tp->published[s].value, g, memory_order_release);
-  double t2 = profile_enabled ? monotonic_seconds() : 0.0, t3 = t2;
+  double t2 = profile_enabled ? monotonic_seconds() : 0.0;
   SPROFILE(PHASE_QUANTIZE, ok = wait_flag(&tp->published[1 - s], g));
   if (!ok)
     return 0;
-  if (profile_enabled)
-    t3 = monotonic_seconds();
-  if (p1 > p0) {
-    size_t q0 = (size_t)p0 * (size_t)dim, q1 = (size_t)(tp->tiled ? (p1 + 31) / 32 * 32 : p1) * (size_t)dim;
-    size_t s0 = (size_t)p0 * (size_t)groups, sbytes = (size_t)(p1 - p0) * (size_t)groups * sizeof(float);
-    CopyJob job = {{(char *)(sk->xq + q0), (char *)(sk->xs + s0)},
-                   {(const char *)(peer->xq + q0), (const char *)(peer->xs + s0)},
-                   {q1 - q0, sbytes}};
-    SPROFILE(PHASE_QUANTIZE, team_run(sk->team, copy_spans, &job));
-  }
-  atomic_store_explicit(&tp->copied[s].value, g, memory_order_release);
   if (profile_enabled) {
-    double *slot = tp->prof[s][profile_stage];
-    slot[TP_GATHER] += (t1 - t0) + (monotonic_seconds() - t2);
+    double *slot = tp->prof[s][profile_stage], t3 = monotonic_seconds();
+    slot[TP_GATHER] += t3 - t0;
     slot[TP_GATHER_WAIT] += (t1 - t0) + (t3 - t2);
   }
   return !workers_aborted();
+}
+
+/* LLAMA_TP_RESIDUAL=split: the GEMM that read this socket's xq/xs of its latest gather (QKV or W1/W3) has joined, so
+ * the peer may write its rows of the next gather. */
+static void split_consumed(Tp *tp, TpSocket *sk, int s) {
+  if (tp->bsplit)
+    atomic_store_explicit(&tp->consumed[s].value, sk->gathers, memory_order_release);
 }
 
 /* Before the classifier: each socket's vocabulary shard needs the final residual of the rows it classifies (the last
@@ -1149,12 +1151,20 @@ static uint64_t hash_bytes(uint64_t h, const void *p, size_t n) {
 }
 
 /* LLAMA_TP_CHECK under LLAMA_TP_RESIDUAL=split: each residual row lives on one socket, so the sockets compare the
- * gathered input of W1/W3 instead (quantized rows, whole tile-order blocks, and their scales), which must be the same
- * bytes on both. */
+ * gathered input of W1/W3 instead (the m quantized rows, without the padding rows of the tile order, and their scales),
+ * which must be the same bytes on both. Taken before the socket publishes that W1/W3 consumed it. */
 static uint64_t hash_gathered(const Tp *tp, const TpSocket *sk) {
   int m = tp->bcount, dim = tp->c.dim, groups = dim / tp_group(tp, dim);
-  size_t rows = (size_t)(tp->tiled ? (m + 31) / 32 * 32 : m);
-  uint64_t h = hash_bytes(1469598103934665603ull, sk->xq, rows * (size_t)dim);
+  uint64_t h = 1469598103934665603ull;
+  if (!tp->tiled)
+    h = hash_bytes(h, sk->xq, (size_t)m * (size_t)dim);
+  else
+    for (int r = 0; r < m; r++)
+      for (size_t t = 0; t < (size_t)dim / 64; t++)
+        h = hash_bytes(h,
+                       sk->xq + ((size_t)r / 32 * 2 + (size_t)r % 32 / 16) * ((size_t)dim / 64) * 1024 + t * 1024 +
+                           (size_t)(r % 16) * 64,
+                       64);
   return hash_bytes(h, sk->xs, (size_t)m * (size_t)groups * sizeof(float));
 }
 
@@ -1204,6 +1214,7 @@ static void forward_batch(Tp *tp, int s) {
                                .kind = GEMM_STORE}};
       const Shard *const split_qkv[3] = {wq, wk, wv};
       SPROFILE(PHASE_QKV, gemm_q8_rows(tp, sk->xq, sk->xs, dim, qkv, split_qkv, NULL, 3));
+      split_consumed(tp, sk, s);
     } else {
       GemmSegment qkv[3] = {{.c = sk->q, .ldc = ql, .w = wq->q, .ldw = wq->ld, .n = ql, .kind = GEMM_STORE},
                             {.c = kd, .ldc = kvl, .w = wk->q, .ldw = wk->ld, .n = kvl, .kind = GEMM_STORE},
@@ -1244,6 +1255,9 @@ static void forward_batch(Tp *tp, int s) {
                           .n = hidden_l,
                           .kind = GEMM_SWIGLU};
       SPROFILE(PHASE_W1_W3, gemm_q8_rows(tp, sk->xq, sk->xs, dim, &up, &w1, &w3, 1));
+      if (tp->bsplit && sk->debug_hash) /* before the peer may write the next gather into xq */
+        sk->debug_hash[l] = hash_gathered(tp, sk);
+      split_consumed(tp, sk, s);
       SPROFILE(PHASE_QUANTIZE, quantize_batch(tp, sk->aq, sk->as, sk->hb, (size_t)hidden_l, hidden_l));
     } else {
       GemmSegment up = {.c = sk->hb, .ldc = hidden_l, .w = w1->q, .w3 = w3->q, .ldw = w1->ld, .n = hidden_l,
@@ -1256,8 +1270,8 @@ static void forward_batch(Tp *tp, int s) {
                                                  packed_scales(sk, l, 5), TP_W2_MM));
     if (!ok)
       return;
-    if (sk->debug_hash)
-      sk->debug_hash[l] = tp->bsplit ? hash_gathered(tp, sk) : hash_floats(sk->x, (size_t)m * dim);
+    if (sk->debug_hash && !tp->bsplit)
+      sk->debug_hash[l] = hash_floats(sk->x, (size_t)m * dim);
   }
   if (tp->bwant == LOGITS_NONE)
     return;
@@ -2383,7 +2397,8 @@ void tp_set_exchange_timing(Tp *tp, int enabled) {
  * batched wo_mm/w2_mm are the whole fused job and the `exchange` line holds the leader's flag checks (in place of
  * straggler), its waits for peer blocks after its range (peer), its adds (add) and its wait for the rest of the team
  * (close). With LLAMA_TP_RESIDUAL=split those cover this socket's own rows only, and `gather` is the all-gather of the
- * quantized rows before QKV and W1/W3 (inside `quantize`), `gather_wait` its time waiting for the other socket. */
+ * quantized rows before QKV and W1/W3 (inside `quantize`): the norm and quantize job of the own rows, which pushes them
+ * into the other socket's buffers too, plus `gather_wait`, its time waiting for the other socket. */
 static void log_profile(const Tp *tp) {
   static const char *const names[TP_SLOTS] = {"embedding", "rope_table", "rmsnorm", "quantize",   "qkv", "rope",
                                               "kv_store",  "attention",  "wo",      "w1_w3",      "w2",  "classifier",
