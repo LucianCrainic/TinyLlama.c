@@ -604,6 +604,46 @@ class TensorParallelTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('LLAMA_Q8_KB_ORDER=chunks is no longer supported', result.stderr)
 
+    def test_amx_int8_tiled_blocking_knobs_are_bitwise(self):
+        """LLAMA_Q8_ACC=zeroed|fresh and LLAMA_Q8_PIECE=64|fit (with LLAMA_Q8_L2_KIB) only move data in the tiled
+        AMX-INT8 GEMM: the logits are bitwise the defaults' on one and two sockets (the fixture's K <= 2048 runs the
+        one-pass driver, where fresh drops the accumulator memset; the K-blocked pieces are covered by test-q8-emul). The
+        values are reported in build.q8_acc, build.q8_piece and build.q8_l2_kib; bad values fail, and the --json report
+        of that failure is still written (the getters do not validate again)."""
+        self.need('probe-int8-amx-emul')
+        tokens = [65 + (i * 7) % 20 for i in range(33)]
+        args = dict(tokens=tokens, binary='probe-int8-amx-emul', LLAMA_KERNELS='amx', LLAMA_PREFILL_LOGITS='all',
+                    LLAMA_PREFILL_BATCH='32')
+        for sockets in (1, 2):
+            reference = self.probe('int8', 'wide', 'batch', sockets, **args)
+            for acc, piece, budget in (('fresh', '64', ''), ('zeroed', 'fit', '64'), ('fresh', 'fit', '1280')):
+                with self.subTest(sockets=sockets, acc=acc, piece=piece, budget=budget):
+                    self.assertEqual(reference, self.probe('int8', 'wide', 'batch', sockets, LLAMA_Q8_ACC=acc,
+                                                           LLAMA_Q8_PIECE=piece, LLAMA_Q8_L2_KIB=budget, **args))
+        build = self.report('runq', 'int8.bin', sockets=1, fixture='wide', binary='runq-amx-emul', full=True,
+                            LLAMA_KERNELS='amx', LLAMA_PREFILL_BATCH='4')['build']
+        self.assertEqual((build['q8_acc'], build['q8_piece'], build['q8_l2_kib']), ('zeroed', '64', 1280))
+        build = self.report('runq', 'int8.bin', sockets=1, fixture='wide', binary='runq-amx-emul', full=True,
+                            LLAMA_KERNELS='amx', LLAMA_PREFILL_BATCH='4', LLAMA_Q8_ACC='fresh', LLAMA_Q8_PIECE='fit',
+                            LLAMA_Q8_L2_KIB='768')['build']
+        self.assertEqual((build['q8_acc'], build['q8_piece'], build['q8_l2_kib']), ('fresh', 'fit', 768))
+        directory = self.fixtures['wide']
+        path = Path(self.temp.name)/'report-blocking-error.json'
+        for knob, value, message in (('LLAMA_Q8_ACC', 'bogus', 'LLAMA_Q8_ACC must be zeroed or fresh'),
+                                     ('LLAMA_Q8_PIECE', '128', 'LLAMA_Q8_PIECE must be 64 or fit'),
+                                     ('LLAMA_Q8_L2_KIB', '32', 'LLAMA_Q8_L2_KIB must be an integer in 64..65536'),
+                                     ('LLAMA_Q8_L2_KIB', '+1280', 'LLAMA_Q8_L2_KIB must be an integer in 64..65536')):
+            with self.subTest(knob=knob, value=value):
+                path.unlink(missing_ok=True)
+                result = subprocess.run([str(BUILD/'runq-amx-emul'), str(directory/'int8.bin'), '-z',
+                                         str(directory/'tokenizer.bin'), '-i', 'A', '-t', '0', '--json', str(path)],
+                                        capture_output=True, text=True, timeout=60, env=environment(1, **{knob: value}))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                data = json.loads(path.read_text())
+                self.assertEqual(data['status'], 'error')
+                self.assertIn(message, data['error'])
+
     @heavy
     def test_amx_int8_gs32_half_tiles(self):
         """Group size 32 (the Q8_0 GGUF block) on AMX-INT8 with half-shape tiles: the tile kernel runs (packed copies on
