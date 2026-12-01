@@ -64,6 +64,7 @@ class TensorParallelTests(unittest.TestCase):
             command = [exe, 'generate', str(model), '16', *map(str, tokens)]
         result = subprocess.run(command, capture_output=True, timeout=120, env=environment(sockets, threads, **extra))
         self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.stderr = result.stderr
         return result.stdout
 
     def logits(self, *args, **kwargs):
@@ -684,6 +685,93 @@ class TensorParallelTests(unittest.TestCase):
                                 env=environment(2, LLAMA_TP_BATCH_REDUCE='wo'))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('LLAMA_TP_BATCH_REDUCE=wo is no longer supported', result.stderr)
+
+    def test_sequence_parallel_residual_is_bitwise_the_full_one(self):
+        """LLAMA_TP_RESIDUAL=split (each socket keeps its own rows of the two-socket batched W8A8 residual, all-gathers the
+        quantized rows before QKV and W1/W3 and adds only its own rows of the Wo/W2 partials) gives bitwise the logits of
+        the full residual: microbatches of 5 (last-row logits of a small batch), 31 (socket 1 owns every row), 32 (socket 0 owns
+        every row and pushes the classifier row), 33 and 63 (socket 0 owns one block), 86 and 100 (a partial last block),
+        1024, and prompts of two or more microbatches with a tail; the tiled AMX kernel, the chunk kernel and
+        the portable GEMM; thread counts that split the blocks unevenly; every split run must show the gather in its profile (a
+        silent fallback to full cannot pass). Decode after a split prefill (the probe's tail and generate modes) is
+        byte-identical too. LLAMA_TP_CHECK compares the gathered W1/W3 inputs of both sockets. The knob is reported in build.tp_residual, validated, takes the gather (LLAMA_PROFILE), and the
+        barrier reduction keeps the full residual, and a bad value fails promptly even with --json (the report writer
+        names the mode while the process exits)."""
+        self.need('probe-int8-amx-emul')
+        self.need('runq-amx-emul')
+        root = Path(self.temp.name)
+        long = {'wide-long': (TP_WIDE_CONFIG, 64), 'shared-long': (TP_CONFIG, 4)}
+        for name, (config, gs) in long.items():
+            if name not in self.fixtures:
+                self.fixtures[name] = create(root/name, config=config[:6] + (2048,), gs=gs)
+        amx = ('wide-long', 'probe-int8-amx-emul', {'LLAMA_KERNELS': 'amx'})
+        cases = [(amx, threads) for threads in (2, 5)]
+        cases += [(('wide-long', 'probe-int8-amx-emul', {'LLAMA_KERNELS': 'amx', 'LLAMA_Q8_GEMM': 'chunk'}), 3),
+                  (('shared-long', None, {'LLAMA_PREFILL_GEMM': 'on'}), 3)]
+        # (prompt, microbatch, all-position logits)
+        prompts = [(5, 5, False), (31, 31, True), (32, 32, False), (32, 32, True), (33, 33, False), (63, 63, False),
+                   (63, 63, True), (86, 86, True), (100, 100, True), (90, 64, True), (1024, 1024, False),
+                   (1100, 1024, False)]
+        for (fixture, binary, knobs), threads in cases:
+            config = TP_WIDE_CONFIG if fixture == 'wide-long' else TP_CONFIG
+            for prompt, batch, all_rows in prompts:
+                with self.subTest(fixture=fixture, knobs=knobs, threads=threads, prompt=prompt, batch=batch):
+                    args = dict(tokens=[65 + (i * 7) % 20 for i in range(prompt)], binary=binary,
+                                LLAMA_PREFILL_BATCH=str(batch), LLAMA_TP_CHECK='1', **knobs)
+                    if all_rows:
+                        args['LLAMA_PREFILL_LOGITS'] = 'all'
+                    full = self.probe('int8', fixture, 'batch', 2, threads, **args)
+                    split = self.probe('int8', fixture, 'batch', 2, threads, LLAMA_TP_RESIDUAL='split',
+                                       LLAMA_PROFILE='1', **args)
+                    self.assertIn(b' gather=', self.stderr, 'split fell back to the full residual')
+                    self.assertEqual(len(full), (prompt if all_rows else 1) * config[5] * 4)
+                    self.assertEqual(full, split)
+        # decode after a split batched prefill: a per-token tail and greedy generation, both read the gathered K/V
+        tokens = [65 + (i * 7) % 20 for i in range(70)]
+        for mode, argument in (('tail', ['3']), ('generate', [])):
+            args = dict(tokens=tokens, binary='probe-int8-amx-emul', LLAMA_KERNELS='amx', LLAMA_PREFILL_BATCH='64')
+            with self.subTest(mode=mode):
+                full = self.probe('int8', 'wide-long', mode, 2, **{**args, 'tokens': argument + tokens})
+                split = self.probe('int8', 'wide-long', mode, 2, LLAMA_TP_RESIDUAL='split', LLAMA_PROFILE='1',
+                                   **{**args, 'tokens': argument + tokens})
+                self.assertIn(b' gather=', self.stderr)
+                self.assertTrue(full)
+                self.assertEqual(full, split)
+        directory = self.fixtures['wide']
+
+        def runq(**extra):
+            return subprocess.run([str(BUILD/'runq-amx-emul'), str(directory/'int8.bin'), '-z',
+                                   str(directory/'tokenizer.bin'), '-i', 'ABCDEFGHIJ', '-t', '0'], capture_output=True,
+                                  text=True, timeout=60,
+                                  env=environment(2, LLAMA_KERNELS='amx', LLAMA_PREFILL_BATCH='8', LLAMA_PROFILE='1',
+                                                  **extra))
+        for mode, gathered in (('full', False), ('split', True)):
+            result = runq(LLAMA_TP_RESIDUAL=mode)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(' gather=' in result.stderr, gathered, mode)
+        result = runq(LLAMA_TP_RESIDUAL='split', LLAMA_TP_BATCH_REDUCE='barrier')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(' gather=', result.stderr)
+        self.assertIn('LLAMA_TP_RESIDUAL=split: the batched forward keeps the full residual (LLAMA_TP_BATCH_REDUCE=barrier)',
+                      result.stderr)
+        args = dict(tokens=[65 + (i * 7) % 20 for i in range(33)], binary='probe-int8-amx-emul', LLAMA_KERNELS='amx',
+                    LLAMA_PREFILL_BATCH='32', LLAMA_PREFILL_LOGITS='all', LLAMA_TP_BATCH_REDUCE='barrier')
+        self.assertEqual(self.probe('int8', 'wide', 'batch', 2, LLAMA_TP_RESIDUAL='split', **args),
+                         self.probe('int8', 'wide', 'batch', 2, **args))
+        self.assertEqual(self.report('runq', 'int8.bin', full=True)['build']['tp_residual'], 'full')
+        self.assertEqual(self.report('runq', 'int8.bin', full=True, LLAMA_PREFILL_BATCH='4',
+                                     LLAMA_TP_RESIDUAL='split')['build']['tp_residual'], 'split')
+        result = runq(LLAMA_TP_RESIDUAL='bogus')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_TP_RESIDUAL must be full or split', result.stderr)
+        # with --json the exit handler writes the report, which names the mode: that must not hang
+        for knob, value in (('LLAMA_TP_RESIDUAL', 'bogus'), ('LLAMA_TP_BATCH_REDUCE', 'bogus')):
+            path = Path(self.temp.name)/'bad-knob.json'
+            result = subprocess.run([str(BUILD/'runq'), str(directory/'int8.bin'), '-z', str(directory/'tokenizer.bin'),
+                                     '-i', 'A', '-t', '0', '--json', str(path)], capture_output=True, text=True,
+                                    timeout=20, env=environment(2, **{knob: value}))
+            self.assertNotEqual(result.returncode, 0, knob)
+            self.assertIn(f'{knob} must be', result.stderr)
 
     def test_amx_bf16_attention_on_one_and_two_sockets(self):
         """LLAMA_ATTN=amx (BF16 tile products, prefill only): each socket packs its own KV heads into the BF16 copy

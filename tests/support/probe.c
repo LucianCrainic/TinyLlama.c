@@ -1,5 +1,6 @@
 /* Small subprocess bridge for numerical validation; no sampling or printing
  * transformations are applied to the forward logits. */
+#include "core/profile.h"
 #include "core/runtime.h"
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +30,9 @@ static char *text_argument(const char *arg) {
  * their KV and attention-workspace sizing, and with it their results bit for bit. */
 static void load(Model *model, const char *path, long positions) {
   engine_load_context(model, path, positions > 4096 ? (int)(positions < 1L << 30 ? positions : 1L << 30) : 0);
+  /* LLAMA_PROFILE=1 logs the per-phase times of a two-socket run when the model is freed, as in the applications */
+  profile_init();
+  engine_set_profiling(model, profile_enabled);
 }
 
 int main(int argc, char **argv) {

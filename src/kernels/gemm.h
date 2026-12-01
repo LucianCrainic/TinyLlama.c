@@ -127,6 +127,11 @@ typedef enum { Q8_GEMM_PORTABLE, Q8_GEMM_AVX512, Q8_GEMM_AMX } Q8GemmBackend;
 /* Quantizes m rows of n values (row stride ldx) with k_quantize per row, in parallel: row r of q (stride n) and of s
  * (stride n / gs) is bitwise what the per-token path produces. */
 void k_quantize_rows(int8_t *q, float *s, const float *x, size_t ldx, int m, int n, int gs);
+/* k_quantize_rows that also writes each row's int8 values and scales, as soon as they are made, to q2/s2 (same layout;
+ * another socket's buffers, LLAMA_TP_RESIDUAL=split): non-temporal stores where the host has them, plain stores
+ * otherwise, and each worker fences its stores before it leaves the job, so the end of the team job orders them. */
+void k_quantize_rows_mirror(int8_t *q, float *s, int8_t *q2, float *s2, const float *x, size_t ldx, int m, int n,
+                            int gs);
 /* C[m][n] (op)= Xq[m][k] . Wq[n][k]^T with activation scales xs[m][k / gs]; xq and xs are dense (row strides k and
  * k / gs). For AMX, xq must be readable up to the next multiple of 32 rows. Segments share the activations. */
 void k_gemm_q8(const int8_t *xq, const float *xs, int m, int k, int gs, const GemmQ8Segment *segments, int count);
@@ -158,6 +163,10 @@ void k_quantize_rows_tiled(int8_t *q, float *s, const float *x, size_t ldx, int 
 /* k_rmsnorm_rows (rows of n, stride n) into xb, then k_quantize_rows_tiled of xb, in one pass over the rows. */
 void k_rmsnorm_quantize_rows_tiled(int8_t *q, float *s, float *xb, const float *x, const float *weight, int m, int n,
                                    float eps, int gs);
+/* The same with a mirror, as k_quantize_rows_mirror: every 64-byte tile-order step and its scales also go to q2/s2 at
+ * the same offsets. Only the m rows are written; the padding rows of a partial last block are left as they are. */
+void k_rmsnorm_quantize_rows_tiled_mirror(int8_t *q, float *s, int8_t *q2, float *s2, float *xb, const float *x,
+                                          const float *weight, int m, int n, float eps, int gs);
 /* k_gemm_q8 on tile-ordered activations; every segment needs pw/pws (and pw3/pws3 for GEMM_SWIGLU) and AMX. */
 void k_gemm_q8_tiled(const int8_t *xq, const float *xs, int m, int k, int gs, const GemmQ8Segment *segments, int count);
 

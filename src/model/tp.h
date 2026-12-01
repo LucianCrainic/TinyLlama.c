@@ -16,7 +16,8 @@
  * socket 1 (worker 0 of team 1). Each coordinator drives its team with the ordinary kernels (kernels_set_thread_team),
  * the two meet in exchange_reduce_add after Wo and W2, and the classifier writes each socket's vocabulary range
  * into one logits buffer. Both residual copies stay bitwise identical (the operand order of the reduction is fixed);
- * LLAMA_TP_CHECK=1 compares them after every layer. */
+ * LLAMA_TP_CHECK=1 compares them after every layer (with LLAMA_TP_RESIDUAL=split, the gathered W1/W3 inputs of a
+ * batch). */
 typedef struct Tp Tp;
 
 /* Packed copies of the seven per-layer matrices of every shard for the AMX tiles (D1), built at load into a ROLE_PACKED
@@ -36,6 +37,12 @@ int tp_check_topology(const char *placement);
  * two-socket batched W8A8 Wo and W2 partials into the residual while the projection still runs, "barrier" reduces after
  * the whole projection (the way back). Bitwise the same residual in both modes. */
 const char *tp_batch_reduce_name(void);
+/* LLAMA_TP_RESIDUAL validated, resolved once per process: "full" (the default) keeps every residual row on both sockets
+ * of the batched forward; "split" (the sequence-parallel residual, two-socket W8A8 with the interleaved reduction)
+ * keeps each row on one socket, all-gathers the quantized rows before QKV and W1/W3 and reduce-scatters Wo and W2.
+ * Bitwise the same logits in both modes; configurations that cannot split (one socket, FP32, the barrier reduction,
+ * row-split Wo/W2) keep the full residual. */
+const char *tp_residual_name(void);
 
 /* Plans the shards, reserves and loads the regions, and starts the socket-1 coordinator. The pool must hold two
  * teams. `quantized` selects the Q8_0 path with group size gs; fp32_activations is W8A32 (LLAMA_Q8_ACTIVATIONS=fp32).
