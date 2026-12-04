@@ -7,13 +7,14 @@
  *   test-workers bench-barrier [ROUNDS] per-barrier cost for team sizes 2..N (measurement, not a test)
  *   test-workers exchange GENS [T0 T1 E]   cross-socket reduction stress, bitwise against a serial reference
  *   test-workers exchange GENS T0,T1,... [E [GROUP]]   the same on one rank per listed team (a comma selects this form;
- *                                      "3," is one team) in groups of GROUP ranks, in all three forms, mixed magnitudes
+ *                                      "3," is one team) in groups of GROUP ranks, in all four forms (the three flat
+ *                                      ones and two-level), mixed magnitudes
  *   test-workers bench-exchange [GENS] [T] one reduction's latency (median, p99) for decode and prefill sizes
  *   test-workers exchange-fail-worker      a socket-1 worker calls fail() mid-generation: exit, not hang
  *   test-workers exchange-fail-leader      the socket-0 coordinator calls fail() while socket 1 waits for it */
 #include "system/workers.h"
-#include "system/numa.h"
 #include "core/runtime.h"
+#include "system/numa.h"
 #include <assert.h>
 #include <pthread.h>
 #include <sched.h>
@@ -256,7 +257,7 @@ static float fixed_order_total(const float *v, int ranks, int group) {
   return total;
 }
 
-enum { FORM_BARRIER, FORM_FLAGS, FORM_BLOCKS };
+enum { FORM_BARRIER, FORM_FLAGS, FORM_BLOCKS, FORM_TWO_LEVEL };
 
 typedef struct {
   Exchange *exchange;
@@ -265,7 +266,8 @@ typedef struct {
   unsigned delay_permille, delay_us; /* chance per protocol step and longest sleep */
   int fail_at, fail_worker;          /* generation at which to call fail(); fail_worker -1 = the coordinator */
   /* FORM_FLAGS: rows produced in interleaved chunks, no team barrier. FORM_BLOCKS: blocks stored in interleaved order,
-   * each member adding its own stored blocks once every other rank stored them (exchange_add_span). */
+   * each member adding its own stored blocks once every other rank stored them (exchange_add_span). FORM_TWO_LEVEL:
+   * the barrier form's partial, reduced by exchange_reduce_two_level. */
   int form;
   int mixed; /* see rank_value */
   /* D1: a schedule of reductions on one exchange. Generation g (from 1) reduces schedule[(g - 1) % schedule_len]
@@ -399,7 +401,10 @@ static void generation_fn(const void *p, int worker, int workers) {
   }
   fill_partial(side, job->generation, job->partial, i0, i1);
   inject(&state, side); /* a late ready */
-  exchange_reduce_add(side->exchange, side->socket, worker, workers, side->residual, elements);
+  if (form == FORM_TWO_LEVEL)
+    exchange_reduce_two_level(side->exchange, side->socket, worker, workers, side->residual, elements);
+  else
+    exchange_reduce_add(side->exchange, side->socket, worker, workers, side->residual, elements);
   inject(&state, side); /* a late next projection */
 }
 
@@ -415,8 +420,19 @@ static void run_side(Side *side) {
       return; /* aborted */
     GenJob job = {side, (unsigned)g, partial};
     team_run(team, generation_fn, &job);
-    if (gen_form(side, (unsigned)g) != FORM_BARRIER)
+    if (gen_form(side, (unsigned)g) == FORM_FLAGS || gen_form(side, (unsigned)g) == FORM_BLOCKS)
       exchange_reduce_finish(side->exchange, side->socket);
+    if (gen_form(side, (unsigned)g) == FORM_TWO_LEVEL) {
+      /* Once the job has joined the caller may write its residual (tp.c's classifier normalizes it in place): a group
+       * peer still copying this rank's slice would see the negated values. Negation is exact, so the second pass
+       * restores every bit. */
+      const int elements = gen_elements(side, (unsigned)g);
+      for (int i = 0; i < elements; i++)
+        side->residual[i] = -side->residual[i];
+      inject(&state, side);
+      for (int i = 0; i < elements; i++)
+        side->residual[i] = -side->residual[i];
+    }
   }
 }
 
@@ -433,6 +449,7 @@ typedef struct {
   const int *schedule; /* see Side */
   const char *forms;
   int schedule_len;
+  float *out; /* when set, receives rank 0's final residual (elements values) */
 } ExchangeCase;
 
 static void exchange_case(const ExchangeCase *c) {
@@ -518,6 +535,8 @@ static void exchange_case(const ExchangeCase *c) {
       }
     }
   }
+  if (c->out)
+    memcpy(c->out, side[0].residual, (size_t)c->elements * sizeof(float));
   for (int s = 0; s < ranks; s++)
     memory_free(side[s].residual);
   memory_free(old);
@@ -658,6 +677,70 @@ static void unit_exchange_ranks(int scale) {
   }
 }
 
+/* The two-level form (design 4.4 step 2) on the layouts it serves: sockets x domains = 2x2, 2x4, 1x2, 1x4, 2x1 (one
+ * rank per group: the cross step on the partials themselves), 2x8 at the pool's 16 teams, and odd ones (3x1, 1x3,
+ * 1x1). Each case runs the flat barrier form and the two-level form on the same partials of mixed magnitudes: both
+ * residuals must be bitwise the serial reference (exchange_case) and each other, every rank's equal to rank 0's. The
+ * sizes include ones below a cache line per slice, ones that do not divide by the group, and empty slices; the
+ * generations reuse both partial buffers many times, so a rank that overwrote a slice sum before its readers
+ * consumed it, or copied a residual slice before it was updated, changes some bit. Then one exchange carries the
+ * two-level form between the flat ones, with reductions of different lengths in the same buffers. */
+static void unit_exchange_two_level(int scale) {
+  static const int layouts[][2] = {{4, 2}, {8, 4}, {2, 2}, {4, 4}, {2, 1}, {16, 8}, {3, 1}, {3, 3}, {1, 1}};
+  const int sizes[] = {1, 15, 16, 65, 1000, 4099};
+  const int count = (int)(sizeof(layouts) / sizeof(*layouts));
+  for (int k = 0; k < count; k++)
+    for (int z = 0; z < (int)(sizeof(sizes) / sizeof(*sizes)); z++) {
+      float *flat = malloc((size_t)sizes[z] * sizeof(float)), *two = malloc((size_t)sizes[z] * sizeof(float));
+      assert(flat && two); /* outside the engine's accounting, which exchange_case checks returns to zero */
+      for (int two_level = 0; two_level < 2; two_level++) {
+        int form = two_level ? FORM_TWO_LEVEL : FORM_BARRIER;
+        ExchangeCase c = ranks_case(layouts[k][0], layouts[k][1], (unsigned)(k * 53 + z * 11 + form));
+        c.elements = sizes[z];
+        c.generations = (sizes[z] > 1000 ? 12 : 40) * scale / 100;
+        c.form = form;
+        c.use_regions = (k + z) & 1;
+        c.out = two_level ? two : flat;
+        exchange_case(&c);
+      }
+      if (memcmp(flat, two, (size_t)sizes[z] * sizeof(float))) {
+        fprintf(stderr, "two-level on %d ranks in groups of %d, %d elements: the residual differs from the flat form\n",
+                layouts[k][0], layouts[k][1], sizes[z]);
+        abort();
+      }
+      free(two);
+      free(flat);
+    }
+  /* A one-thread rank copies its peers' large slices while a four-thread peer is already done: a leader that returned
+   * before its group had copied its slice lets run_side negate it under the copy. */
+  for (int group = 2; group <= 4; group += 2) {
+    ExchangeCase c = {.teams = 4,
+                      .group = group,
+                      .threads = {1, 4, 1, 4},
+                      .elements = 200000,
+                      .fail_worker = -1,
+                      .form = FORM_TWO_LEVEL,
+                      .mixed = 1,
+                      .delay_permille = {20, 20, 20, 20},
+                      .delay_us = {50, 50, 50, 50}};
+    c.generations = 20 * scale / 100;
+    exchange_case(&c);
+  }
+  const int schedule[] = {1000, 65, 1, 1000, 7, 300, 999, 16};
+  const char forms[] = {FORM_TWO_LEVEL, FORM_FLAGS,   FORM_TWO_LEVEL, FORM_BLOCKS,
+                        FORM_TWO_LEVEL, FORM_BARRIER, FORM_TWO_LEVEL, FORM_TWO_LEVEL};
+  for (int k = 0; k < count; k++) {
+    ExchangeCase c = ranks_case(layouts[k][0], layouts[k][1], (unsigned)(k + 2000));
+    c.elements = 1000;
+    c.generations = 3 * (int)(sizeof(schedule) / sizeof(*schedule)) * scale / 100;
+    c.schedule = schedule;
+    c.forms = forms;
+    c.schedule_len = (int)(sizeof(schedule) / sizeof(*schedule));
+    c.use_regions = k & 1;
+    exchange_case(&c);
+  }
+}
+
 static void *abort_soon(void *p) {
   (void)p;
   usleep(50000);
@@ -665,10 +748,11 @@ static void *abort_soon(void *p) {
   return NULL;
 }
 
-/* Four ranks in two groups; rank 3 never arrives. In every form, the other three ranks' coordinators and workers wait
+/* Four ranks in two groups; rank 3 never arrives. In every form (two-level: rank 2 waits for its group peer, ranks 0
+ * and 1 for the slice sums of group 1), the other three ranks' coordinators and workers wait
  * for it until workers_abort() releases them all; then a coordinator blocked on the reuse rule is released too. */
 static void unit_exchange_abort_ranks(void) {
-  for (int form = FORM_BARRIER; form <= FORM_BLOCKS; form++) {
+  for (int form = FORM_BARRIER; form <= FORM_TWO_LEVEL; form++) {
     PoolConfig config = {.teams = 4, .threads = {2, 3, 1, 2}};
     pool_start(&config);
     Exchange *e = exchange_create(64, NULL, 2);
@@ -878,8 +962,8 @@ static void unit_leaders(void) {
 
 /* D1: the exchange is created for M_max x dim elements and carries both kinds of reduction in turn: batch-sized ones in
  * the two-barrier form (the GEMM has no row callback) and decode-sized ones in the flag form, with partial sums of
- * different lengths in the same buffers, under random delays on either socket. M_max = 256 rows of dim 4096 is a million
- * elements per reduction. */
+ * different lengths in the same buffers, under random delays on either socket. M_max = 256 rows of dim 4096 is a
+ * million elements per reduction. */
 static void unit_exchange_batched(int scale) {
   enum { DIM = 4096 };
   const int schedule[] = {DIM * 256, DIM, DIM * 3, DIM, DIM * 64, 1, DIM * 256, DIM * 17, DIM, DIM * 256};
@@ -919,7 +1003,7 @@ int main(int argc, char **argv) {
     }
     if (c.teams < 1 || c.group < 1 || c.elements < 1 || c.generations < 1)
       return 2;
-    for (c.form = FORM_BARRIER; c.form <= FORM_BLOCKS; c.form++)
+    for (c.form = FORM_BARRIER; c.form <= FORM_TWO_LEVEL; c.form++)
       exchange_case(&c);
     return 0;
   }
@@ -947,6 +1031,7 @@ int main(int argc, char **argv) {
     unit_exchange_batched(100);
     unit_exchange_abort();
     unit_exchange_ranks(100);
+    unit_exchange_two_level(100);
     unit_exchange_abort_ranks();
     unit_lifecycle();
     unit_rows();

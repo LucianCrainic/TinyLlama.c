@@ -439,17 +439,21 @@ static void run_all(Tp *tp, Command command) {
 
 typedef struct {
   Tp *tp;
-  int rank, elements;
+  int rank, elements, two_level;
   float *residual;
 } ReduceJob;
 
 static void reduce_fn(const void *p, int worker, int workers) {
   const ReduceJob *job = p;
-  exchange_reduce_add(job->tp->exchange, job->rank, worker, workers, job->residual, job->elements);
+  if (job->two_level)
+    exchange_reduce_two_level(job->tp->exchange, job->rank, worker, workers, job->residual, job->elements);
+  else
+    exchange_reduce_add(job->tp->exchange, job->rank, worker, workers, job->residual, job->elements);
 }
 
-static void reduce(Tp *tp, TpRank *sk, float *residual, int elements) {
-  ReduceJob job = {tp, sk->rank, elements, residual};
+/* The reduction after a whole projection: the flat barrier form, or with `two_level` the two-level form (workers.h). */
+static void reduce(Tp *tp, TpRank *sk, float *residual, int elements, int two_level) {
+  ReduceJob job = {tp, sk->rank, elements, two_level, residual};
   team_run(sk->team, reduce_fn, &job);
 }
 
@@ -901,25 +905,67 @@ static void gemm_f32_or_bf16(const Tp *tp, TpRank *sk, const float *a, int lda, 
   k_gemm_bf16(a, lda, tp->bcount, k, b, count, &sk->panel);
 }
 
-/* LLAMA_TP_BATCH_REDUCE: 0 barrier, 1 interleaved (Wo and W2). */
-static int batch_reduce_mode(void) {
-  static int mode = -1;
-  if (mode < 0) {
+/* LLAMA_TP_BATCH_REDUCE, the batched Wo/W2 reduction: barrier and interleaved are the flat forms (every rank reads
+ * every rank's partial), two-level reduces in the socket group first (design 4.4). */
+enum { REDUCE_BARRIER, REDUCE_INTERLEAVED, REDUCE_TWO_LEVEL };
+static const char *const reduce_names[] = {"barrier", "interleaved", "two-level"};
+
+/* The form asked for, or -1 when the knob is unset. */
+static int batch_reduce_asked(void) {
+  static int asked = -2;
+  if (asked == -2) {
     const char *value = getenv("LLAMA_TP_BATCH_REDUCE");
-    mode = 1; /* fail() exits through the report writer, which names the mode: it must not validate again */
+    asked = -1; /* fail() exits through the report writer, which names the mode: it must not validate again */
     if (value && !strcmp(value, "wo"))
       fail("LLAMA_TP_BATCH_REDUCE=wo is no longer supported: it was an intermediate step (Wo interleaved, W2 barrier); "
            "interleaved does both, barrier is the way back");
-    if (value && *value && strcmp(value, "interleaved") && strcmp(value, "barrier"))
-      fail("LLAMA_TP_BATCH_REDUCE must be interleaved or barrier");
-    mode = !value || !*value || !strcmp(value, "interleaved") ? 1 : 0;
+    if (value && *value && strcmp(value, "interleaved") && strcmp(value, "barrier") && strcmp(value, "two-level"))
+      fail("LLAMA_TP_BATCH_REDUCE must be interleaved or barrier (the flat forms) or two-level");
+    for (int i = 0; value && *value && i < 3; i++)
+      if (!strcmp(value, reduce_names[i]))
+        asked = i;
   }
-  return mode;
+  return asked;
+}
+
+/* The form of the last engine created (batch_reduce_resolve), or before one exists the form asked for (unset:
+ * interleaved). */
+static int batch_reduce_resolved = -1;
+
+static int batch_reduce_mode(void) {
+  int asked = batch_reduce_asked();
+  return batch_reduce_resolved >= 0 ? batch_reduce_resolved : asked < 0 ? REDUCE_INTERLEAVED : asked;
+}
+
+/* The form of `tp`. Unset: interleaved on up to two ranks or on groups of one rank (every Quadrant and two-rank
+ * configuration, as before), two-level on more ranks in groups of several. barrier and interleaved stay flat at any
+ * rank count. two-level without groups to reduce first is the interleaved form (logged once): with one rank per group
+ * or two ranks it would be the same arithmetic and the same reads. Pure, so the coordinators may call it. */
+static int batch_reduce_form(const Tp *tp) {
+  int asked = batch_reduce_asked(), flat = tp->ranks <= 2 || tp->group == 1;
+  if (asked < 0)
+    return flat ? REDUCE_INTERLEAVED : REDUCE_TWO_LEVEL;
+  return asked == REDUCE_TWO_LEVEL && flat ? REDUCE_INTERLEAVED : asked;
+}
+
+/* batch_reduce_form at creation, on the main thread: records it for tp_batch_reduce_name and logs a two-level request
+ * that runs the interleaved form. */
+static int batch_reduce_resolve(const Tp *tp) {
+  static int logged;
+  int form = batch_reduce_form(tp);
+  if (batch_reduce_asked() == REDUCE_TWO_LEVEL && form != REDUCE_TWO_LEVEL && !logged) {
+    logged = 1;
+    LOG(LOG_INFO,
+        "LLAMA_TP_BATCH_REDUCE=two-level needs more than two ranks with several per socket; %d rank(s) in groups of %d "
+        "run the interleaved form (the same arithmetic)",
+        tp->ranks, tp->group);
+  }
+  batch_reduce_resolved = form;
+  return form;
 }
 
 const char *tp_batch_reduce_name(void) {
-  static const char *const names[] = {"barrier", "interleaved"};
-  return names[batch_reduce_mode()];
+  return reduce_names[batch_reduce_mode()];
 }
 
 /* LLAMA_TP_RESIDUAL: 0 full (both ranks hold every residual row), 1 split (each rank holds its own rows). */
@@ -948,9 +994,10 @@ const char *tp_residual_name(void) {
 static void residual_setup(Tp *tp) {
   if (residual_mode() && tp->ranks > 2)
     fail("LLAMA_TP_RESIDUAL=split runs on two ranks, this model runs on %d: set LLAMA_TP_RESIDUAL=full", tp->ranks);
+  int form = batch_reduce_resolve(tp);
   const char *why = tp->ranks != 2                           ? "one rank"
                     : !tp->quantized || tp->fp32_activations ? "it needs W8A8"
-                    : !batch_reduce_mode()                   ? "LLAMA_TP_BATCH_REDUCE=barrier"
+                    : form == REDUCE_BARRIER                 ? "LLAMA_TP_BATCH_REDUCE=barrier"
                                                              : NULL;
   for (int l = 0; l < tp->c.n_layers && !why; l++)
     for (int s = 0; s < tp->ranks && !why; s++)
@@ -1114,13 +1161,15 @@ static void project_interleaved(Tp *tp, TpRank *sk, const int8_t *aq, const floa
   }
 }
 
-/* The partial product of this rank's K slice for all rows, into the exchange buffer, then the reduction into x.
+/* The partial product of this rank's K slice for all rows, into the exchange buffer, then the reduction into x: the
+ * interleaved form (W8A8 on weights in one place), or after the whole GEMM the flat barrier form or the two-level form,
+ * all with the same operand order.
  * `w` is a column shard (`packed` its packed copy, or NULL): FP32 products take the activations `a` (stride lda), W8A8
  * products the quantized rows `aq`/`as` (dense, stride k and k / gs). */
 static int project_batch_reduce(Tp *tp, TpRank *sk, const float *a, int lda, const int8_t *aq, const float *as, int k,
                                 const Shard *w, void *packed, const float *pscales, int slot) {
   /* One rank adds the product straight into the residual (GEMM_ADD): no partial, no reduction. */
-  int one = tp->ranks == 1;
+  int one = tp->ranks == 1, form = batch_reduce_form(tp);
   float *partial = one ? sk->x : exchange_partial(tp->exchange, sk->rank);
   if (!partial)
     return 0;
@@ -1134,8 +1183,8 @@ static int project_batch_reduce(Tp *tp, TpRank *sk, const float *a, int lda, con
                          .pws = pscales,
                          .n = tp->c.dim,
                          .kind = kind};
-    /* The interleaved reduction flags blocks of one GEMM; a row-split projection takes the barrier form (same result). */
-    if (!one && !w->ddr_rows && batch_reduce_mode()) {
+    /* The interleaved reduction flags blocks of one GEMM; a row-split projection reduces after it (same result). */
+    if (!one && !w->ddr_rows && form == REDUCE_INTERLEAVED) {
       project_interleaved(tp, sk, aq, as, k, &seg, slot);
       return !workers_aborted();
     }
@@ -1154,7 +1203,7 @@ static int project_batch_reduce(Tp *tp, TpRank *sk, const float *a, int lda, con
     double before[5], after[5];
     if (profile_enabled)
       exchange_timing_detail(tp->exchange, sk->rank, before);
-    reduce(tp, sk, sk->x, tp->bcount * tp->c.dim);
+    reduce(tp, sk, sk->x, tp->bcount * tp->c.dim, form == REDUCE_TWO_LEVEL);
     if (profile_enabled) {
       exchange_timing_detail(tp->exchange, sk->rank, after);
       for (int i = 0; i < 5; i++)
@@ -2016,7 +2065,7 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
     }
   tp->exchange = exchange_create(tp->rows * p->dim, exchange_regions, tp->group);
   /* The interleaved reduction flags blocks of 32 rows x 16 or 32 channels in the per-element flag array. */
-  if (batch_reduce_mode() &&
+  if (batch_reduce_resolve(tp) == REDUCE_INTERLEAVED &&
       (long long)((p->dim + 15) / 16) * ((tp->rows + 31) / 32) > exchange_block_capacity(tp->exchange))
     fail("LLAMA_TP_BATCH_REDUCE=%s: %d x %d blocks exceed the exchange flags", tp_batch_reduce_name(),
          (p->dim + 15) / 16, (tp->rows + 31) / 32);
@@ -2582,7 +2631,7 @@ Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int q
   if (S > 1) {
     tp->exchange = exchange_create(tp->rows * p->dim, exchange_regions, tp->group);
     /* The interleaved reduction flags blocks of 32 rows x 16 or 32 channels in the per-element flag array. */
-    if (batch_reduce_mode() &&
+    if (batch_reduce_resolve(tp) == REDUCE_INTERLEAVED &&
         (long long)((p->dim + 15) / 16) * ((tp->rows + 31) / 32) > exchange_block_capacity(tp->exchange))
       fail("LLAMA_TP_BATCH_REDUCE=%s: %d x %d blocks exceed the exchange flags", tp_batch_reduce_name(),
            (p->dim + 15) / 16, (tp->rows + 31) / 32);

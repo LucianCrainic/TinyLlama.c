@@ -1879,5 +1879,121 @@ class RankTests(unittest.TestCase):
                 self.assertEqual(full, split)
 
 
+class TwoLevelReductionTests(unittest.TestCase):
+    """LLAMA_TP_BATCH_REDUCE=two-level (docs/research/snc4-design.md 4.4, step 2): the batched Wo/W2 reduction in the
+    socket group first (reduce-scatter), then one slice sum across the sockets, then an all-gather in the group. It adds
+    in the operand order of the flat forms, so on 4 and 8 ranks the batched logits are bitwise those of `interleaved`
+    and `barrier`, for every precision, both KV layouts and row-split shards, with LLAMA_TP_CHECK=1 on every run. Unset,
+    it is the form of more than two ranks with several per socket; two ranks and one rank per socket keep
+    `interleaved`."""
+
+    LAYOUTS = ('2x4x2', '1x4x2', '2x2x2')
+    FORMS = ('interleaved', 'barrier', 'two-level')
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.fixtures = {'tp8': create(Path(cls.temp.name)/'tp8', config=TP8_CONFIG, gs=64)}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    need = RankTests.need
+    run_probe = RankTests.run_probe
+    logits = RankTests.logits
+
+    def check_forms(self, layouts, precisions, kv_layouts=('rows', 'head'), **extra):
+        for layout in layouts:
+            for precision in precisions:
+                for kv in kv_layouts:
+                    with self.subTest(layout=layout, precision=precision, kv=kv):
+                        knobs = dict(LLAMA_KV_LAYOUT=kv, **extra)
+                        runs = {form: self.logits(layout, precision, 'batch', LLAMA_TP_BATCH_REDUCE=form, **knobs)
+                                for form in self.FORMS}
+                        self.assertEqual(runs['two-level'], runs['interleaved'])
+                        self.assertEqual(runs['two-level'], runs['barrier'])
+                        self.assertEqual(runs['two-level'], self.logits(layout, precision, 'batch', **knobs))  # unset
+
+    def test_two_level_is_bitwise_the_flat_forms(self):
+        """The quick subset: FP32 and W8A8 (portable and AMX-INT8 emulated) on 8, 4 (one socket) and 4 (two sockets)
+        ranks."""
+        self.check_forms(self.LAYOUTS, ('fp32', 'w8a8', 'amx-int8'), kv_layouts=('head',))
+
+    @heavy
+    def test_two_level_matrix(self):
+        """Every layout x precision x KV layout."""
+        self.check_forms(self.LAYOUTS, tuple(RANK_PRECISIONS))
+
+    def test_two_level_is_deterministic(self):
+        for layout in ('2x4x2', '1x4x2'):
+            for precision in ('fp32', 'w8a8'):
+                with self.subTest(layout=layout, precision=precision):
+                    first = self.logits(layout, precision, 'batch', LLAMA_TP_BATCH_REDUCE='two-level')
+                    for _ in range(2):
+                        self.assertEqual(first, self.logits(layout, precision, 'batch',
+                                                            LLAMA_TP_BATCH_REDUCE='two-level'))
+
+    @heavy
+    def test_two_level_is_deterministic_everywhere(self):
+        for layout in self.LAYOUTS:
+            for precision in RANK_PRECISIONS:
+                with self.subTest(layout=layout, precision=precision):
+                    first = self.logits(layout, precision, 'batch', LLAMA_TP_BATCH_REDUCE='two-level', LLAMA_THREADS='3')
+                    self.assertEqual(first, self.logits(layout, precision, 'batch', LLAMA_TP_BATCH_REDUCE='two-level',
+                                                        LLAMA_THREADS='3'))
+
+    def test_row_split_shards_reduce_in_two_levels(self):
+        """LLAMA_HYBRID_SPLIT=rows (Wo/W2 in two arenas, so no interleaved reduction): the two-level form after the
+        split GEMM is bitwise the unsplit interleaved run."""
+        split = dict(LLAMA_PLACEMENT='hybrid', LLAMA_HYBRID_SPLIT='rows', LLAMA_HYBRID_DDR_FRACTION='0.5')
+        for layout in self.LAYOUTS:
+            for precision in ('w8a8', 'amx-int8'):
+                with self.subTest(layout=layout, precision=precision):
+                    whole = self.logits(layout, precision, 'batch', LLAMA_PLACEMENT='hbm-only',
+                                        LLAMA_TP_BATCH_REDUCE='interleaved')
+                    self.assertEqual(whole, self.logits(layout, precision, 'batch', LLAMA_TP_BATCH_REDUCE='two-level',
+                                                        **split))
+                    self.assertIn(b'[INFO] row split: 50.0%', self.stderr)
+
+    def report(self, layout, **extra):
+        self.need('runq')
+        directory = self.fixtures['tp8']
+        path = Path(self.temp.name)/'report.json'
+        path.unlink(missing_ok=True)
+        result = subprocess.run([str(BUILD/'runq'), str(directory/'int8.bin'), '-z', str(directory/'tokenizer.bin'),
+                                 '-i', 'ABCDE', '-t', '0', '-n', '4', '--json', str(path)], capture_output=True,
+                                text=True, timeout=120, env=rank_environment(layout, **extra))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(path.read_text())['build']['tp_batch_reduce'], result.stderr
+
+    def test_the_form_is_resolved_for_the_layout(self):
+        """Unset: two-level on 4 and 8 ranks with several per socket, interleaved on two ranks (two sockets or two
+        domains). barrier and interleaved stay flat on 8 ranks; two-level asked for on two ranks or one runs
+        interleaved and says so. The report names the form that runs."""
+        note = 'LLAMA_TP_BATCH_REDUCE=two-level needs more than two ranks with several per socket'
+        for layout, asked, expected in (('2x4x2', None, 'two-level'), ('1x4x2', None, 'two-level'),
+                                        ('2x2x2', None, 'two-level'), ('2x1x2', None, 'interleaved'),
+                                        ('1x2x2', None, 'interleaved'), (1, None, 'interleaved'),
+                                        ('2x4x2', 'barrier', 'barrier'), ('2x4x2', 'interleaved', 'interleaved'),
+                                        ('2x4x2', 'two-level', 'two-level'), ('2x1x2', 'two-level', 'interleaved'),
+                                        ('1x2x2', 'two-level', 'interleaved'), (1, 'two-level', 'interleaved')):
+            with self.subTest(layout=layout, asked=asked):
+                knobs = {'LLAMA_TP_BATCH_REDUCE': asked} if asked else {}
+                name, stderr = self.report(layout, **knobs)
+                self.assertEqual(name, expected)
+                self.assertEqual(note in stderr, asked == 'two-level' and expected != 'two-level', stderr)
+        result = self.run_probe('2x4x2', 'w8a8', 'batch', LLAMA_TP_BATCH_REDUCE='two-levels')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_TP_BATCH_REDUCE must be interleaved or barrier (the flat forms) or two-level',
+                      result.stderr.decode())
+
+    def test_two_level_profile_runs(self):
+        """LLAMA_PROFILE=1 with the two-level form: the exchange lines of Wo and W2 are filled from its components."""
+        self.logits('2x4x2', 'w8a8', 'batch', LLAMA_TP_BATCH_REDUCE='two-level', LLAMA_PROFILE='1')
+        self.assertIn(b'[INFO] tp prefill rank 7 exchange (ms/token): wo_straggler=', self.stderr)
+        self.assertIn(b' w2_add=', self.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()
