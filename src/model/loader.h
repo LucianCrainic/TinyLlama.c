@@ -7,7 +7,7 @@
 
 /* Owned weight loader (A4). LLAMA_PLACEMENT selects where the checkpoint's tensors live while the model runs:
  *   file  the read-only file mapping, exactly as before (default);
- *   ddr   engine-owned anonymous regions bound to the first socket's DDR node;
+ *   ddr   engine-owned anonymous regions bound to the DDR node of the one rank (socket 0, or its memory domain);
  *   hbm   the same, bound to its HBM node, except an untied input embedding, which goes to DDR.
  * Every view of a weight is derived from a file offset, so a WeightStore only has to answer "where does the byte at
  * this file offset live now". Owned bytes keep the file offset's alignment modulo 64, so kernels see the same
@@ -46,6 +46,16 @@ void placement_record(const char *mode);
 const char *placement_active(void);
 /* LLAMA_HBM_BUDGET_GIB (default 56) in bytes. */
 size_t placement_hbm_budget(void);
+/* The HBM budget of one rank whose HBM node has a MemTotal of `node_bytes` (0: unknown). LLAMA_HBM_BUDGET_GIB is per
+ * rank and wins; unset, it is 56 GiB on a node of at least PLACEMENT_HBM_LARGE_NODE bytes (a Quadrant HBM node) or of
+ * unknown size, else 7/8 of the node (an SNC4 HBM node of 16 GiB: 14 GiB). */
+#define PLACEMENT_HBM_LARGE_NODE ((size_t)60000000000ull)
+size_t placement_hbm_budget_for(size_t node_bytes);
+/* Whether placement_hbm_budget_for(node_bytes) is the 7/8 default rather than LLAMA_HBM_BUDGET_GIB or 56 GiB. */
+int placement_hbm_budget_scaled(size_t node_bytes);
+/* The HBM budget of rank `rank` of tp_layout, from its HBM node (for the report). A plan also bounds it by the node's
+ * MemTotal (placement_plan.nodes[].budget_bytes). */
+size_t placement_rank_hbm_budget(int rank);
 
 /* Fills `ws` for the already validated and mapped checkpoint. In file mode the mapping stays. In an owned mode the
  * socket-0 team preads every tensor straight into its region (or the coordinator does when there is no team), the
@@ -82,7 +92,7 @@ void runmem_kv_stats(const RunMemory *rm, size_t active_bytes, int verify, KvSta
 
 /* ---- Packed weights (C5) -----------------------------------------------------------------------------------------
  * The BF16 VNNI copy of the FP32 matrices lives in its own bound region (ROLE_PACKED) on the weights node of the
- * placement mode (unbound in file mode). Open it with the total size so the per-socket HBM budget is checked before
+ * placement mode (unbound in file mode). Open it with the total size so the rank's HBM budget is checked before
  * any byte is packed, carve matrices from it, fill them, then seal: the region is accounted as packed_weights, made
  * read-only and its page placement verified. */
 typedef struct {

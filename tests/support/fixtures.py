@@ -121,6 +121,47 @@ def upgrade_v3(root, *, epsilon=1e-5, theta=500000., scaling=False, config=None,
     return root
 
 
+# The real Llama 3 shapes, for planning checks: (dim, hidden, layers, heads, kv_heads, vocab, seq), whether the
+# classifier is tied to the embedding, and the llama3 RoPE scaling factor.
+LLAMA3_SHAPES = {
+    '1b': ((2048, 8192, 16, 32, 8, 128256, 131072), True, 32.),    # Llama 3.2 1B
+    '8b': ((4096, 14336, 32, 32, 8, 128256, 131072), False, 8.),   # Llama 3.1 8B
+    '70b': ((8192, 28672, 80, 64, 8, 128256, 131072), False, 8.),  # Llama 3.1 70B
+}
+
+
+def checkpoint_bytes(config, shared, gs=None):
+    """The size checkpoint_open expects of a version 3 file: FP32 with gs None, else Q8_0 with group size gs."""
+    d, h, layers, heads, kvheads, vocab, _ = config
+    kv = d // heads * kvheads
+
+    def tensor(count):
+        return count * 4 if gs is None else count + count // gs * 4
+
+    matrices = layers * (2 * tensor(d * d) + 2 * tensor(d * kv) + 3 * tensor(d * h))
+    return 256 + (2 * layers + 1) * d * 4 + tensor(vocab * d) * (1 if shared else 2) + matrices
+
+
+def sparse_checkpoint(path, shape, gs=None):
+    """A version 3 checkpoint with the shape LLAMA3_SHAPES[shape] (FP32 with gs None, for run; else Q8_0 with group size
+    gs, for runq) whose header is real and whose tensors are a hole: the header is written and the file truncated to
+    its full size, so no weight byte takes space. --plan-only reads the header only; loading it reads zeros."""
+    config, shared, factor = LLAMA3_SHAPES[shape]
+    d, h, layers, heads, kvheads, vocab, seq = config
+    header = bytearray(256)
+    struct.pack_into('<9I', header, 0, 0x616b3432, 3, *config)
+    struct.pack_into('<3I2fI3f3I4i', header, 36, 0 if gs is None else 1, int(shared), gs or 0, 1e-5, 500000., 1,
+                     factor, 1., 4., 8192, seq, d // heads, 128000, 128001, 128009, 128008)
+    name = f'sparse-llama3-{shape}'.encode()
+    header[100:100 + len(name)] = name
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('wb') as f:
+        f.write(header)
+        f.truncate(checkpoint_bytes(config, shared, gs))
+    return path
+
+
 if __name__ == '__main__':
     import sys
     create(sys.argv[1])
