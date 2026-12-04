@@ -65,6 +65,26 @@ static void unit_lifecycle(void) {
   pool_stop();
   for (int i = 0; i < MEM_COUNT; i++)
     assert(memory_current[i] == 0);
+
+  /* As many teams as a pool holds, each with its own size and summary. */
+  PoolConfig many = {.teams = POOL_TEAMS_MAX};
+  for (int t = 0; t < POOL_TEAMS_MAX; t++)
+    many.threads[t] = 1 + t % 3;
+  pool_start(&many);
+  assert(pool_summary_count() == POOL_TEAMS_MAX && !pool_team(POOL_TEAMS_MAX));
+  for (int t = 0; t < POOL_TEAMS_MAX; t++) {
+    Team *team = pool_team(t);
+    assert(team && team_index(team) == t && team_size(team) == 1 + t % 3);
+    assert(pool_summary(t)->index == t && pool_summary(t)->threads == 1 + t % 3 && !pool_summary(t)->pinned);
+    memset(&job, 0, sizeof(job));
+    team_run(team, visit, &job);
+    assert(job.workers_seen == team_size(team));
+    for (int w = 0; w < team_size(team); w++)
+      assert(atomic_load(&job.visits[w]) == 1);
+  }
+  pool_stop();
+  for (int i = 0; i < MEM_COUNT; i++)
+    assert(memory_current[i] == 0);
 }
 
 static unsigned char coverage[1000003];
