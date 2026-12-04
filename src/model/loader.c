@@ -136,6 +136,10 @@ static size_t budget_claim(const char *mode, const NodeSet *nodes, size_t bytes,
       fail("%s need %zu bytes of HBM but the budget of rank 0 on node %d, 7/8 of the node's %zu bytes, leaves %zu of "
            "%zu (LLAMA_HBM_BUDGET_GIB sets the budget per rank)",
            what, bytes, node, node_bytes, budget > hbm_claimed ? budget - hbm_claimed : 0, budget);
+    const Topology *topology; /* a memory domain of a sub-NUMA node is named; a Quadrant socket keeps its message */
+    if (numa_topology_ready(&topology) || topology->clustering == CLUSTERING_QUADRANT)
+      fail("%s need %zu bytes of HBM but LLAMA_HBM_BUDGET_GIB leaves %zu of %zu", what, bytes,
+           budget > hbm_claimed ? budget - hbm_claimed : 0, budget);
     fail("%s need %zu bytes of HBM but LLAMA_HBM_BUDGET_GIB leaves %zu of %zu (rank 0, node %d)", what, bytes,
          budget > hbm_claimed ? budget - hbm_claimed : 0, budget, node);
   }
