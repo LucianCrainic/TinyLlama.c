@@ -10,7 +10,7 @@
 typedef enum {
   CLASS_NUMAPERF, /* HBM nodes identified from /sys/.../access0/initiators bandwidth */
   CLASS_EXPLICIT, /* LLAMA_TOPOLOGY=explicit:C0/H0/D0,C1/H1/D1, one triple per domain */
-  CLASS_VIRTUAL,  /* LLAMA_TOPOLOGY=virtual:SxT: fake unpinned sockets, no nodes */
+  CLASS_VIRTUAL,  /* LLAMA_TOPOLOGY=virtual:SxT or virtual:PxDxT: fake unpinned sockets and domains, no nodes */
   CLASS_DDR_ONLY  /* no CPU-less memory node exists, so there is nothing to classify */
 } TopologyClass;
 
@@ -63,7 +63,7 @@ typedef struct {
  * every online node. Tests substitute fixtures here. */
 typedef struct {
   const char *sysfs_root;   /* replaces "/sys" */
-  const char *spec;         /* LLAMA_TOPOLOGY: auto | virtual:SxT | explicit:C0/H0/D0,C1/H1/D1,...
+  const char *spec;         /* LLAMA_TOPOLOGY: auto | virtual:SxT | virtual:PxDxT | explicit:C0/H0/D0,C1/H1/D1,...
                              * (C = package id, one triple per domain) */
   const char *allowed_cpus; /* cpu list, e.g. "0-55" */
   const char *allowed_mems; /* node list, e.g. "0,2" */

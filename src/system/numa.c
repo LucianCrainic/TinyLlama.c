@@ -3,6 +3,7 @@
 #include "core/runtime.h"
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -483,12 +484,20 @@ static int classify_explicit(Machine *m, const char *list, char *err, size_t err
 
 /* ---- discovery ------------------------------------------------------------------------------------------------ */
 
-/* S packages of one domain of T threads each. */
+/* virtual:SxT is virtual:Sx1xT: S packages of one domain of T threads each. */
 static int discover_virtual(Topology *t, const char *shape, char *err, size_t err_size) {
   int packages, domains = 1, threads, used = 0;
-  if (sscanf(shape, "%dx%d%n", &packages, &threads, &used) != 2 || shape[used] || packages < 1 || packages > 2 ||
-      threads < 1)
-    FAIL("invalid virtual topology 'virtual:%s': expected virtual:SxT with S in 1..2 and T >= 1", shape);
+  if (sscanf(shape, "%dx%dx%d%n", &packages, &domains, &threads, &used) != 3 || shape[used]) {
+    domains = 1;
+    used = 0;
+    if (sscanf(shape, "%dx%d%n", &packages, &threads, &used) != 2 || shape[used])
+      used = -1;
+  }
+  if (used < 0 || packages < 1 || packages > 2 || (domains != 1 && domains != 2 && domains != 4) || threads < 1 ||
+      threads > INT_MAX / domains)
+    FAIL("invalid virtual topology 'virtual:%s': expected virtual:SxT with S in 1..2 and T >= 1, or virtual:PxDxT with "
+         "P in 1..2 packages, D in 1, 2 or 4 domains per package and T >= 1 threads per domain",
+         shape);
   t->classification = CLASS_VIRTUAL;
   t->clustering = domains == 4 ? CLUSTERING_SNC4 : domains == 2 ? CLUSTERING_SNC2 : CLUSTERING_QUADRANT;
   t->max_node = -1;
