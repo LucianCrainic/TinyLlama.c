@@ -100,3 +100,88 @@ def cache(root, **kw):
 def snc4(root, **kw):
     """Sub-NUMA clustering: four CPU-bearing nodes per package."""
     return build(root, ddr_per_package=4, hbm=(), **kw)
+
+
+def snc4_cache(root, **kw):
+    """SNC4 in Cache mode: eight CPU-bearing DDR nodes of 14 cores, HBM invisible (the same tree as snc4)."""
+    return snc4(root, **kw)
+
+
+# Flat/SNC4, modelled on the literature (Intel tuning guide, OSC Cardinal; see docs/research/snc4-design.md): two
+# packages of four domains; domain i is CPU-bearing node i with cores 14i..14i+13 (package i // 4), and its HBM node is
+# 8 + i unless snc4_flat(hbm_order=...) permutes the numbering. SNC4_DOMAINS is what discovery must report for that
+# default tree: (package, ddr_node, hbm_node, first core, cores) per domain, socket-major. To replace the model by a
+# capture of a real node, copy its /sys/devices/system/{cpu,node} (cpulist, meminfo, distance, access0, topology files)
+# into a directory, point the tests at it instead of snc4_flat(), and replace SNC4_DOMAINS (and SNC4_GIB) by what the
+# real node shows; the tests read the expectations from these tables only.
+SNC4_DOMAINS = [(i // 4, i, 8 + i, 14 * i, 14) for i in range(8)]
+SNC4_GIB = {'ddr': 64, 'hbm': 16}
+
+
+def snc4_flat(root, *, smt=1, numaperf=True, initiators='domain', hbm_order=None, hbm_local=13,
+              hbm_bandwidth=200000, ddr_bandwidth=60000):
+    """Flat/SNC4: CPU-bearing nodes 0-7 of 14 cores (64 GiB DDR each), CPU-less HBM nodes 8-15 of 16 GiB.
+
+    hbm_order: a permutation of range(8); domain i's HBM node is 8 + hbm_order[i] (default: the identity).
+    initiators: 'domain' (each HBM node's access0 initiator is its own domain's node) or 'socket' (all four
+    CPU-bearing nodes of its package, as a firmware with socket-level HMAT would publish).
+    smt=2: CPU c + 112 is the sibling of CPU c, as build() lays them out.
+
+    The SLIT distances are modelled, not captured: local 10; DDR-DDR 12 in a package, 21 across; a DDR node to its own
+    HBM node `hbm_local` (13), to another HBM node of its package 14, to an HBM node of the other package 23; HBM-HBM
+    14 in a package, 23 across. hbm_local=14 makes a DDR node as near to every HBM node of its package as to its own."""
+    root = Path(root)
+    packages, domains, cores = 2, 8, 14
+    total_cores = domains * cores
+    order = list(hbm_order) if hbm_order is not None else list(range(domains))
+    assert sorted(order) == list(range(domains)), 'hbm_order must be a permutation of range(8)'
+    hbm_of = {d: domains + order[d] for d in range(domains)}           # domain -> HBM node
+    domain_of = {h: d for d, h in hbm_of.items()}                       # HBM node -> domain
+    ncpu = total_cores * smt
+    _write(root / 'devices/system/cpu/online', f'0-{ncpu - 1}')
+    for cpu in range(ncpu):
+        core = cpu % total_cores
+        base = root / f'devices/system/cpu/cpu{cpu}/topology'
+        _write(base / 'physical_package_id', str(core // (total_cores // packages)))
+        _write(base / 'core_id', str(core % (total_cores // packages)))
+        _write(base / 'thread_siblings_list', _rng([core + t * total_cores for t in range(smt)]))
+    online = list(range(2 * domains))
+    _write(root / 'devices/system/node/online', _rng(online))
+    _write(root / 'devices/system/node/possible', _rng(online))
+
+    def package(node):
+        return (node if node < domains else domain_of[node]) // (domains // packages)
+
+    def distance(a, b):
+        if a == b:
+            return 10
+        same = package(a) == package(b)
+        if a < domains and b < domains:
+            return 12 if same else 21
+        if a >= domains and b >= domains:
+            return 14 if same else 23
+        ddr, hbm = (a, b) if a < domains else (b, a)
+        return hbm_local if hbm_of[ddr] == hbm else 14 if same else 23
+
+    for n in online:
+        base = root / f'devices/system/node/node{n}'
+        if n < domains:
+            cpus = [n * cores + i + t * total_cores for i in range(cores) for t in range(smt)]
+            _write(base / 'cpulist', _rng(cpus))
+            _write(base / 'meminfo', f'Node {n} MemTotal:       {SNC4_GIB["ddr"] * GIB} kB')
+        else:
+            _write(base / 'cpulist', '')
+            _write(base / 'meminfo', f'Node {n} MemTotal:       {SNC4_GIB["hbm"] * GIB} kB')
+        _write(base / 'distance', ' '.join(str(distance(n, m)) for m in online))
+        if numaperf:
+            init = base / 'access0/initiators'
+            if n < domains:
+                nodes, bandwidth = [n], ddr_bandwidth
+            elif initiators == 'socket':
+                nodes, bandwidth = [d for d in range(domains) if package(d) == package(n)], hbm_bandwidth
+            else:
+                nodes, bandwidth = [domain_of[n]], hbm_bandwidth
+            for k in nodes:
+                (init / f'node{k}').mkdir(parents=True, exist_ok=True)
+            _write(init / 'read_bandwidth', str(bandwidth))
+    return root
