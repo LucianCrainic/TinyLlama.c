@@ -140,6 +140,12 @@ class TopologyTests(unittest.TestCase):
                                                           success=False))
         for bad in ('virtual:3x2', 'virtual:2', 'virtual:2x0', 'virtual:2x2x'):
             self.assertIn('invalid virtual topology', self.probe(self.flat, '--topology', bad, success=False))
+        # an attempt at the SxT form keeps the message that form always had
+        for bad in ('virtual:3x2', 'virtual:2', 'virtual:2x0'):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.probe(self.flat, '--topology', bad, success=False).strip(),
+                                 f"[ERROR] invalid virtual topology '{bad}': expected virtual:SxT with S in 1..2 and T "
+                                 ">= 1")
 
     def test_broken_fixtures_fail_cleanly(self):
         broken = Path(self.temp.name)/'broken'
