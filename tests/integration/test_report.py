@@ -168,15 +168,15 @@ class QuadrantInvarianceTests(Fixtures):
     def test_virtual_two_sockets(self):
         for placement in ('hbm-only', 'ddr'):
             with self.subTest(placement=placement):
-                self.both(self.wide, ('--plan-only',), LLAMA_SOCKETS='2', LLAMA_TOPOLOGY='virtual:2x3',
+                self.both(self.wide, ('--plan-only', '--seed', '1'), LLAMA_SOCKETS='2', LLAMA_TOPOLOGY='virtual:2x3',
                           LLAMA_PLACEMENT=placement)
-        self.both(self.wide, ('-z', str(self.wide/'tokenizer.bin'), '-n', '2', '-t', '0'), LLAMA_SOCKETS='2',
-                  LLAMA_TOPOLOGY='virtual:2x3', LLAMA_BACKEND='teams', LLAMA_THREADS='3', LLAMA_SEED='1')
+        self.both(self.wide, ('-z', str(self.wide/'tokenizer.bin'), '-n', '2', '-t', '0', '--seed', '1'),
+                  LLAMA_SOCKETS='2', LLAMA_TOPOLOGY='virtual:2x3', LLAMA_BACKEND='teams', LLAMA_THREADS='3')
 
     def test_quadrant_fixture(self):
-        self.both(self.wide, ('--plan-only',), LLAMA_SYSFS_ROOT=str(self.flat), LLAMA_SOCKETS='2',
+        self.both(self.wide, ('--plan-only', '--seed', '1'), LLAMA_SYSFS_ROOT=str(self.flat), LLAMA_SOCKETS='2',
                   LLAMA_PLACEMENT='hbm-only')
-        self.both(self.wide, ('--plan-only',), LLAMA_SYSFS_ROOT=str(self.flat), LLAMA_PLACEMENT='hybrid')
+        self.both(self.wide, ('--plan-only', '--seed', '1'), LLAMA_SYSFS_ROOT=str(self.flat), LLAMA_PLACEMENT='hybrid')
         self.both(self.wide, ('-z', str(self.wide/'tokenizer.bin'), '-n', '2', '-t', '0', '--seed', '1'),
                   LLAMA_SYSFS_ROOT=str(self.flat), LLAMA_SOCKETS='2', LLAMA_PLACEMENT='file')
 
