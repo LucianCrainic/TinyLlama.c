@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 enum { RANKS = POOL_TEAMS_MAX, SPIN_LIMIT = 2048 };
-_Static_assert(RANKS == SHARD_RANKS_MAX, "one shard set rank per worker team");
+_Static_assert((int)RANKS == (int)SHARD_RANKS_MAX, "one shard set rank per worker team");
 /* Per-rank profile slots: the engine's phases, then the projections that end in a reduction, timed on their own, and
  * with LLAMA_TP_RESIDUAL=split the all-gather of the quantized rows (gather: the norm, quantize and push of the own
  * rows plus the waits for the other rank; gather_wait: those waits). */
