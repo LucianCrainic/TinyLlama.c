@@ -125,3 +125,9 @@ tl_test(hw.test-q8-large TIER hw ENV LLAMA_TEST_LARGE=1 NEEDS test-q8 COMMAND $<
 # PYTHON (default python3) from the environment at test time, split into words.
 tl_test(reference.test_reference TIER reference NEEDS run runq probe-fp32 probe-int8
         COMMAND sh -c "exec \${PYTHON:-python3} tests/reference/test_reference.py \"\$1\"" tl-reference ${TL_B})
+
+# ------------------------------------------------- plan gates with the real Llama 3 shapes on sparse checkpoints (SNC4)
+set(TL_PLAN_BINS run-amx-emul runq-amx-emul)
+tl_test(quick-plan.test_plan TIER quick LANE quick-plan NEEDS ${TL_PLAN_BINS}
+        COMMAND python3 tests/integration/test_plan.py ${TL_B})
+tl_test(full.test_plan TIER full NEEDS ${TL_PLAN_BINS} COMMAND python3 tests/integration/test_plan.py ${TL_B})
