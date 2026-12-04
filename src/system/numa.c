@@ -119,6 +119,33 @@ static void format_list(const unsigned char *bits, int n, char *out, size_t size
   }
 }
 
+NodeSet numa_node_set(int node) {
+  NodeSet set = {0};
+  if (node >= 0)
+    set.node[set.count++] = node;
+  return set;
+}
+
+int numa_node_set_has(const NodeSet *set, int node) {
+  for (int i = 0; i < set->count; i++)
+    if (set->node[i] == node)
+      return 1;
+  return 0;
+}
+
+void numa_node_set_format(const NodeSet *set, char *out, size_t size) {
+  size_t used = 0;
+  out[0] = 0;
+  for (int i = 0; i < set->count; i++) {
+    int w = snprintf(out + used, size - used, "%s%d", i ? "," : "", set->node[i]);
+    if (w < 0 || (size_t)w >= size - used) {
+      out[size - 1] = 0;
+      return;
+    }
+    used += (size_t)w;
+  }
+}
+
 static int read_first_line(const char *path, char *buf, size_t size) {
   FILE *f = fopen(path, "r");
   if (!f)
@@ -705,6 +732,48 @@ int numa_check_domain_placement(const Topology *t, int domain, const char *place
   return 0;
 }
 
+void numa_socket_nodes(const Topology *t, int socket, int hbm, NodeSet *out) {
+  *out = (NodeSet){0};
+  if (socket < 0 || socket >= t->nsockets)
+    return;
+  const SocketTopo *k = &t->socket[socket];
+  for (int d = k->first_domain; d < k->first_domain + k->ndomains && out->count < NODESET_MAX; d++) {
+    const DomainTopo *domain = &t->domain[d];
+    int node = hbm ? domain->hbm_node : domain->ddr_node, allowed = hbm ? domain->hbm_allowed : domain->ddr_allowed;
+    if (node >= 0 && allowed && !numa_node_set_has(out, node))
+      out->node[out->count++] = node;
+  }
+  for (int i = 1; i < out->count; i++) /* ascending: the HBM numbering need not follow the domains' */
+    for (int j = i; j > 0 && out->node[j - 1] > out->node[j]; j--) {
+      int swap = out->node[j];
+      out->node[j] = out->node[j - 1];
+      out->node[j - 1] = swap;
+    }
+}
+
+int numa_check_socket_placement(const Topology *t, int socket, const char *placement, char *err, size_t err_size) {
+  if (!placement || !*placement)
+    placement = "file";
+  if (strcmp(placement, "file") && strcmp(placement, "ddr") && strcmp(placement, "hbm"))
+    FAIL("invalid placement '%s': expected file, ddr or hbm", placement);
+  if (socket < 0 || socket >= t->nsockets)
+    FAIL("invalid socket %d: this job has allowed CPUs in %d socket(s)", socket, t->nsockets);
+  if (!strcmp(placement, "file"))
+    return 0;
+  int hbm = !strcmp(placement, "hbm");
+  const SocketTopo *k = &t->socket[socket];
+  if (t->classification == CLASS_VIRTUAL)
+    FAIL("placement %s needs real NUMA nodes, but the topology is virtual", placement);
+  NodeSet nodes;
+  numa_socket_nodes(t, socket, hbm, &nodes);
+  if (!nodes.count)
+    FAIL("placement %s requested but none of the %d memory domains of socket %d (package %d) has an allowed %s node "
+         "(classification: %s, allowed memory nodes: %s)",
+         placement, k->ndomains, socket, k->package, hbm ? "HBM" : "DDR", numa_class_name(t->classification),
+         t->mems_allowed_list);
+  return 0;
+}
+
 /* ---- the job's real allowed sets and the process-wide topology ----------------------------------------------- */
 
 int numa_affinity_cpus(int *cpus, int capacity) {
@@ -807,6 +876,13 @@ int numa_topology_try(const Topology **topology, char *err, size_t err_size) {
   return 0;
 }
 
+int numa_topology_ready(const Topology **topology) {
+  if (topology_state <= 0)
+    return -1;
+  *topology = &topology_cache;
+  return 0;
+}
+
 const Topology *numa_topology(void) {
   const Topology *topology;
   char err[512];
@@ -838,6 +914,7 @@ void region_record_verification(const NumaRegion *r, const PageCheck *check, siz
       history[i].pages_queried = check->queried;
       history[i].pages_mismatched = check->wrong_node + check->errors;
       history[i].pages_missing = check->missing;
+      memcpy(history[i].node_pages, check->node_pages, sizeof(history[i].node_pages));
       return;
     }
 }
@@ -922,9 +999,22 @@ void region_release_all(void) {
     drop_live(&live[live_count - 1]);
 }
 
+const char *region_place(const NumaRegion *r, char *out, size_t size) {
+  if (r->interleave.count > 1) {
+    char list[128];
+    numa_node_set_format(&r->interleave, list, sizeof(list));
+    snprintf(out, size, "nodes %s", list);
+  } else
+    snprintf(out, size, "node %d", r->node);
+  return out;
+}
+
 #ifdef __linux__
 #ifndef MPOL_BIND
 #define MPOL_BIND 2
+#endif
+#ifndef MPOL_INTERLEAVE
+#define MPOL_INTERLEAVE 3
 #endif
 
 static int possible_max_node(void) {
@@ -976,14 +1066,44 @@ static int bind_memory(void *addr, size_t bytes, int node, int max_node) {
   long rc = syscall(SYS_mbind, addr, bytes, MPOL_BIND, mask, (unsigned long)max_node + 2, 0u);
   return rc == 0 ? 0 : errno;
 }
+
+/* MPOL_INTERLEAVE over every node of the set: page i of the mapping goes to the set's nodes in turn. */
+static int interleave_memory(void *addr, size_t bytes, const NodeSet *set, int max_node) {
+  int fault = injected_fault();
+  if (fault)
+    return fault;
+  unsigned long mask[MAX_NODES / (8 * sizeof(unsigned long)) + 1] = {0};
+  for (int i = 0; i < set->count; i++)
+    mask[set->node[i] / (8 * sizeof(unsigned long))] |= 1ul << (set->node[i] % (8 * sizeof(unsigned long)));
+  long rc = syscall(SYS_mbind, addr, bytes, MPOL_INTERLEAVE, mask, (unsigned long)max_node + 2, 0u);
+  return rc == 0 ? 0 : errno;
+}
+
+/* Bytes the live regions hold on `node`: a bound region all of its extent, an interleaved one its share. */
+static size_t reserved_on(int node) {
+  size_t reserved = 0;
+  for (int i = 0; i < live_count; i++)
+    if (live[i].interleave.count > 1)
+      reserved += numa_node_set_has(&live[i].interleave, node) ? live[i].data_bytes / (size_t)live[i].interleave.count
+                                                               : 0;
+    else
+      reserved += live[i].node == node ? live[i].data_bytes : 0;
+  return reserved;
+}
 #endif
 
-int region_reserve_try(NumaRegion *r, size_t bytes, int socket, int node, RegionRole role, int thp, char *err,
-                       size_t err_size) {
+/* One node (or none) is the bind path exactly as it always was; a set of two or more nodes interleaves. */
+static int reserve_on(NumaRegion *r, size_t bytes, int socket, const NodeSet *set, RegionRole role, int thp, char *err,
+                      size_t err_size) {
   memset(r, 0, sizeof(*r));
   r->node = -1;
-  int bound = node >= 0;
+  int node = set->count ? set->node[0] : -1, bound = node >= 0, spread = set->count > 1;
+  char list[128] = "";
+  if (spread)
+    numa_node_set_format(set, list, sizeof(list));
 #ifndef __linux__
+  if (spread)
+    FAIL("cannot interleave memory over NUMA nodes %s: explicit placement requires Linux", list);
   if (bound)
     FAIL("cannot bind memory to NUMA node %d: explicit placement requires Linux", node);
 #endif
@@ -996,13 +1116,24 @@ int region_reserve_try(NumaRegion *r, size_t bytes, int socket, int node, Region
   mapping = rounded + slack;
 #ifdef __linux__
   int max_node = -1;
-  if (bound) {
+  if (spread) {
+    max_node = possible_max_node();
+    for (int i = 0; i < set->count; i++) {
+      int n = set->node[i];
+      if (max_node < 0 || n > max_node)
+        FAIL("NUMA node %d is not a possible node (highest possible: %d)", n, max_node);
+      /* Interleaving spreads the pages evenly, so each node holds about its share of the region. */
+      size_t capacity = node_capacity(n), reserved = reserved_on(n), share = rounded / (size_t)set->count + align;
+      if (capacity && (reserved > capacity || share > capacity - reserved))
+        FAIL("region of %zu bytes interleaved over nodes %s would exceed node %d capacity (%zu of its share, %zu bytes "
+             "total, %zu already reserved)",
+             rounded, list, n, share, capacity, reserved);
+    }
+  } else if (bound) {
     max_node = possible_max_node();
     if (max_node < 0 || node > max_node)
       FAIL("NUMA node %d is not a possible node (highest possible: %d)", node, max_node);
-    size_t capacity = node_capacity(node), reserved = 0;
-    for (int i = 0; i < live_count; i++)
-      reserved += live[i].node == node ? live[i].data_bytes : 0;
+    size_t capacity = node_capacity(node), reserved = reserved_on(node);
     if (capacity && (reserved > capacity || rounded > capacity - reserved))
       FAIL("region of %zu bytes would exceed node %d capacity (%zu bytes total, %zu already reserved)", rounded, node,
            capacity, reserved);
@@ -1018,11 +1149,14 @@ int region_reserve_try(NumaRegion *r, size_t bytes, int socket, int node, Region
   void *data = (void *)start;
 #ifdef __linux__
   if (bound) {
-    int status = bind_memory(data, rounded, node, max_node);
+    int status = spread ? interleave_memory(data, rounded, set, max_node) : bind_memory(data, rounded, node, max_node);
     if (status) {
       char allowed[512] = "unknown";
       allowed_mems_list(allowed, sizeof(allowed));
       munmap(base, mapping);
+      if (spread)
+        FAIL("cannot interleave %zu bytes over NUMA nodes %s: %s (errno %d); allowed memory nodes: %s", rounded, list,
+             strerror(status), status, allowed);
       FAIL("cannot bind %zu bytes to NUMA node %d: %s (errno %d); allowed memory nodes: %s", rounded, node,
            strerror(status), status, allowed);
     }
@@ -1046,13 +1180,19 @@ int region_reserve_try(NumaRegion *r, size_t bytes, int socket, int node, Region
                     .data_bytes = rounded,
                     .socket = socket,
                     .node = node,
+                    .interleave = spread ? *set : (NodeSet){0},
                     .role = role,
                     .backend = bound ? BACKEND_LINUX_BOUND : BACKEND_PORTABLE,
                     .thp_requested = r->thp_requested};
   live[live_count++] = *r;
   if (history_count < REGION_LIMIT)
-    history[history_count++] = (RegionRecord){
-        .id = base, .role = role, .socket = socket, .node = node, .thp_requested = r->thp_requested, .bytes = bytes};
+    history[history_count++] = (RegionRecord){.id = base,
+                                              .role = role,
+                                              .socket = socket,
+                                              .node = node,
+                                              .thp_requested = r->thp_requested,
+                                              .bytes = bytes,
+                                              .interleave = r->interleave};
   if (!exit_hook) {
     exit_hook = 1;
     atexit(region_release_all);
@@ -1060,9 +1200,31 @@ int region_reserve_try(NumaRegion *r, size_t bytes, int socket, int node, Region
   return 0;
 }
 
+int region_reserve_try(NumaRegion *r, size_t bytes, int socket, int node, RegionRole role, int thp, char *err,
+                       size_t err_size) {
+  NodeSet set = numa_node_set(node);
+  return reserve_on(r, bytes, socket, &set, role, thp, err, err_size);
+}
+
 void region_reserve(NumaRegion *r, size_t bytes, int socket, int node, RegionRole role, int thp) {
   char err[512];
   if (region_reserve_try(r, bytes, socket, node, role, thp, err, sizeof(err)))
+    fail("%s", err);
+}
+
+int region_reserve_set_try(NumaRegion *r, size_t bytes, int socket, const NodeSet *nodes, RegionRole role, int thp,
+                           char *err, size_t err_size) {
+  if (nodes->count < 0 || nodes->count > NODESET_MAX) {
+    memset(r, 0, sizeof(*r));
+    r->node = -1;
+    FAIL("invalid node set of %d nodes", nodes->count);
+  }
+  return reserve_on(r, bytes, socket, nodes, role, thp, err, err_size);
+}
+
+void region_reserve_set(NumaRegion *r, size_t bytes, int socket, const NodeSet *nodes, RegionRole role, int thp) {
+  char err[512];
+  if (region_reserve_set_try(r, bytes, socket, nodes, role, thp, err, sizeof(err)))
     fail("%s", err);
 }
 
@@ -1096,6 +1258,35 @@ void page_check_classify(const int *status, size_t n, int node, PageCheck *out) 
       out->errors++;
   }
 }
+
+void page_check_classify_set(const int *status, size_t n, const NodeSet *set, PageCheck *out) {
+  for (size_t i = 0; i < n; i++) {
+    out->queried++;
+    if (status[i] >= 0) {
+      int at = -1;
+      for (int k = 0; k < set->count && at < 0; k++)
+        at = set->node[k] == status[i] ? k : -1;
+      if (at >= 0) {
+        out->on_node++;
+        out->node_pages[at]++;
+      } else
+        out->wrong_node++;
+    } else if (status[i] == -ENOENT || status[i] == -EFAULT)
+      out->missing++;
+    else
+      out->errors++;
+  }
+}
+
+#ifdef __linux__
+/* A page query of a region: against its node, or against its set when it interleaves. */
+static void classify_region(const NumaRegion *r, const int *status, size_t n, PageCheck *out) {
+  if (r->interleave.count > 1)
+    page_check_classify_set(status, n, &r->interleave, out);
+  else
+    page_check_classify(status, n, r->node, out);
+}
+#endif
 
 /* Endpoint j of the extent list: even j is the first page of extent j/2, odd j its last. */
 static size_t extent_endpoint(size_t j, size_t pages, size_t extent_pages) {
@@ -1298,7 +1489,7 @@ int region_verify(const NumaRegion *r, size_t max_samples, PageCheck *out) {
       *out = (PageCheck){.scheme = "unavailable", .errors = n};
       return -1;
     }
-    page_check_classify(status, n, r->node, out);
+    classify_region(r, status, n, out);
     done += n;
   }
   memory_free(plan);
@@ -1348,7 +1539,7 @@ int region_verify_prefixes(const NumaRegion *r, size_t count, size_t stride, siz
       if (n == BATCH) {
         if (syscall(SYS_move_pages, 0, (unsigned long)n, addresses, NULL, status, 0))
           return -1;
-        page_check_classify(status, n, r->node, out);
+        classify_region(r, status, n, out);
         n = 0;
       }
     }
@@ -1356,7 +1547,7 @@ int region_verify_prefixes(const NumaRegion *r, size_t count, size_t stride, siz
   if (n) {
     if (syscall(SYS_move_pages, 0, (unsigned long)n, addresses, NULL, status, 0))
       return -1;
-    page_check_classify(status, n, r->node, out);
+    classify_region(r, status, n, out);
   }
   return 0;
 #else

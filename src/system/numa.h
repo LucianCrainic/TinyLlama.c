@@ -23,6 +23,17 @@ typedef enum {
 
 enum { TOPOLOGY_DOMAINS_MAX = 16 };
 
+/* A set of NUMA nodes, ascending: where a region's pages go. No node is unbound memory, one node is a bind policy and
+ * several are an interleave policy (a socket rank of a sub-NUMA node spreads its memory over its domains' nodes). */
+enum { NODESET_MAX = TOPOLOGY_DOMAINS_MAX };
+typedef struct {
+  int count;
+  int node[NODESET_MAX];
+} NodeSet;
+NodeSet numa_node_set(int node); /* {node}, or the empty set for node < 0 */
+int numa_node_set_has(const NodeSet *set, int node);
+void numa_node_set_format(const NodeSet *set, char *out, size_t size); /* "8,9,10,11" */
+
 /* A memory domain: one CPU-bearing node with this job's cores in it, its DDR (the node itself) and its nearest HBM
  * node. On a Quadrant machine a domain is its socket; SNC4 has four per package. */
 typedef struct {
@@ -77,6 +88,11 @@ void numa_topology_free(Topology *t);
 int numa_check_placement(const Topology *t, int sockets, const char *placement, char *err, size_t err_size);
 /* The same checks for one domain (an index into Topology.domain[]). */
 int numa_check_domain_placement(const Topology *t, int domain, const char *placement, char *err, size_t err_size);
+/* The allowed nodes of one tier (hbm 1: HBM, 0: DDR) of the domains of socket `socket`, ascending. */
+void numa_socket_nodes(const Topology *t, int socket, int hbm, NodeSet *out);
+/* Whether socket `socket` of a sub-NUMA node can run as one rank with `placement` (file|ddr|hbm): its regions
+ * interleave over numa_socket_nodes of the tier, which must hold at least one node. */
+int numa_check_socket_placement(const Topology *t, int socket, const char *placement, char *err, size_t err_size);
 const char *numa_class_name(TopologyClass c);
 const char *numa_clustering_name(Clustering c);
 
@@ -86,6 +102,8 @@ const Topology *numa_topology(void);
 /* Same discovery and cache without failing the process: 0 and the topology, or -1 and the message. The result,
  * including a failure, is cached by the first call. */
 int numa_topology_try(const Topology **topology, char *err, size_t err_size);
+/* The topology if an earlier call discovered it, without discovering: 0 and the topology, else -1. */
+int numa_topology_ready(const Topology **topology);
 
 /* Linux affinity and NUMA online read shared with the report; -1 when unavailable. */
 int numa_affinity_cpus(int *cpus, int capacity);
@@ -116,6 +134,7 @@ typedef struct {
   size_t logical_bytes; /* requested size */
   size_t data_bytes;    /* logical size rounded to the page (or THP) size; the extent that is bound */
   int socket, node;     /* node -1 = portable backend, not bound */
+  NodeSet interleave;   /* two or more nodes: the pages interleave over them and `node` is the first; else empty */
   RegionRole role;
   RegionBackend backend;
   int thp_requested, read_only, populated;
@@ -126,6 +145,13 @@ typedef struct {
 int region_reserve_try(NumaRegion *r, size_t bytes, int socket, int node, RegionRole role, int thp, char *err,
                        size_t err_size);
 void region_reserve(NumaRegion *r, size_t bytes, int socket, int node, RegionRole role, int thp);
+/* The same on a node set: no node is the portable backend and one node exactly region_reserve_try; two or more bind
+ * the region with MPOL_INTERLEAVE over them, check each node's share against its capacity, and never fall back. */
+int region_reserve_set_try(NumaRegion *r, size_t bytes, int socket, const NodeSet *nodes, RegionRole role, int thp,
+                           char *err, size_t err_size);
+void region_reserve_set(NumaRegion *r, size_t bytes, int socket, const NodeSet *nodes, RegionRole role, int thp);
+/* What a message names as the region's place: "node N", or "nodes A,B,..." for an interleaved region. */
+const char *region_place(const NumaRegion *r, char *out, size_t size);
 void region_mark_populated(NumaRegion *r); /* coordinator accounting after the owner filled the region */
 void region_protect(NumaRegion *r);        /* PROT_READ, for weights */
 void region_release(NumaRegion *r);        /* idempotent; zeroes the descriptor */
@@ -135,9 +161,10 @@ const NumaRegion *region_live_at(int index);
 /* ---- Placement verification (A3) -------------------------------------------------------------------------------
  * Where do the populated pages actually live? move_pages(2) queried without migrating, in batches. */
 typedef struct {
-  size_t queried, on_node, wrong_node, missing, errors;
+  size_t queried, on_node, wrong_node, missing, errors; /* on_node: on the region's node, or on any of its set */
   int full;           /* every populated page was queried */
   const char *scheme; /* "full" or "stride+extent-endpoints" */
+  size_t node_pages[NODESET_MAX]; /* an interleaved region: the queried pages found on each node of its set */
 } PageCheck;
 
 /* max_samples == 0 queries every page; otherwise a region with more pages than max_samples is sampled (first and
@@ -156,6 +183,8 @@ int placement_strict(const char *placement); /* LLAMA_PLACEMENT_STRICT, default 
 
 /* Pure pieces, exposed for tests. */
 void page_check_classify(const int *status, size_t n, int node, PageCheck *out);
+/* The same against a node set, counting the pages on each of its nodes. */
+void page_check_classify_set(const int *status, size_t n, const NodeSet *set, PageCheck *out);
 /* Sorted page indices to query, at most max_samples of them; `extent_pages` pages per 2 MiB extent. */
 size_t page_sample_plan(size_t pages, size_t extent_pages, size_t max_samples, size_t *out);
 size_t smaps_thp_bytes(const char *text, uintptr_t lo, uintptr_t hi);
@@ -169,6 +198,8 @@ typedef struct {
   size_t bytes;
   int checked, full; /* a verification was recorded; it was full rather than sampled */
   size_t thp_bytes, pages_queried, pages_mismatched, pages_missing;
+  NodeSet interleave;             /* as NumaRegion.interleave */
+  size_t node_pages[NODESET_MAX]; /* checked and interleaved: the queried pages on each node of the set */
 } RegionRecord;
 int region_history_count(void);
 const RegionRecord *region_history_at(int index);
