@@ -323,7 +323,7 @@ static void exchange_case(const ExchangeCase *c) {
       region_reserve(&regions[s], exchange_region_bytes(c->elements), s, -1, ROLE_WORK, 0);
       use[s] = &regions[s];
     }
-  Exchange *e = exchange_create(c->elements, use);
+  Exchange *e = exchange_create(c->elements, use, 1);
   float *initial = memory_alloc((size_t)c->elements, sizeof(float), MEM_ACTIVATION);
   float *reference = memory_alloc((size_t)c->elements, sizeof(float), MEM_ACTIVATION);
   Side side[2];
@@ -431,7 +431,7 @@ static void *abort_later(void *p) {
 static void unit_exchange_abort(void) {
   PoolConfig config = {.teams = 2, .threads = {3, 3}, .cpus = {NULL, NULL}};
   pool_start(&config);
-  Exchange *e = exchange_create(64, NULL);
+  Exchange *e = exchange_create(64, NULL, 1);
   float residual[64] = {0};
   Side side = {
       .exchange = e, .socket = 0, .elements = 64, .generations = 1, .seed = 5, .fail_worker = -1, .residual = residual};
@@ -451,7 +451,7 @@ static void unit_exchange_abort(void) {
   exchange_destroy(e); /* returns despite the unacknowledged generations */
   /* The flag form: socket 0's members wait for the peer's row flags, which never come, until the abort releases them. */
   workers_abort_clear();
-  Exchange *e2 = exchange_create(64, NULL);
+  Exchange *e2 = exchange_create(64, NULL, 1);
   Side flagged = {.exchange = e2, .socket = 0, .elements = 64, .generations = 1, .seed = 5, .fail_worker = -1,
                   .flags = 1, .residual = residual};
   AbortSide abort_flagged = {.exchange = e2};
@@ -491,7 +491,7 @@ static void bench_exchange(int generations, int threads) {
       int node = topology->nsockets == 2 && cpus[0] ? topology->socket[s].hbm_node : -1;
       region_reserve(&regions[s], exchange_region_bytes(sizes[k]), s, node, ROLE_WORK, 0);
     }
-    Exchange *e = exchange_create(sizes[k], use);
+    Exchange *e = exchange_create(sizes[k], use, 1);
     Side side[2];
     for (int s = 0; s < 2; s++)
       side[s] = (Side){.exchange = e,

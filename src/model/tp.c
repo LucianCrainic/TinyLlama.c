@@ -1804,7 +1804,7 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
       memset(tp->s[s].exchange.data, 0, tp->s[s].exchange.data_bytes);
       region_mark_populated(&tp->s[s].exchange);
     }
-  tp->exchange = exchange_create(tp->rows * p->dim, exchange_regions);
+  tp->exchange = exchange_create(tp->rows * p->dim, exchange_regions, 1);
   /* The interleaved reduction flags blocks of 32 rows x 16 or 32 channels in the per-element flag array. */
   if (batch_reduce_mode() &&
       (long long)((p->dim + 15) / 16) * ((tp->rows + 31) / 32) > exchange_block_capacity(tp->exchange))
@@ -2324,7 +2324,7 @@ Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int q
     tp->batch_logits = tp->logits + p->vocab_size;
   shards_bind_placed(&tp->set, weight_bases, tp->arenas[0][A_EMBED].data);
   if (sockets == 2) {
-    tp->exchange = exchange_create(tp->rows * p->dim, exchange_regions);
+    tp->exchange = exchange_create(tp->rows * p->dim, exchange_regions, 1);
     /* The interleaved reduction flags blocks of 32 rows x 16 or 32 channels in the per-element flag array. */
     if (batch_reduce_mode() &&
         (long long)((p->dim + 15) / 16) * ((tp->rows + 31) / 32) > exchange_block_capacity(tp->exchange))
