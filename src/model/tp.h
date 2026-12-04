@@ -65,9 +65,13 @@ const char *tp_unit_name(void);
  * node of `placement` (file, ddr or hbm); `mode` names the placement in the message. */
 void tp_check_placement(const TpLayout *layout, const char *placement, const char *mode);
 
-/* LLAMA_TP_BATCH_REDUCE validated, resolved once per process: "interleaved" (the default) adds each stored block of the
- * multi-rank batched W8A8 Wo and W2 partials into the residual while the projection still runs, "barrier" reduces after
- * the whole projection (the way back). Bitwise the same residual in both modes. */
+/* LLAMA_TP_BATCH_REDUCE validated, resolved for the engine created (the value asked for before one exists):
+ * "interleaved" adds each stored block of the multi-rank batched W8A8 Wo and W2 partials into the residual while the
+ * projection still runs, "barrier" reduces after the whole projection (the way back); both are flat, every rank reads
+ * every partial. "two-level" reduces after the projection within each socket's group of ranks first, then across the
+ * sockets, then copies within the group. Unset: interleaved on up to two ranks or one rank per socket, two-level on
+ * more ranks per socket; two-level asked for where there is no group runs interleaved. Bitwise the same residual in
+ * every mode. */
 const char *tp_batch_reduce_name(void);
 /* LLAMA_TP_RESIDUAL validated, resolved once per process: "full" (the default) keeps every residual row on every rank
  * of the batched forward; "split" (the sequence-parallel residual, two-rank W8A8 with the interleaved reduction)
