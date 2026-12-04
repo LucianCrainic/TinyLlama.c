@@ -11,10 +11,11 @@ typedef struct Team Team;
 typedef void (*RowFn)(const void *job, int r0, int r1);
 typedef void (*TeamFn)(const void *job, int worker, int workers);
 
+enum { POOL_TEAMS_MAX = 16 };
 typedef struct {
-  int teams;          /* 1 or 2 */
-  int threads[2];     /* per team, leader included */
-  const int *cpus[2]; /* one CPU id per thread, in worker order; NULL = unpinned */
+  int teams;                       /* 1..POOL_TEAMS_MAX */
+  int threads[POOL_TEAMS_MAX];     /* per team, leader included */
+  const int *cpus[POOL_TEAMS_MAX]; /* one CPU id per thread, in worker order; NULL = unpinned */
 } PoolConfig;
 
 void kernels_pool_config(PoolConfig *config);
@@ -22,7 +23,7 @@ void pool_start(const PoolConfig *config); /* once, at load; fails on a bad conf
 void pool_stop(void);                      /* joins every worker; a no-op when called from a pool thread */
 Team *pool_team(int index);                /* NULL when not started */
 int team_size(const Team *team);
-int team_index(const Team *team); /* socket/team id */
+int team_index(const Team *team); /* team id: the rank of the tensor-parallel engine */
 
 /* Runs fn(job, worker, workers) on every member and returns after all have finished. Not reentrant. */
 void team_run(Team *team, TeamFn fn, const void *job);

@@ -49,9 +49,9 @@ struct Team {
  * members of their group; workers 1..F-1 watch the leader's line directly. LLAMA_TEAM_FANOUT=0|N (default 8). */
 static int dispatch_fanout = 8;
 
-static Team *teams[2];
+static Team *teams[POOL_TEAMS_MAX];
 static int team_count;
-static TeamSummary summaries[2];
+static TeamSummary summaries[POOL_TEAMS_MAX];
 static int summary_count;
 static _Thread_local int in_pool_thread;
 static atomic_int abort_flag;
@@ -202,16 +202,16 @@ void pool_start(const PoolConfig *config) {
       fail("LLAMA_TEAM_FANOUT must be 0 (flat) or a group size up to 64");
     dispatch_fanout = (int)value;
   }
-  if (config->teams < 1 || config->teams > 2)
-    fail("invalid team count %d: expected 1 or 2", config->teams);
+  if (config->teams < 1 || config->teams > POOL_TEAMS_MAX)
+    fail("invalid team count %d: expected 1 to %d", config->teams, POOL_TEAMS_MAX);
   for (int t = 0; t < config->teams; t++)
     if (config->threads[t] < 1 || config->threads[t] > TEAM_SUMMARY_THREADS)
       fail("invalid thread count %d for team %d", config->threads[t], t);
   for (int t = 0; t < config->teams; t++)
     teams[t] = team_create(t, config->threads[t], config->cpus[t]);
   team_count = summary_count = config->teams;
-  /* team_create pinned this thread to the first CPU of each team in turn, so it now sits on the last team's socket.
-   * It is the leader of team 0: put it back. */
+  /* team_create pinned this thread to the first CPU of each team in turn, so it now sits on the last team's CPU. It is
+   * the leader of team 0: put it back. */
   if (config->teams > 1 && config->cpus[0])
     team_adopt_leader(teams[0]);
   for (int t = 0; t < team_count; t++) {
