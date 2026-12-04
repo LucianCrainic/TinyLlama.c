@@ -2,7 +2,22 @@
 
 **Design, accepted** · 4 December 2026 · `develop` at `b227bf5`
 
-Status: design, written before any SNC4 node was available to the project. The CRESCO8 HBM nodes are being reconfigured
+**Status (4 December 2026): implemented on `feat/snc4-domains`, verified off the node, not yet run on one.** Everything in
+sections 4 to 6 exists in the tree: discovery of memory domains, the rank layout (`LLAMA_TP_UNIT`,
+`LLAMA_DOMAINS_PER_SOCKET`), up to 16 ranks in the shard engine, the N-rank exchange in four forms, per-rank budgets in the
+three construction paths, the additive report fields, `tools/capture_sysfs.py` and the bring-up job. It was checked on
+synthetic sysfs trees, virtual topologies and a Quadrant comparison against a `develop` build (section 7; tests
+`test_numa.py`, `test_tp.py`, `test_plan.py`, `test_report.py`, `tests/unit/workers.c`, `test_bringup.py`). What needs the
+node: binding and page verification on more than one real node, pinning, every bandwidth and performance figure, the
+real HMAT, SLIT and node sizes, the Q8 stagger and fan-out re-checks, and the gates of section 8. The design differs from
+the implementation in the places listed under [Deviations from this design](#deviations-from-this-design).
+<!-- socket-unit: update when merged -->
+In progress on another branch, not in this tree: `LLAMA_TP_UNIT=socket` on an SNC4 node with `hbm`, `ddr`, `hybrid` and
+`hbm-only` placement (refused today; implemented as `MPOL_INTERLEAVE` over the socket's nodes of the tier, the rank's
+budget the sum of those nodes' budgets) and an `hbm_budget_bytes` field in the per-rank report records. Sections 4.3 and 5
+describe that control as designed; it is not available yet.
+
+Original status: design, written before any SNC4 node was available to the project. The CRESCO8 HBM nodes are being reconfigured
 from Flat/Quadrant to Flat/SNC4. Everything stated about SNC4 below comes from vendor and published measurements, not
 from this repository; every such fact is marked *(literature)* and is checked against the first capture of the real
 node (section 8). The Quadrant facts come from this repository's own results. Section 3 records what a reading of the
@@ -102,7 +117,8 @@ The repository's rule stays: a node is never classified as HBM merely because it
 1. **Explicit map.** The existing triple syntax, with one triple per domain and several per package:
    `explicit:0/8/0,0/9/1,0/10/2,0/11/3,1/12/4,1/13/5,1/14/6,1/15/7` (package/HBM node/DDR node). Two triples on a Quadrant
    node mean what they mean today. Each triple's DDR node must be CPU-bearing and in that package; each HBM node CPU-less,
-   used once, and nearer (SLIT) to its own DDR node than to any other domain's DDR node.
+   used once, and each domain's DDR node nearer (SLIT) to its own HBM node than to any other domain's HBM node
+   (`dist[D_i][H_i] < dist[D_i][H_j]` for every other domain j; the check of today's per-socket map, generalized).
 2. **numaperf.** A CPU-less node whose access0 initiators are exactly one CPU-bearing node and whose read bandwidth exceeds
    that node's is that domain's HBM. Initiators spanning several domains of one package (a firmware that publishes
    socket-level HMAT in SNC4) are paired by SLIT distance within the package; a tie is an error that asks for the
@@ -174,7 +190,9 @@ this one order, so a later change of protocol moves data differently but never c
 2. The batched path then gets the two-level reduction (reduce-scatter of the socket sums inside each socket, exchange of
    the slice sums across UPI, all-gather inside the socket), with the same order. The flat batched reduction at S = 8
    moves 16 times today's cross-socket volume and would eat a large part of the prefill time; if the two-level form is
-   not merged by the first SNC4 job, prefill at S = 8 is measured flat and labelled so.
+   not merged by the first SNC4 job, prefill at S = 8 is measured flat and labelled so. (It is merged: it is the default
+   at more than two ranks with several per socket, and `LLAMA_TP_BATCH_REDUCE=interleaved|barrier` give the flat forms
+   for the comparison.)
 
 The sequence-parallel residual (`LLAMA_TP_RESIDUAL=split`) stays restricted to S = 2. Asked for with S > 2 it is refused
 with a message; the existing fallbacks (one socket, FP32, the barrier reduction, row-split Wo/W2) are unchanged.
@@ -259,6 +277,59 @@ the node.
 - Whether a Quadrant node stays available for the A/B, or the comparison has to rely on the recorded Quadrant results.
 - Whether SMT was enabled together with SNC4 (the engine takes one CPU per core either way; the SMT study is separate).
 - The real MemTotal of an SNC4 HBM node, which sets the default per-rank budget.
+
+## Deviations from this design
+
+Each item is checked against the code of `feat/snc4-domains`.
+
+1. **The explicit-map check (4.2).** The code checks, for every domain k and every other domain j, that the DDR node of k
+   is nearer to k's HBM node than to j's HBM node (`dist[D_k][H_k] < dist[D_k][H_j]`, in `classify_explicit`), which is
+   today's two-socket row check generalized. The first draft's wording, "HBM nearer to its own DDR than to any other
+   DDR", is a different condition (the same distance seen from the HBM node); section 4.2 is corrected above. Other
+   checks of the map: one triple per domain, each DDR node CPU-bearing and in the triple's package, each HBM node
+   CPU-less, no node in two triples, and a count equal to the machine's CPU-bearing nodes.
+2. **The default D (5).** `LLAMA_DOMAINS_PER_SOCKET` unset means all allowed domains of each socket only when two sockets
+   are used (their counts must be equal, else the layout is refused and names the knob), and 1 with one socket, so one
+   socket is exactly today's one-rank engine on the process affinity. `LLAMA_SOCKETS=1 LLAMA_DOMAINS_PER_SOCKET=4` gives
+   four ranks on one socket; `LLAMA_DOMAINS_PER_SOCKET=1` makes the one rank a single domain.
+3. **Unsupported machines are refused (4.1).** A package with 3 CPU-bearing nodes, or two packages with different counts,
+   is refused with a message; so is an explicit map in which two domains share a node. `develop` accepted
+   `explicit:0/2/0,0/3/0` (package 0 twice, one DDR node) with undefined behaviour; on a Quadrant node the message is "the
+   two sockets share a node".
+4. **The two-level reduction is not overlapped (4.4).** It runs after the projection; it is not interleaved with the
+   GEMM as the interleaved form is. The group leader returns only after every rank of its group has copied its residual
+   slice (published `consumed`), which the draft did not state: without it the caller could write the residual while a
+   peer still copied. It applies to every checkpoint format and to row-split Wo/W2 shards, not only to W8A8: FP32, BF16 and
+   row-split projections reduce after the projection in any case. An explicit `two-level` with two ranks, or one rank per
+   group, logs an INFO line and runs `interleaved` (same arithmetic).
+5. **Budgets (4.6).** Refusals name the rank on Quadrant too (the one-rank loader says "rank 0"). The two-socket `hbm`
+   path now checks every rank's budget before it reserves any region (same message as before, earlier). A planned
+   plan's budget per rank is the smaller of the rank's budget and its node's MemTotal.
+6. **Plan JSON and the metadata arrays.** `memory_bytes.model_metadata_allocated_peak` grows on Quadrant, because the
+   per-rank arrays are sized for 16 ranks: 24,116 B at `develop` against 139,444 B here, one rank, FP32 synthetic fixture,
+   macOS release build (a run of each build). `placement_plan.nodes[]` and
+   `placement_plan.arenas[]` carry a `rank` key next to `socket`.
+7. **Report (5).** The per-rank record has `rank`, `socket`, `domain`, `threads`, `cpus`, `ddr_node`, `hbm_node`,
+   `bound_nodes` and `planned_nodes`. The "budget" it was to carry is the field in progress (`hbm_budget_bytes`), and there
+   is no per-rank region record: `regions[]` keeps its own `socket` and `node`. `topology.sockets[]` has node ids -1 on an
+   SNC4 socket (placement is per domain).
+8. **The bandwidth stage measures decode (8).** The repository has no raw STREAM tool: the bring-up job measures the
+   engine's own decode over a checkpoint staged on one node, and derives GB/s from the weight bytes per token (7.97 GB of
+   8B Q8_0, from `tools/hybrid_limits.py`), plus the uncore counters where perf is allowed. The clustering check accepts an
+   SNC4 HBM node of 14 to 18 GB until the real MemTotal is known, and the `hw` test tier runs bound to socket 0's four
+   nodes, not node 0 (section 2 noted the one-node binding).
+9. **Sockets still follow the topology knob (2).** A non-`auto` `LLAMA_TOPOLOGY` still suppresses the two-socket default,
+   as section 2 describes for `develop`: a job that sets an explicit map or a virtual topology also sets `LLAMA_SOCKETS`
+   (the bring-up job does).
+10. **Pairing by numaperf (4.2).** The HBM node must have a read bandwidth above that of every one of its initiator nodes
+    (the draft says "that node's", for one initiator); initiators spanning several domains of a package are paired by SLIT
+    distance, and a tie is an error that asks for the explicit map and shows one as an example.
+11. **Kernel widths and batch defaults.** AMX-INT8 prefill of a per-channel or gs 32 checkpoint needs dim and hidden_dim to
+    be multiples of 64 x max(ranks, 2) (128 on two ranks, as before; 512 at 8). The FP32 default prefill batch is 64 for any
+    layout of several ranks (it was 64 on two sockets).
+12. **Not verified.** The `tsan` quick tier on the new exchange (section 7) has no record in this change. The
+    `LLAMA_TP_UNIT=socket` control on SNC4 is not in this tree (status above), so the socket-rank comparisons of the
+    bring-up job's check and bench stages cannot run yet.
 
 ## Sources
 
