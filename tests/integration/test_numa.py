@@ -481,6 +481,8 @@ class DefaultTests(unittest.TestCase):
         cls.no_numaperf = fx.flat(root / 'no-numaperf', numaperf=False)
         cls.one = fx.build(root / 'one', packages=1, hbm=(1,))
         cls.snc4 = fx.snc4_flat(root / 'snc4')
+        cls.snc4_cache = fx.snc4_cache(root / 'snc4-cache')
+        cls.snc4_no_numaperf = fx.snc4_flat(root / 'snc4-no-numaperf', numaperf=False)
 
     @classmethod
     def tearDownClass(cls):
@@ -509,10 +511,100 @@ class DefaultTests(unittest.TestCase):
             with self.subTest(env=env):
                 self.assertEqual(self.defaults(self.flat, **env), expected)
 
-    def test_snc4_runs_one_socket_from_the_file(self):
-        # Placement is per domain on SNC4, so no socket has an HBM node: the defaults keep today's one-socket run.
-        self.assertEqual(self.defaults(self.snc4), (1, 'file'))
+    def test_snc4_flat_runs_a_rank_per_domain_from_hbm(self):
+        # Placement is per domain on SNC4: with every domain's HBM node allowed, both sockets run, one rank per domain,
+        # each binding its regions to its own HBM node. A given topology still keeps one socket.
+        self.assertEqual(self.defaults(self.snc4), (2, 'hbm'))
         self.assertEqual(self.defaults(self.snc4, LLAMA_TOPOLOGY='virtual:2x4x2'), (1, 'file'))
+
+    def layout(self, sysfs, **env):
+        """The whole --defaults line: sockets, placement, ranks, domains_per_socket and unit."""
+        base = {k: v for k, v in os.environ.items() if not k.startswith('LLAMA_')}
+        result = subprocess.run([str(BUILD/'numa_probe'), '--defaults', '1'], capture_output=True, text=True, timeout=30,
+                                env={**base, 'LLAMA_SYSFS_ROOT': str(sysfs), **env})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def refused(self, sysfs, text, **env):
+        base = {k: v for k, v in os.environ.items() if not k.startswith('LLAMA_')}
+        result = subprocess.run([str(BUILD/'numa_probe'), '--defaults', '1'], capture_output=True, text=True, timeout=30,
+                                env={**base, 'LLAMA_SYSFS_ROOT': str(sysfs), **env})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(text, result.stderr)
+
+    @staticmethod
+    def expect(sockets, placement, ranks, domains, unit='domain'):
+        return {'sockets': sockets, 'placement': placement, 'ranks': ranks, 'domains_per_socket': domains, 'unit': unit}
+
+    def test_defaults_line_keeps_its_first_two_keys(self):
+        # The keys added for the rank layout come after the two keys the line always had, byte for byte.
+        base = {k: v for k, v in os.environ.items() if not k.startswith('LLAMA_')}
+        result = subprocess.run([str(BUILD/'numa_probe'), '--defaults', '1'], capture_output=True, text=True, timeout=30,
+                                env={**base, 'LLAMA_SYSFS_ROOT': str(self.flat)})
+        self.assertTrue(result.stdout.startswith('{"sockets": 2, "placement": "hbm", "ranks": '), result.stdout)
+
+    def test_quadrant_layouts_have_one_domain_per_socket(self):
+        self.assertEqual(self.layout(self.flat), self.expect(2, 'hbm', 2, 1))
+        self.assertEqual(self.layout(self.flat, LLAMA_DOMAINS_PER_SOCKET='1'), self.expect(2, 'hbm', 2, 1))
+        self.assertEqual(self.layout(self.flat, LLAMA_TP_UNIT='socket'), self.expect(2, 'hbm', 2, 1, 'socket'))
+        for sysfs in (self.cache, self.no_numaperf, self.one):
+            with self.subTest(sysfs=sysfs.name):
+                self.assertEqual(self.layout(sysfs), self.expect(1, 'file', 1, 1))
+        self.assertEqual(self.layout(self.flat, LLAMA_TOPOLOGY='virtual:2x3', LLAMA_SOCKETS='2'),
+                         self.expect(2, 'file', 2, 1))
+
+    def test_snc4_flat_layouts(self):
+        self.assertEqual(self.layout(self.snc4), self.expect(2, 'hbm', 8, 4))
+        self.assertEqual(self.layout(self.snc4, LLAMA_PLACEMENT='hbm'), self.expect(2, 'hbm', 8, 4))
+        self.assertEqual(self.layout(self.snc4, LLAMA_DOMAINS_PER_SOCKET='2'), self.expect(2, 'hbm', 4, 2))
+        self.assertEqual(self.layout(self.snc4, LLAMA_DOMAINS_PER_SOCKET='1'), self.expect(2, 'hbm', 2, 1))
+        self.assertEqual(self.layout(self.snc4, LLAMA_DOMAINS_PER_SOCKET='4'), self.expect(2, 'hbm', 8, 4))
+
+    def test_snc4_confined_to_socket_0(self):
+        # LLAMA_SOCKETS=1 keeps today's one-rank file run; a domain count splits socket 0 into that many ranks (the
+        # default placement rule needs two sockets, so they read the file).
+        self.assertEqual(self.layout(self.snc4, LLAMA_SOCKETS='1'), self.expect(1, 'file', 1, 1))
+        self.assertEqual(self.layout(self.snc4, LLAMA_SOCKETS='1', LLAMA_DOMAINS_PER_SOCKET='4'),
+                         self.expect(1, 'file', 4, 4))
+        self.assertEqual(self.layout(self.snc4, LLAMA_SOCKETS='1', LLAMA_DOMAINS_PER_SOCKET='2'),
+                         self.expect(1, 'file', 2, 2))
+
+    def test_snc4_cache_mode_and_no_hbm_keep_one_rank(self):
+        self.assertEqual(self.layout(self.snc4_cache), self.expect(1, 'file', 1, 1))
+        self.assertEqual(self.layout(self.snc4_no_numaperf), self.expect(1, 'file', 1, 1))
+        self.assertEqual(self.layout(self.snc4, LLAMA_PLACEMENT='file'), self.expect(1, 'file', 1, 1))
+        self.assertEqual(self.layout(self.snc4, LLAMA_TOPOLOGY='virtual:2x4x2'), self.expect(1, 'file', 1, 1))
+
+    def test_virtual_domain_layouts(self):
+        self.assertEqual(self.layout(self.flat, LLAMA_TOPOLOGY='virtual:2x4x2', LLAMA_SOCKETS='2'),
+                         self.expect(2, 'file', 8, 4))
+        self.assertEqual(self.layout(self.flat, LLAMA_TOPOLOGY='virtual:1x4x2', LLAMA_SOCKETS='1',
+                                     LLAMA_DOMAINS_PER_SOCKET='4'), self.expect(1, 'file', 4, 4))
+        self.assertEqual(self.layout(self.flat, LLAMA_TOPOLOGY='virtual:2x2x2', LLAMA_SOCKETS='2'),
+                         self.expect(2, 'file', 4, 2))
+
+    def test_unit_socket_keeps_a_rank_per_socket(self):
+        # A socket rank of an SNC4 node spans four domains, so it has no HBM node: the defaults keep one socket, and
+        # two sockets read the file.
+        self.assertEqual(self.layout(self.snc4, LLAMA_TP_UNIT='socket'), self.expect(1, 'file', 1, 1, 'socket'))
+        self.assertEqual(self.layout(self.snc4, LLAMA_TP_UNIT='socket', LLAMA_SOCKETS='2'),
+                         self.expect(2, 'file', 2, 1, 'socket'))
+
+    def test_bad_layout_knobs_are_refused(self):
+        self.refused(self.snc4, 'LLAMA_TP_UNIT must be domain or socket', LLAMA_TP_UNIT='tile')
+        for value in ('3', '8', '0', 'two', '2 '):
+            with self.subTest(value=value):
+                self.refused(self.snc4, 'LLAMA_DOMAINS_PER_SOCKET must be 1, 2 or 4', LLAMA_DOMAINS_PER_SOCKET=value)
+        # More domains than a used socket has
+        self.refused(self.flat, 'LLAMA_DOMAINS_PER_SOCKET=2 but socket 0 has 1 allowed memory domain',
+                     LLAMA_DOMAINS_PER_SOCKET='2')
+        self.refused(self.flat, 'LLAMA_DOMAINS_PER_SOCKET=4 but socket 0 has 1 allowed memory domain',
+                     LLAMA_TOPOLOGY='virtual:2x3', LLAMA_SOCKETS='2', LLAMA_DOMAINS_PER_SOCKET='4')
+        self.refused(self.flat, 'LLAMA_DOMAINS_PER_SOCKET=4 but socket 0 has 2 allowed memory domain',
+                     LLAMA_TOPOLOGY='virtual:2x2x2', LLAMA_SOCKETS='2', LLAMA_DOMAINS_PER_SOCKET='4')
+        # A domain count asks for domain ranks
+        self.refused(self.snc4, 'LLAMA_DOMAINS_PER_SOCKET=4 needs LLAMA_TP_UNIT=domain', LLAMA_TP_UNIT='socket',
+                     LLAMA_DOMAINS_PER_SOCKET='4')
 
 
 class RealMachineTests(unittest.TestCase):

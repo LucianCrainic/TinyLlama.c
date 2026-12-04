@@ -94,7 +94,10 @@ int main(int argc, char **argv) {
   }
   if (defaults) {
     int n = tp_sockets_requested();
-    printf("{\"sockets\": %d, \"placement\": \"%s\"}\n", n, placement_mode());
+    const char *mode = placement_mode();
+    const TpLayout *layout = tp_layout();
+    printf("{\"sockets\": %d, \"placement\": \"%s\", \"ranks\": %d, \"domains_per_socket\": %d, \"unit\": \"%s\"}\n", n,
+           mode, layout->ranks, layout->domains_per_socket, tp_unit_name());
     return 0;
   }
   char err[512];
