@@ -1738,18 +1738,37 @@ static size_t packed_region_bytes(const Tp *tp, int s) {
 }
 
 /* The per-rank HBM budget counts everything a rank holds: its weight shards (the FP32 copy stays for decode), the
- * packed copies, both KV caches, the work region and the exchange buffers. */
-static void check_budget(const Tp *tp, int s, int node, const char *mode, size_t kv_bytes, size_t packed_bytes) {
-  size_t budget = placement_hbm_budget();
+ * packed copies, both KV caches, the work region and the exchange buffers. The budget is the rank's own
+ * (placement_hbm_budget_for its HBM node). A rank that is a memory domain of a sub-NUMA node is told that hybrid
+ * placement moves the packed copies (and, when needed, layers) to its DDR node: the hbm path keeps them beside the
+ * weights. */
+static void check_budget(const Tp *tp, int s, const TpRankLayout *rank, const char *mode, size_t kv_bytes,
+                         size_t packed_bytes) {
+  size_t budget = placement_hbm_budget_for(rank->hbm_bytes);
   if (strcmp(mode, "hbm"))
     return;
+  int node = rank->hbm_node;
   size_t used = tp->set.region_bytes[s] + 2 * kv_bytes + work_bytes(tp) + tp_exchange_bytes(&tp->c, tp->rows) +
                 packed_bytes;
-  if (used > budget)
+  if (used <= budget)
+    return;
+  const char *packed = tp->pack == TP_PACK_BF16 ? "BF16" : "int8";
+  if (rank->domain < 0)
     fail("rank %d needs %zu bytes of HBM on node %d (%zu of shards, %zu of packed %s copies, %zu of KV caches) but "
          "LLAMA_HBM_BUDGET_GIB allows %zu per rank",
-         s, used, node, tp->set.region_bytes[s], packed_bytes, tp->pack == TP_PACK_BF16 ? "BF16" : "int8", 2 * kv_bytes,
-         budget);
+         s, used, node, tp->set.region_bytes[s], packed_bytes, packed, 2 * kv_bytes, budget);
+  char limit[160];
+  if (placement_hbm_budget_scaled(rank->hbm_bytes))
+    snprintf(limit, sizeof(limit),
+             "its budget is %zu, 7/8 of the node's %zu bytes (LLAMA_HBM_BUDGET_GIB sets it per rank)", budget,
+             rank->hbm_bytes);
+  else
+    snprintf(limit, sizeof(limit), "LLAMA_HBM_BUDGET_GIB allows %zu per rank", budget);
+  fail("rank %d (socket %d, domain %d) needs %zu bytes of HBM on node %d (%zu of shards, %zu of packed %s copies, %zu "
+       "of KV caches) but %s: set LLAMA_PLACEMENT=hybrid, which puts the packed copies (and, as needed, layers) on the "
+       "rank's DDR node %d",
+       s, rank->socket, rank->domain, used, node, tp->set.region_bytes[s], packed_bytes, packed, 2 * kv_bytes, limit,
+       rank->ddr_node);
 }
 
 /* Main thread, after the shards are bound: carves the packed region of every rank and plans the packing jobs. The
@@ -1968,7 +1987,7 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
     region_reserve(&sk->kv_k, kv_bytes, socket, node, ROLE_KV_K, thp);
     region_reserve(&sk->kv_v, kv_bytes, socket, node, ROLE_KV_V, thp);
     size_t packed_bytes = pack == TP_PACK_NONE ? 0 : packed_region_bytes(tp, s);
-    check_budget(tp, s, node, mode, kv_bytes, packed_bytes);
+    check_budget(tp, s, &layout->rank[s], mode, kv_bytes, packed_bytes);
     if (packed_bytes) {
       region_reserve(&sk->packed, packed_bytes, socket, node, ROLE_PACKED, thp);
       sk->packed_data = sk->packed.data;
@@ -2298,6 +2317,7 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
     plan->socket[s] = rank->socket;
     plan->node[s][HBM] = rank->hbm_node;
     plan->node[s][DDR] = rank->ddr_node;
+    cap[HBM] = placement_hbm_budget_for(rank->hbm_bytes); /* per rank: 7/8 of a small HBM node unless the knob is set */
     for (int t = 0; t < TIERS; t++) {
       size_t total = t == HBM ? rank->hbm_bytes : rank->ddr_bytes;
       plan->budget[s][t] = !total || cap[t] < total ? cap[t] : total;
@@ -2385,10 +2405,19 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
   for (int s = 0; s < plan->ranks; s++)
     for (int t = 0; t < TIERS; t++) {
       size_t charge = plan->charge[s][t], budget = plan->budget[s][t];
+      /* A memory domain of a sub-NUMA node: its HBM budget may be the 7/8 default, and under hbm-only the packed
+       * copies sit beside the weights, which hybrid moves to the rank's DDR node. */
+      const TpRankLayout *rank = &layout->rank[s];
+      int scaled = t == HBM && placement_hbm_budget_scaled(rank->hbm_bytes);
+      int hint = t == HBM && rank->domain >= 0 && !hybrid && plan->arena[s][A_PACK].bytes &&
+                 plan->arena[s][A_PACK].tier == HBM;
       if (charge > budget)
-        fail("rank %d (socket %d) node %d needs %zu bytes of %s (%zu over its %zu-byte budget: %s, or the node's size)",
-             s, plan->socket[s], plan->node[s][t], charge, tier_name(t), charge - budget, budget,
-             t == HBM ? "LLAMA_HBM_BUDGET_GIB" : "LLAMA_DDR_BUDGET_GIB");
+        fail("rank %d (socket %d) node %d needs %zu bytes of %s (%zu over its %zu-byte budget: %s)%s", s,
+             plan->socket[s], plan->node[s][t], charge, tier_name(t), charge - budget, budget,
+             scaled     ? "7/8 of the node's MemTotal; LLAMA_HBM_BUDGET_GIB sets it per rank"
+             : t == HBM ? "LLAMA_HBM_BUDGET_GIB, or the node's size"
+                        : "LLAMA_DDR_BUDGET_GIB, or the node's size",
+             hint ? "; LLAMA_PLACEMENT=hybrid puts the packed copies on the rank's DDR node" : "");
       peak = checked_add(peak, charge);
       if (plan->free_bytes[s][t] && charge > plan->free_bytes[s][t])
         LOG(LOG_WARN, "rank %d %s plan reserves %zu bytes with %zu currently free", s, tier_name(t), charge,
