@@ -1824,15 +1824,23 @@ class RankTests(unittest.TestCase):
                      LLAMA_DOMAINS_PER_SOCKET='4')
         self.refused('2x1x2', 'fp32', 'token', 'LLAMA_DOMAINS_PER_SOCKET=2 but socket 0 has 1 allowed memory domain',
                      LLAMA_DOMAINS_PER_SOCKET='2')
-        # a socket rank spans several domains: no node to bind it to
-        for placement in ('hbm', 'ddr', 'hbm-only'):
-            with self.subTest(placement=placement):
-                self.refused('2x4x2', 'fp32', 'token', 'LLAMA_TP_UNIT=domain', LLAMA_TP_UNIT='socket',
-                             LLAMA_PLACEMENT=placement)
+        # a socket rank interleaves over its domains' nodes, which a virtual topology does not have (the planned modes
+        # simulate their plan instead: test_unit_socket_runs_a_simulated_plan)
+        self.refused('2x4x2', 'fp32', 'token', 'needs real NUMA nodes', LLAMA_TP_UNIT='socket', LLAMA_PLACEMENT='hbm')
         self.refused('2x4x2', 'fp32', 'token', 'needs real NUMA nodes', LLAMA_PLACEMENT='hbm')
         # two KV heads do not split over eight ranks
         self.refused('2x4x2', 'fp32', 'token', 'n_kv_heads=2 is not divisible by 8 ranks', fixture='shared')
         self.refused('1x4x2', 'fp32', 'token', 'n_kv_heads=2 is not divisible by 4 ranks', fixture='shared')
+
+    def test_unit_socket_runs_a_simulated_plan(self):
+        """hbm-only and strict ddr on a virtual topology are simulated plans with portable regions: socket ranks run
+        them as domain ranks do, within the FP32 gate of their run from the file."""
+        knobs = dict(LLAMA_TP_UNIT='socket', LLAMA_THREADS='8')
+        reference = self.logits('2x4x2', 'fp32', 'token', **knobs)
+        for placement in ('hbm-only', 'ddr'):
+            with self.subTest(placement=placement):
+                self.assert_gate('fp32', reference,
+                                 self.logits('2x4x2', 'fp32', 'token', LLAMA_PLACEMENT=placement, **knobs))
 
     def test_snc4_plan_binds_each_rank_to_its_domain(self):
         """--plan-only on the Flat/SNC4 sysfs fixture: eight ranks, rank r on socket r // 4 with HBM node 8 + r and DDR
@@ -1863,9 +1871,12 @@ class RankTests(unittest.TestCase):
         self.assertIn('rank 0 (socket 0) node 8 needs', result.stderr)
         self.assertIn('over its', result.stderr)
         self.assertIn('LLAMA_HBM_BUDGET_GIB', result.stderr)
-        result, _ = plan(LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only', LLAMA_TP_UNIT='socket')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('LLAMA_TP_UNIT=domain', result.stderr)
+        # LLAMA_TP_UNIT=socket: two ranks, each interleaved over its socket's four nodes of the tier
+        result, data = plan(LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only', LLAMA_TP_UNIT='socket')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted((n['rank'], n['tier'], n['node'], n['nodes']) for n in data['placement_plan']['nodes']),
+                         [(r, tier, base + 4 * r, list(range(base + 4 * r, base + 4 * r + 4)))
+                          for r in range(2) for tier, base in (('ddr', 0), ('hbm', 8))])
 
     def test_split_residual_keeps_two_ranks(self):
         """LLAMA_TP_RESIDUAL=split stays a two-rank protocol: on two domains of one socket it runs, bitwise the full

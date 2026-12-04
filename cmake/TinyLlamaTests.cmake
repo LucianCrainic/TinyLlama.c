@@ -140,3 +140,5 @@ set(TL_PLAN_BINS run-amx-emul runq-amx-emul)
 tl_test(quick-plan.test_plan TIER quick LANE quick-plan NEEDS ${TL_PLAN_BINS}
         COMMAND python3 tests/integration/test_plan.py ${TL_B})
 tl_test(full.test_plan TIER full NEEDS ${TL_PLAN_BINS} COMMAND python3 tests/integration/test_plan.py ${TL_B})
+# The bring-up configurations of test_plan check the layout of the one-rank file cells with numa_probe.
+set_property(TEST quick-plan.test_plan full.test_plan APPEND PROPERTY REQUIRED_FILES "$<TARGET_FILE:numa_probe>")

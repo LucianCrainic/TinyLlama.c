@@ -991,6 +991,107 @@ class CheckPlacementTests(unittest.TestCase):
         moved['regions'][0].update(node=9)  # rank 0's weights on rank 1's HBM node
         self.assertEqual(self.run_tool(moved, '--planned')[0], 1)
 
+    # ---- Flat/SNC4 with LLAMA_TP_UNIT=socket: two ranks, each interleaved over its socket's four HBM or DDR nodes ----
+
+    SOCKET_HBM = '8+9+10+11,12+13+14+15'
+    SOCKET_ARGS = ('--placement', 'hbm', '--weights-node', SOCKET_HBM, '--embedding-node', '0+1+2+3', '--kv-node',
+                   SOCKET_HBM, '--layers', '2')
+
+    @staticmethod
+    def socket_nodes(rank, tier='hbm'):
+        return [(8 if tier == 'hbm' else 0) + 4 * rank + i for i in range(4)]
+
+    @staticmethod
+    def interleaved(role, rank, nodes, queried=100, **kw):
+        """A region of `rank` interleaved over `nodes`: its first node, the set and the pages found on each."""
+        share = {str(n): queried // len(nodes) for n in nodes}
+        return dict(role=role, socket=rank, node=nodes[0], nodes=list(nodes), verified='full', pages_queried=queried,
+                    pages_mismatched=0, pages_missing=0, node_pages=share, thp_bytes=0, bytes=409600, **kw)
+
+    def socket_report(self, **changes):
+        """The shape of a default hbm run of two socket ranks: every region of rank r interleaved over socket r's HBM
+        nodes, the untied embedding over socket 0's DDR nodes, the KV snapshots naming rank 0's first node."""
+        regions = [self.interleaved(role, r, self.socket_nodes(r)) for r in range(2)
+                   for role in ('weights', 'kv.k', 'kv.v', 'packed', 'work', 'work')]
+        regions.append(self.interleaved('embedding', 0, self.socket_nodes(0, 'ddr')))
+        report = self.report(regions=regions, runtime=dict(placement='hbm', sockets=2),
+                             teams=[dict(index=t, affinity_verified=True) for t in range(2)])
+        for snapshot in (report['kv'], report['kv']['after_prompt']):
+            snapshot.update(node=8)
+        report.update(changes)
+        return report
+
+    def test_accepts_two_socket_ranks_interleaved_over_their_nodes(self):
+        code, out = self.run_tool(self.socket_report(), *self.SOCKET_ARGS)
+        self.assertEqual(code, 0, out)
+        self.assertIn('PASS rank 1 weights on its node (12, 13, 14, 15) and socket 1', out)
+        self.assertIn('PASS 2 ranks on 2 socket(s)', out)
+        # one node per rank does not describe a rank that interleaves, nor does the set's first node
+        self.assertEqual(self.run_tool(self.socket_report(), '--weights-node', '8,12')[0], 1)
+        self.assertEqual(self.run_tool(self.socket_report(), '--embedding-node', '0')[0], 1)
+
+    def test_rejects_an_interleaved_rank_off_its_set(self):
+        def first(report, role='weights'):
+            return next(r for r in report['regions'] if r['role'] == role)
+
+        base = self.socket_report()
+        for name, mutate in {
+            'a page off the set': lambda r: first(r).update(pages_mismatched=1,
+                                                            node_pages={'8': 24, '9': 25, '10': 25, '11': 25}),
+            'pages counted on a node of no set of its rank': lambda r: first(r).update(
+                node_pages={'8': 25, '9': 25, '10': 25, '12': 25}),
+            'pages unaccounted for': lambda r: first(r).update(node_pages={'8': 25, '9': 25, '10': 25, '11': 24}),
+            'no per-node counts': lambda r: first(r).pop('node_pages'),
+            'a smaller set': lambda r: first(r).update(nodes=[8, 9, 10], node_pages={'8': 34, '9': 33, '10': 33}),
+            'the other socket\'s set': lambda r: first(r).update(
+                node=12, nodes=[12, 13, 14, 15], node_pages={'12': 25, '13': 25, '14': 25, '15': 25}),
+            'kv on one node only': lambda r: first(r, 'kv.k').update(nodes=None),
+            'embedding on HBM': lambda r: first(r, 'embedding').update(
+                node=8, nodes=[8, 9, 10, 11], node_pages={'8': 25, '9': 25, '10': 25, '11': 25}),
+            'kv snapshot not on the set\'s first node': lambda r: r['kv'].update(node=9),
+        }.items():
+            report = json.loads(json.dumps(base))
+            mutate(report)
+            code, out = self.run_tool(report, *self.SOCKET_ARGS)
+            self.assertEqual(code, 1, (name, out))
+            self.assertIn('FAIL', out, name)
+        for args in (('--weights-node', '8+8'), ('--weights-node', '8+x'), ('--weights-node', '8+9,9'),
+                     ('--embedding-node', '0,1'), ('--kv-node', '8+-1')):
+            self.assertEqual(self.run_tool(base, *args)[0], 2, args)  # argparse refuses the list
+
+    def test_planned_report_of_two_socket_ranks(self):
+        """--planned on a plan of two socket ranks: every arena carries its tier's set beside its first node, and every
+        region must match its arena's set and have its pages on it."""
+        arenas = [dict(socket=r, rank=r, tier=tier, node=nodes[0], nodes=nodes, role=role, bytes=4096 * (r + 1))
+                  for r in range(2) for tier, nodes, role in (('hbm', self.socket_nodes(r), 'weights'),
+                                                             ('ddr', self.socket_nodes(r, 'ddr'), 'packed'))]
+        regions = [dict(self.interleaved(a['role'], a['socket'], a['nodes'], queried=8), bytes=a['bytes'])
+                   for a in arenas]
+        nodes = [dict(rank=r, socket=r, tier=tier, node=self.socket_nodes(r, tier)[0], nodes=self.socket_nodes(r, tier))
+                 for r in range(2) for tier in ('hbm', 'ddr')]
+
+        def planned(regions=regions):
+            report = self.report(regions=json.loads(json.dumps(regions)), runtime=dict(sockets=2),
+                                 placement_plan=dict(admitted=True, simulated=False, arenas=arenas, nodes=nodes),
+                                 teams=[dict(affinity_verified=True)] * 2)
+            for snapshot in (report['kv'], report['kv']['after_prompt']):
+                snapshot.update(pages_missing=0)
+            return report
+
+        code, out = self.run_tool(planned(), '--planned')
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS socket 1 packed on nodes 4+5+6+7 {'4': 2, '5': 2, '6': 2, '7': 2}", out)
+        smaller = planned()
+        smaller['regions'][0].update(nodes=[8, 9, 10], node_pages={'8': 3, '9': 3, '10': 2})
+        self.assertEqual(self.run_tool(smaller, '--planned')[0], 1)  # the inventory compares the sets
+        uneven = planned()
+        uneven['regions'][0].update(node_pages={'8': 2, '9': 2, '10': 2, '11': 1})
+        self.assertEqual(self.run_tool(uneven, '--planned')[0], 1)
+        single = planned()
+        for region in single['regions']:
+            region.pop('nodes')
+        self.assertEqual(self.run_tool(single, '--planned')[0], 1)  # bound to the first node only
+
 
 if __name__ == '__main__':
     unittest.main()

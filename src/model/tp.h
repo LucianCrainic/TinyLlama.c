@@ -43,7 +43,12 @@ typedef struct {
   const int *cpus;              /* NULL when virtual or not consulted */
   int ddr_node, hbm_node;       /* -1 when absent, virtual, or a socket rank of a sub-NUMA node */
   int ddr_allowed, hbm_allowed; /* the node is in this job's allowed memory set */
-  size_t ddr_bytes, hbm_bytes;  /* node MemTotal, informational */
+  size_t ddr_bytes, hbm_bytes;  /* node MemTotal, informational; the sum over the set of an interleaved rank */
+  /* A socket rank of a sub-NUMA node (LLAMA_TP_UNIT=socket, or one rank that is a whole socket): its regions of each
+   * tier interleave over the allowed nodes of that tier of its socket's domains (numa_socket_nodes), and its HBM budget
+   * is the sum of those nodes' (placement_hbm_budget_for_nodes). Never on a Quadrant node or a virtual topology. */
+  int interleave;
+  NodeSet ddr_set, hbm_set; /* empty unless interleave */
 } TpRankLayout;
 
 /* The ranks of this process, resolved once (kernels_pool_config) from LLAMA_SOCKETS, LLAMA_TP_UNIT=domain|socket and
@@ -62,7 +67,8 @@ const TpLayout *tp_layout(void);
 /* LLAMA_TP_UNIT validated, resolved once per process: "domain" (the default) or "socket". */
 const char *tp_unit_name(void);
 /* Fails, with the reason and the knob to change, unless every rank of the layout can bind its regions to its own
- * node of `placement` (file, ddr or hbm); `mode` names the placement in the message. */
+ * node of `placement` (file, ddr or hbm), or interleave them over its own node set (TpRankLayout.interleave); `mode`
+ * is the LLAMA_PLACEMENT that asked for it. */
 void tp_check_placement(const TpLayout *layout, const char *placement, const char *mode);
 
 /* LLAMA_TP_BATCH_REDUCE validated, resolved for the engine created (the value asked for before one exists):
@@ -87,6 +93,10 @@ const char *tp_residual_name(void);
 Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int quantized, int gs, int fp32_activations,
                       TpPack pack, int plan_only);
 void tp_placement_report(FILE *f);
+/* The HBM budget of `rank`, for the report: the plan's effective one (placement_plan.nodes[].budget_bytes, bounded by
+ * the nodes' MemTotal) when a plan exists, else placement_rank_hbm_budget as the engine recorded it at creation. -1 when
+ * neither is known. */
+int tp_rank_hbm_budget(int rank, size_t *bytes);
 /* The distinct nodes the placement plan gives the arenas of `rank`, ascending, at most `capacity`; their count, or -1
  * without a plan or for a rank it does not have. */
 int tp_placement_rank_nodes(int rank, int *nodes, int capacity);

@@ -2,6 +2,8 @@
  *   test-regions                    unit tests (portable backend everywhere; bound backend notes on Linux)
  *   test-regions fail3              reserve three regions, then fail(); prints what the exit path left behind
  *   test-regions bind NODE BYTES    reserve a region bound to NODE; exit 1 with the message on failure
+ *   test-regions interleave NODES BYTES
+ *                                   reserve a region interleaved over NODES (e.g. 0,1,2,3), populate and verify it
  *   test-regions probe ...          see probe() */
 #include "system/numa.h"
 #include "core/runtime.h"
@@ -108,6 +110,54 @@ static void unit_page_check(void) {
   assert(page_sample_plan(0, 512, 8, plan) == 0 && page_sample_plan(8, 512, 0, plan) == 0);
 }
 
+static void unit_node_sets(void) {
+  char err[256], text[64];
+  NodeSet set = numa_node_set(-1), four = {4, {8, 9, 10, 11}};
+  assert(set.count == 0);
+  set = numa_node_set(9);
+  assert(set.count == 1 && set.node[0] == 9 && numa_node_set_has(&set, 9) && !numa_node_set_has(&set, 8));
+  numa_node_set_format(&four, text, sizeof(text));
+  assert(!strcmp(text, "8,9,10,11"));
+  numa_node_set_format(&four, text, 5); /* truncated, still terminated */
+  assert(strlen(text) == 4);
+
+  /* No node is the portable backend; one node is region_reserve_try; a bad count is refused. */
+  NumaRegion r;
+  NodeSet none = {0}, bad = {NODESET_MAX + 1, {0}};
+  assert(region_reserve_set_try(&r, 4096, 1, &none, ROLE_WORK, 0, err, sizeof(err)) == 0);
+  assert(r.node == -1 && r.backend == BACKEND_PORTABLE && r.interleave.count == 0 && r.socket == 1);
+  assert(region_history_at(region_history_count() - 1)->interleave.count == 0);
+  region_release(&r);
+  assert(region_reserve_set_try(&r, 4096, 0, &bad, ROLE_WORK, 0, err, sizeof(err)) == -1 && r.node == -1);
+  assert(strstr(err, "invalid node set"));
+#ifndef __linux__
+  assert(region_reserve_set_try(&r, 4096, 0, &four, ROLE_WORK, 0, err, sizeof(err)) == -1);
+  assert(strstr(err, "cannot interleave memory over NUMA nodes 8,9,10,11: explicit placement requires Linux"));
+  assert(region_reserve_set_try(&r, 4096, 0, &set, ROLE_WORK, 0, err, sizeof(err)) == -1);
+  assert(strstr(err, "cannot bind memory to NUMA node 9: explicit placement requires Linux"));
+#endif
+  assert(region_live_count() == 0);
+
+  /* What messages name: the node, or the interleaved set. */
+  NumaRegion one = {.node = 2}, spread = {.node = 8, .interleave = four};
+  char place[64];
+  assert(!strcmp(region_place(&one, place, sizeof(place)), "node 2"));
+  assert(!strcmp(region_place(&spread, place, sizeof(place)), "nodes 8,9,10,11"));
+
+  /* A page query against a set: pages on any of its nodes are on node, counted per node. */
+  int status[] = {8, 9, 9, 12, -ENOENT, -EFAULT, 11, -EACCES, 0};
+  PageCheck check = {0};
+  page_check_classify_set(status, 9, &four, &check);
+  assert(check.queried == 9 && check.on_node == 4 && check.wrong_node == 2 && check.missing == 2 && check.errors == 1);
+  assert(check.node_pages[0] == 1 && check.node_pages[1] == 2 && check.node_pages[2] == 0 && check.node_pages[3] == 1);
+  PageCheck single = {0};
+  page_check_classify_set(status, 9, &set, &single); /* a set of one node is the plain check */
+  PageCheck plain = {0};
+  page_check_classify(status, 9, 9, &plain);
+  assert(single.on_node == plain.on_node && single.wrong_node == plain.wrong_node && single.missing == plain.missing &&
+         single.errors == plain.errors && single.node_pages[0] == plain.on_node);
+}
+
 static void unit_proc_parsers(void) {
   /* Two adjacent VMAs, each with one 2 MiB huge page; the first is 4 MiB long. */
   const char *smaps = "7f0000000000-7f0000400000 rw-p 00000000 00:00 0 \n"
@@ -161,6 +211,45 @@ static void bind_region(int node, size_t bytes, int thp) {
     exit(1);
   }
   printf("bound %zu bytes to node %d thp_requested=%d\n", r.data_bytes, r.node, r.thp_requested);
+  region_release(&r);
+}
+
+/* interleave NODES BYTES: reserve a region interleaved over NODES, populate it from this thread and report where its
+ * pages are, per node. */
+static void interleave_region(const char *list, size_t bytes) {
+  NodeSet set = {0};
+  for (const char *at = list; *at && set.count < NODESET_MAX;) {
+    char *end;
+    set.node[set.count++] = (int)strtol(at, &end, 10);
+    at = *end == ',' ? end + 1 : end;
+    if (end == at && *at)
+      break;
+  }
+  NumaRegion r;
+  char err[512];
+  if (region_reserve_set_try(&r, bytes, 0, &set, ROLE_WORK, 0, err, sizeof(err))) {
+    fprintf(stderr, "[ERROR] %s\n", err);
+    exit(1);
+  }
+  memset(r.data, 1, r.logical_bytes);
+  region_mark_populated(&r);
+  PageCheck pc;
+  int status = region_verify(&r, 0, &pc);
+  size_t pages[64] = {0};
+  char policy[64] = "", place[160];
+  int have_maps = region_numa_maps(&r, policy, sizeof(policy), pages, 64) == 0;
+  printf("{\"place\": \"%s\", \"interleaved\": %d, \"verify_status\": %d, \"queried\": %zu, \"on_node\": %zu, "
+         "\"wrong_node\": %zu, \"missing\": %zu, \"errors\": %zu, \"node_pages\": {",
+         region_place(&r, place, sizeof(place)), r.interleave.count, status, pc.queried, pc.on_node, pc.wrong_node,
+         pc.missing, pc.errors);
+  for (int i = 0; i < r.interleave.count; i++)
+    printf("%s\"%d\": %zu", i ? ", " : "", r.interleave.node[i], pc.node_pages[i]);
+  printf("}, \"numa_maps_policy\": ");
+  if (have_maps)
+    printf("\"%s\"", policy);
+  else
+    printf("null");
+  printf("}\n");
   region_release(&r);
 }
 
@@ -287,6 +376,7 @@ int main(int argc, char **argv) {
     unit_rounding();
     unit_portable_regions();
     unit_page_check();
+    unit_node_sets();
     unit_proc_parsers();
     return 0;
   }
@@ -298,6 +388,10 @@ int main(int argc, char **argv) {
   }
   if ((argc == 4 || argc == 5) && !strcmp(argv[1], "bind")) {
     bind_region(atoi(argv[2]), (size_t)strtoull(argv[3], NULL, 10), argc == 5 && !strcmp(argv[4], "thp"));
+    return 0;
+  }
+  if (argc == 4 && !strcmp(argv[1], "interleave")) {
+    interleave_region(argv[2], (size_t)strtoull(argv[3], NULL, 10));
     return 0;
   }
   if (argc == 3 && !strcmp(argv[1], "maps")) {

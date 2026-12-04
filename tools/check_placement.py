@@ -2,6 +2,7 @@
 
     check_placement.py report.json --weights-node 2 --embedding-node 0 --kv-node 2
     check_placement.py report.json --weights-node 8,9,10,11,12,13,14,15 --embedding-node 0 --kv-node 8,9,10,11,12,13,14,15
+    check_placement.py report.json --weights-node 8+9+10+11,12+13+14+15 --embedding-node 0+1+2+3 --kv-node 8+9+10+11,12+13+14+15
 
 Every weights/embedding region must be on its node, fully verified, with no mismatched or missing page. With
 --kv-node the KV caches and the work region must be on that node too, the post-prompt and final KV snapshots must be
@@ -11,6 +12,10 @@ A comma-separated list gives one node per rank, in rank order (ranks are socket-
 on socket r // (R / S), as on a Flat/SNC4 node where each rank is a memory domain with its own HBM and DDR node): every
 region of the role must be on one of the nodes, every node must hold the role's regions of its rank, on the rank's
 socket, and the KV snapshots report rank 0's node. One node keeps its meaning for any number of ranks.
+A rank whose regions interleave over several nodes (a socket rank of a Flat/SNC4 node, LLAMA_TP_UNIT=socket) gives them
+joined by '+': its regions must name exactly that set ("nodes", with "node" its first) and every queried page must be on
+one of them, as the region's per-node page counts ("node_pages") must add up to; the KV snapshots report the set's first
+node. With --planned, the regions and the plan's arenas must agree on the set as on the node.
 Prints one PASS or FAIL line per check and exits non-zero if any failed. Reads only; never touches the engine.
 """
 import argparse
@@ -23,14 +28,45 @@ PAGE = 4096
 
 
 def node_list(text):
-    """A node, or a comma-separated list of nodes, one per rank."""
+    """A node, or a comma-separated list of nodes, one per rank; a rank that interleaves over several nodes is a tuple
+    of them (written joined by '+')."""
     try:
-        nodes = [int(item) for item in text.split(',')]
+        nodes = [tuple(int(node) for node in item.split('+')) for item in text.split(',')]
     except ValueError:
         raise argparse.ArgumentTypeError(f'expected a node or a comma-separated list of nodes, got {text!r}')
-    if not nodes or len(set(nodes)) != len(nodes) or min(nodes) < 0:
+    every = [node for item in nodes for node in item]
+    if not nodes or len(set(every)) != len(every) or min(every) < 0:
         raise argparse.ArgumentTypeError(f'expected distinct nonnegative nodes, got {text!r}')
-    return nodes
+    return [item[0] if len(item) == 1 else item for item in nodes]
+
+
+def one_place(text):
+    """One node, or one set of interleaved nodes joined by '+'."""
+    nodes = node_list(text)
+    if len(nodes) != 1:
+        raise argparse.ArgumentTypeError(f'expected one node or one set of nodes joined by +, got {text!r}')
+    return nodes[0]
+
+
+def members(item):
+    """The nodes of one entry of a node list: the node itself, or the interleaved set."""
+    return item if isinstance(item, tuple) else (item,)
+
+
+def placed_on(region):
+    """Where a region is: its node, or the tuple of nodes it interleaves over."""
+    return tuple(region['nodes']) if region.get('nodes') else region.get('node')
+
+
+def pages_spread_ok(region):
+    """An interleaved region's per-node page counts name only its nodes and account for every page found on them."""
+    if not region.get('nodes'):
+        return True
+    spread = region.get('node_pages')
+    if spread is None:
+        return region.get('verified') == 'unverified'
+    found = (region.get('pages_queried') or 0) - (region.get('pages_mismatched') or 0) - (region.get('pages_missing') or 0)
+    return set(map(int, spread)) <= set(region['nodes']) and sum(spread.values()) == found
 
 
 def rank_count(report, teams=True):
@@ -53,9 +89,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('report')
     parser.add_argument('--placement', help='expected runtime.placement (ddr or hbm)')
-    parser.add_argument('--weights-node', type=node_list, help='a node, or one node per rank (comma-separated)')
-    parser.add_argument('--embedding-node', type=int, help='node of an untied embedding region, if the model has one')
-    parser.add_argument('--kv-node', type=node_list, help='a node, or one node per rank (comma-separated)')
+    parser.add_argument('--weights-node', type=node_list,
+                        help='a node, or one node per rank (comma-separated); A+B+... for a rank interleaved over them')
+    parser.add_argument('--embedding-node', type=one_place,
+                        help='node of an untied embedding region, if the model has one (A+B+...: interleaved)')
+    parser.add_argument('--kv-node', type=node_list,
+                        help='a node, or one node per rank (comma-separated); A+B+... for a rank interleaved over them')
     parser.add_argument('--planned', action='store_true', help='check every arena against the admitted placement plan')
     parser.add_argument('--allow-sampled', action='store_true', help='accept sampled verification with --planned')
     parser.add_argument('--layers', type=int, default=0, help='layer count, for the resident <= reserved slack')
@@ -78,15 +117,15 @@ def main(argv=None):
         by_role.setdefault(region['role'], []).append(region)
 
     def region_ok(region, node):
-        return (region.get('node') == node and region.get('verified') == 'full' and (region.get('pages_queried') or 0) > 0
-                and region.get('pages_mismatched') == 0 and region.get('pages_missing') == 0)
+        return (placed_on(region) == node and region.get('verified') == 'full' and (region.get('pages_queried') or 0) > 0
+                and region.get('pages_mismatched') == 0 and region.get('pages_missing') == 0 and pages_spread_ok(region))
 
     if args.planned:
         plan = report.get('placement_plan') or {}
         check('physical plan admitted', plan.get('admitted') is True and plan.get('simulated') is False)
 
         def arena_key(arena):
-            return tuple(arena.get(field) for field in ('socket', 'node', 'role', 'bytes'))
+            return tuple(arena.get(field) for field in ('socket', 'node', 'role', 'bytes')) + (tuple(arena.get('nodes') or ()),)
 
         expected = Counter(map(arena_key, plan.get('arenas', [])))
         actual = Counter(map(arena_key, regions))
@@ -96,8 +135,10 @@ def main(argv=None):
         for region in regions:
             verified = (region.get('node') is not None and region.get('verified') in verification
                         and (region.get('pages_queried') or 0) > 0 and region.get('pages_mismatched') == 0
-                        and region.get('pages_missing') == 0)
-            check(f"socket {region.get('socket')} {region.get('role')} on node {region.get('node')}", verified)
+                        and region.get('pages_missing') == 0 and pages_spread_ok(region))
+            where = (f"nodes {'+'.join(map(str, region['nodes']))} {region.get('node_pages')}" if region.get('nodes')
+                     else f"node {region.get('node')}")
+            check(f"socket {region.get('socket')} {region.get('role')} on {where}", verified)
         kv = report.get('kv') or {}
         for label, snapshot in (('final', kv), ('after prompt', kv.get('after_prompt') or {})):
             check(f'{label}: active KV pages verified',
@@ -128,7 +169,7 @@ def main(argv=None):
               f'ranks={rank_count(report)}')
         per_socket = max(len(nodes) // sockets, 1)
         for rank, node in enumerate(nodes):
-            mine = [r for r in by_role.get(role, []) if r.get('node') == node]
+            mine = [r for r in by_role.get(role, []) if placed_on(r) == node]
             check(f'rank {rank} {role} on its node {node} and socket {rank // per_socket}',
                   bool(mine) and all(r.get('socket') == rank // per_socket and r.get('rank', rank) == rank for r in mine),
                   str([(r.get('socket'), r.get('node')) for r in mine]))
@@ -155,13 +196,13 @@ def main(argv=None):
         node = nodes[0] if len(nodes) == 1 else nodes
         for role in ('kv.k', 'kv.v', 'work'):
             found = by_role.get(role, [])
-            check(f'{role} region reserved on node {node}', bool(found) and all(r.get('node') in nodes for r in found))
+            check(f'{role} region reserved on node {node}', bool(found) and all(placed_on(r) in nodes for r in found))
         for role in ('kv.k', 'kv.v'):
             check_ranks(role, nodes)
         kv = report.get('kv') or {}
         for label, snapshot in (('final', kv), ('after prompt', kv.get('after_prompt') or {})):
             check(f'kv {label}: verified on node {nodes[0]}, no page elsewhere',
-                  snapshot.get('verified') is True and snapshot.get('node') == nodes[0] and
+                  snapshot.get('verified') is True and snapshot.get('node') == members(nodes[0])[0] and
                   snapshot.get('pages_wrong_node') == 0 and (snapshot.get('pages_queried') or 0) > 0,
                   f"verified={snapshot.get('verified')} queried={snapshot.get('pages_queried')} "
                   f"elsewhere={snapshot.get('pages_wrong_node')} missing={snapshot.get('pages_missing')} full={snapshot.get('full')}")

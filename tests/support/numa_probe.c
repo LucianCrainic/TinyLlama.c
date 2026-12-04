@@ -3,6 +3,8 @@
  *   numa_probe --sysfs ROOT [--topology SPEC] [--cpus LIST] [--mems LIST]
  *   either form: [--sockets N] [--placement file|ddr|hbm] checks that the layout can run;
  *                [--domain N] --placement P checks domain N (an index into "domains") instead
+ *   either form: --socket N [--placement P] prints, instead of the topology, the nodes socket N as one rank interleaves
+ *                its regions over ({"socket": N, "ddr_nodes": [...], "hbm_nodes": [...]}) and checks P for it
  *   numa_probe --defaults 1             the engine's socket count and placement for this environment (LLAMA_SYSFS_ROOT
  *                                       stands in for /sys), as {"sockets": N, "placement": "..."} */
 #include "model/loader.h"
@@ -64,11 +66,11 @@ static void print_topology(const Topology *t) {
 int main(int argc, char **argv) {
   NumaInputs in = {0};
   const char *placement = NULL;
-  int sockets = 0, defaults = 0, domain = -1;
+  int sockets = 0, defaults = 0, domain = -1, socket = -1;
   for (int i = 1; i < argc; i += 2) {
     if (i + 1 >= argc) {
       fprintf(stderr, "usage: numa_probe [--sysfs ROOT] [--topology SPEC] [--cpus LIST] [--mems LIST] [--sockets N] "
-                      "[--placement P] [--domain N]\n");
+                      "[--placement P] [--domain N] [--socket N]\n");
       return 2;
     }
     if (!strcmp(argv[i], "--sysfs"))
@@ -85,6 +87,8 @@ int main(int argc, char **argv) {
       placement = argv[i + 1];
     else if (!strcmp(argv[i], "--domain"))
       domain = atoi(argv[i + 1]);
+    else if (!strcmp(argv[i], "--socket"))
+      socket = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "--defaults"))
       defaults = atoi(argv[i + 1]);
     else {
@@ -116,13 +120,25 @@ int main(int argc, char **argv) {
       setenv("LLAMA_TOPOLOGY", in.spec, 1);
     t = numa_topology();
   }
-  print_topology(t);
   int status = 0;
   int refused = 0;
-  if (domain >= 0)
-    refused = numa_check_domain_placement(t, domain, placement, err, sizeof(err));
-  else if (sockets || placement)
-    refused = numa_check_placement(t, sockets ? sockets : 1, placement, err, sizeof(err));
+  if (socket >= 0) {
+    NodeSet ddr, hbm;
+    numa_socket_nodes(t, socket, 0, &ddr);
+    numa_socket_nodes(t, socket, 1, &hbm);
+    printf("{\"socket\": %d, \"ddr_nodes\": ", socket);
+    print_list(ddr.node, ddr.count);
+    printf(", \"hbm_nodes\": ");
+    print_list(hbm.node, hbm.count);
+    printf("}\n");
+    refused = numa_check_socket_placement(t, socket, placement, err, sizeof(err));
+  } else {
+    print_topology(t);
+    if (domain >= 0)
+      refused = numa_check_domain_placement(t, domain, placement, err, sizeof(err));
+    else if (sockets || placement)
+      refused = numa_check_placement(t, sockets ? sockets : 1, placement, err, sizeof(err));
+  }
   if (refused) {
     fprintf(stderr, "[ERROR] %s\n", err);
     status = 1;

@@ -144,6 +144,67 @@ class ReportTests(Fixtures):
             self.assertIsNone(report['ranks'])
 
 
+GIB = 1 << 30
+SNC4_BUDGET = fx.SNC4_GIB['hbm'] * GIB // 8 * 7  # the default budget of one 16 GiB HBM node (below 60e9 bytes)
+
+
+class RankBudgetTests(Fixtures):
+    """hbm_budget_bytes of every rank, and the DDR and HBM node sets of a socket rank on a sub-NUMA node."""
+
+    def test_socket_ranks_of_snc4_list_their_node_sets(self):
+        report = self.plan(BUILD, self.tp8, LLAMA_SYSFS_ROOT=str(self.snc4), LLAMA_SOCKETS='2',
+                           LLAMA_TP_UNIT='socket', LLAMA_PLACEMENT='hbm-only')
+        self.assertEqual(report['schema_version'], 2)
+        self.assertEqual(len(report['ranks']), 2)
+        for r, rank in enumerate(report['ranks']):
+            self.assertEqual((rank['rank'], rank['socket'], rank['domain'], rank['threads']), (r, r, None, 56))
+            self.assertEqual((rank['ddr_nodes'], rank['hbm_nodes']),
+                             (list(range(4 * r, 4 * r + 4)), list(range(8 + 4 * r, 12 + 4 * r))))
+            self.assertEqual(rank['planned_nodes'], rank['hbm_nodes'])
+            self.assertEqual(rank['bound_nodes'], [])
+            self.assertEqual(rank['hbm_budget_bytes'], 4 * SNC4_BUDGET)
+        plan = report['placement_plan']
+        for entry in plan['nodes'] + plan['arenas']:
+            own = report['ranks'][entry['rank']][entry['tier'] + '_nodes']
+            self.assertEqual((entry['node'], entry['nodes']), (own[0], own), entry)
+
+    def test_socket_ranks_without_a_plan_still_list_their_sets(self):
+        result, report = self.run_engine(BUILD, self.tp8, '-z', str(self.tp8/'tokenizer.bin'), '-n', '2', '-t', '0',
+                                         LLAMA_SYSFS_ROOT=str(self.snc4), LLAMA_SOCKETS='2', LLAMA_TP_UNIT='socket',
+                                         LLAMA_PLACEMENT='file')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for r, rank in enumerate(report['ranks']):
+            self.assertEqual((rank['ddr_nodes'], rank['hbm_nodes']),
+                             (list(range(4 * r, 4 * r + 4)), list(range(8 + 4 * r, 12 + 4 * r))))
+            self.assertEqual((rank['bound_nodes'], rank['planned_nodes']), ([], None))
+            self.assertEqual(rank['hbm_budget_bytes'], 4 * SNC4_BUDGET)
+        self.assertTrue(report['regions'])
+        self.assertTrue(all(g['node'] is None and 'nodes' not in g for g in report['regions']))
+
+    def test_domain_ranks_have_the_budget_of_their_node(self):
+        report = self.plan(BUILD, self.tp8, LLAMA_SYSFS_ROOT=str(self.snc4), LLAMA_SOCKETS='2',
+                           LLAMA_PLACEMENT='hybrid')
+        self.assertEqual(len(report['ranks']), 8)
+        for rank in report['ranks']:
+            self.assertEqual(rank['hbm_budget_bytes'], SNC4_BUDGET)
+            self.assertNotIn('ddr_nodes', rank)
+            self.assertNotIn('hbm_nodes', rank)
+
+    def test_quadrant_ranks_have_56_gib_and_no_sets(self):
+        report = self.plan(BUILD, self.wide, LLAMA_SYSFS_ROOT=str(self.flat), LLAMA_SOCKETS='2',
+                           LLAMA_PLACEMENT='hbm-only')
+        for rank in report['ranks']:
+            self.assertEqual(rank['hbm_budget_bytes'], 56 * GIB)
+            self.assertNotIn('ddr_nodes', rank)
+            self.assertNotIn('hbm_nodes', rank)
+        self.assertTrue(all('nodes' not in e for e in report['placement_plan']['nodes'] +
+                            report['placement_plan']['arenas']))
+        # an explicit budget is the rank's
+        report = self.plan(BUILD, self.wide, LLAMA_SYSFS_ROOT=str(self.flat), LLAMA_SOCKETS='2',
+                           LLAMA_PLACEMENT='hbm-only', LLAMA_HBM_BUDGET_GIB='3')
+        self.assertEqual({r['hbm_budget_bytes'] for r in report['ranks']}, {3 * GIB})
+
+
 @unittest.skipUnless(DEVELOP and (Path(DEVELOP)/'runq').exists(), 'LLAMA_DEVELOP_BUILD is not set to a built tree')
 class QuadrantInvarianceTests(Fixtures):
     """Reports of the two builds differ by the added keys and volatile values only."""
