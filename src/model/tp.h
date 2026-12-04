@@ -83,6 +83,9 @@ const char *tp_residual_name(void);
 Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int quantized, int gs, int fp32_activations,
                       TpPack pack, int plan_only);
 void tp_placement_report(FILE *f);
+/* The distinct nodes the placement plan gives the arenas of `rank`, ascending, at most `capacity`; their count, or -1
+ * without a plan or for a rank it does not have. */
+int tp_placement_rank_nodes(int rank, int *nodes, int capacity);
 float *tp_all_logits(Tp *tp, int rows);
 Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, int gs, int fp32_activations,
               int max_batch, TpPack pack);
