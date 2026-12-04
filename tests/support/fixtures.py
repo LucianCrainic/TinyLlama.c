@@ -11,6 +11,9 @@ TP_CONFIG = (16, 32, 2, 4, 2, 128010, 64)
 TP_ODD_CONFIG = (16, 32, 2, 4, 2, 128011, 64)
 # B/D1 with a Q8 group size of 64, the AMX-INT8 minimum: each socket's slices (64 and 128 values) are whole groups.
 TP_WIDE_CONFIG = (128, 256, 2, 4, 2, 128010, 64)
+# N ranks: eight KV heads, so the model splits over 2, 4 and 8 ranks; at 8 ranks each rank's slices (dim / 8 = 64 and
+# hidden / 8 = 128 values) are whole groups of 64 and whole AMX k-steps.
+TP8_CONFIG = (512, 1024, 2, 8, 8, 128010, 64)
 
 
 def floats(n, phase):
