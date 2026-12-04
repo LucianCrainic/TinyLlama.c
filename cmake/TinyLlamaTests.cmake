@@ -82,6 +82,8 @@ tl_test(quick-runtime.test_runtime TIER quick LANE quick-runtime NEEDS ${TL_RUNT
         COMMAND python3 tests/integration/test_runtime.py ${TL_B})
 tl_test(quick-tools.test_tools TIER quick LANE quick-tools ENV BUILD_DIR=${TL_B} NEEDS ${TL_TOOLS_BINS}
         COMMAND python3 tests/tools/test_tools.py)
+tl_test(quick-tools.test_capture_sysfs TIER quick LANE quick-tools ENV BUILD_DIR=${TL_B} NEEDS numa_probe
+        COMMAND python3 tests/tools/test_capture_sysfs.py)
 foreach(bin test-kernels-emul test-kernels test-q8)
   tl_test(quick-kernels.${bin} TIER quick LANE quick-kernels ENV LLAMA_TEST_TEAMS=3 NEEDS ${bin}
           COMMAND $<TARGET_FILE:${bin}>)
@@ -117,6 +119,8 @@ tl_test(full.test_tp-synthetic-kv TIER full ENV LLAMA_TEST_QUICK= NEEDS ${TL_SYN
                 TensorParallelTests.test_synthetic_kv_keeps_the_bf16_kv_copy_consistent)
 tl_test(full.test_tools TIER full ENV BUILD_DIR=${TL_B} NEEDS ${TL_TOOLS_BINS}
         COMMAND python3 tests/tools/test_tools.py)
+tl_test(full.test_capture_sysfs TIER full ENV BUILD_DIR=${TL_B} NEEDS numa_probe
+        COMMAND python3 tests/tools/test_capture_sysfs.py)
 foreach(suite test_hbm_ddr test_hybrid_limits test_hybrid_campaign)
   tl_test(full.${suite} TIER full COMMAND python3 tests/tools/${suite}.py)
 endforeach()
