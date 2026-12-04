@@ -1982,11 +1982,30 @@ static void pack_classifier(Tp *tp) {
   tp->cls_ready = 1;
 }
 
-/* Plans the shards of `tp` over its ranks, or fails with the reason, which names the ranks as rank_noun does. */
+/* Plans the shards of `tp` over its ranks, or fails with the reason. When the ranks are memory domains (more than one
+ * per socket), the refusal also names the knobs that change their count: LLAMA_DOMAINS_PER_SOCKET with a value of 1, 2
+ * or 4 the model splits over, if one does, and LLAMA_TP_UNIT=socket. */
 static void plan_shards(Tp *tp, const TensorManifest *m, const Config *p, int gs) {
-  char err[512];
-  if (shards_plan_try_as(&tp->set, m, p, tp->ranks, gs, rank_noun(tp), err, sizeof(err)))
+  char err[512], other[512];
+  if (!shards_plan_try_as(&tp->set, m, p, tp->ranks, gs, rank_noun(tp), err, sizeof(err)))
+    return;
+  const TpLayout *layout = tp_layout();
+  if (tp->quadrant || tp->ranks != layout->ranks || layout->ranks == layout->sockets || !layout->topology)
     fail("%s", err);
+  int fewest = layout->topology->socket[0].ndomains, fit = 0;
+  for (int s = 1; s < layout->sockets; s++)
+    fewest = layout->topology->socket[s].ndomains < fewest ? layout->topology->socket[s].ndomains : fewest;
+  for (int d = 4; d >= 1 && !fit; d /= 2)
+    if (d != layout->domains_per_socket && d <= fewest &&
+        !shards_split_check(m, p, layout->sockets * d, gs, "rank", other, sizeof(other)))
+      fit = d;
+  if (fit)
+    fail("%s (the %d ranks are %d socket(s) x %d memory domains: set LLAMA_DOMAINS_PER_SOCKET=%d for %d ranks, or "
+         "LLAMA_TP_UNIT=socket for one rank per socket)",
+         err, layout->ranks, layout->sockets, layout->domains_per_socket, fit, layout->sockets * fit);
+  fail("%s (the %d ranks are %d socket(s) x %d memory domains; no other LLAMA_DOMAINS_PER_SOCKET these sockets allow, "
+       "nor LLAMA_TP_UNIT=socket, gives a rank count the model splits over: LLAMA_SOCKETS=1 runs one rank)",
+       err, layout->ranks, layout->sockets, layout->domains_per_socket);
 }
 
 /* What both constructors share: the precision, the batch capacity and the packing mode. */
