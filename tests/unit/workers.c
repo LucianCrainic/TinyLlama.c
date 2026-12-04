@@ -422,6 +422,17 @@ static void run_side(Side *side) {
     team_run(team, generation_fn, &job);
     if (gen_form(side, (unsigned)g) == FORM_FLAGS || gen_form(side, (unsigned)g) == FORM_BLOCKS)
       exchange_reduce_finish(side->exchange, side->socket);
+    if (gen_form(side, (unsigned)g) == FORM_TWO_LEVEL) {
+      /* Once the job has joined the caller may write its residual (tp.c's classifier normalizes it in place): a group
+       * peer still copying this rank's slice would see the negated values. Negation is exact, so the second pass
+       * restores every bit. */
+      const int elements = gen_elements(side, (unsigned)g);
+      for (int i = 0; i < elements; i++)
+        side->residual[i] = -side->residual[i];
+      inject(&state, side);
+      for (int i = 0; i < elements; i++)
+        side->residual[i] = -side->residual[i];
+    }
   }
 }
 
@@ -700,6 +711,21 @@ static void unit_exchange_two_level(int scale) {
       free(two);
       free(flat);
     }
+  /* A one-thread rank copies its peers' large slices while a four-thread peer is already done: a leader that returned
+   * before its group had copied its slice lets run_side negate it under the copy. */
+  for (int group = 2; group <= 4; group += 2) {
+    ExchangeCase c = {.teams = 4,
+                      .group = group,
+                      .threads = {1, 4, 1, 4},
+                      .elements = 200000,
+                      .fail_worker = -1,
+                      .form = FORM_TWO_LEVEL,
+                      .mixed = 1,
+                      .delay_permille = {20, 20, 20, 20},
+                      .delay_us = {50, 50, 50, 50}};
+    c.generations = 20 * scale / 100;
+    exchange_case(&c);
+  }
   const int schedule[] = {1000, 65, 1, 1000, 7, 300, 999, 16};
   const char forms[] = {FORM_TWO_LEVEL, FORM_FLAGS,   FORM_TWO_LEVEL, FORM_BLOCKS,
                         FORM_TWO_LEVEL, FORM_BARRIER, FORM_TWO_LEVEL, FORM_TWO_LEVEL};
