@@ -328,11 +328,13 @@ const TpLayout *tp_layout(void) {
                topology->socket[s].ndomains, numa_clustering_name(topology->clustering));
       per_socket = domains;
     } else if (sockets == 2) {
-      int d0 = topology->socket[0].ndomains, d1 = topology->socket[1].ndomains;
+      int d0 = topology->socket[0].ndomains, d1 = topology->socket[1].ndomains, both = 4;
+      while (both > d0 || both > d1) /* the largest of 4, 2 and 1 that both sockets have */
+        both /= 2;
       if (d0 != d1)
         fail("socket 0 has %d allowed memory domains and socket 1 has %d: set LLAMA_DOMAINS_PER_SOCKET to use as many "
-             "on each (at most %d)",
-             d0, d1, d0 < d1 ? d0 : d1);
+             "on each (LLAMA_DOMAINS_PER_SOCKET=%d fits both)",
+             d0, d1, both);
       per_socket = d0;
     }
   }
