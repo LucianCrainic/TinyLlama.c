@@ -60,6 +60,10 @@ typedef struct {
   int sockets, domains_per_socket, ranks;
   int unit_domain; /* LLAMA_TP_UNIT=domain */
   int group;       /* ranks per group of the reduction's operand order (exchange_create): D, or 1 for unit socket */
+  /* Every rank is a whole socket of a Quadrant node (or of virtual:SxT, or the process affinity): one or two sockets as
+   * the engine always ran them, whose messages name the sockets as they always did. 0 when the ranks are memory
+   * domains or sockets of a sub-NUMA node. */
+  int quadrant;
   const Topology *topology; /* NULL when no topology was consulted */
   TpRankLayout rank[SHARD_RANKS_MAX];
 } TpLayout;
