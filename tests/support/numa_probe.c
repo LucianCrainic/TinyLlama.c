@@ -6,7 +6,8 @@
  *   either form: --socket N [--placement P] prints, instead of the topology, the nodes socket N as one rank interleaves
  *                its regions over ({"socket": N, "ddr_nodes": [...], "hbm_nodes": [...]}) and checks P for it
  *   numa_probe --defaults 1             the engine's socket count and placement for this environment (LLAMA_SYSFS_ROOT
- *                                       stands in for /sys), as {"sockets": N, "placement": "..."} */
+ *                                       stands in for /sys), as {"sockets": N, "placement": "..."}; with --sysfs,
+ *                                       --cpus or --mems, the engine discovers from those instead */
 #include "model/loader.h"
 #include "system/numa.h"
 #include "core/runtime.h"
@@ -97,6 +98,8 @@ int main(int argc, char **argv) {
     }
   }
   if (defaults) {
+    if (in.sysfs_root || in.allowed_cpus || in.allowed_mems) /* the engine's own discovery reads the given inputs */
+      numa_topology_inputs(&in);
     int n = tp_sockets_requested();
     const char *mode = placement_mode();
     const TpLayout *layout = tp_layout();

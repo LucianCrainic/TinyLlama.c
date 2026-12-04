@@ -844,14 +844,24 @@ static void proc_mems_allowed(char *out, size_t size) {
 static Topology topology_cache;
 static int topology_state; /* 0 untried, 1 discovered, -1 failed */
 static char topology_error[512];
+static const NumaInputs *topology_inputs; /* numa_topology_inputs */
+
+void numa_topology_inputs(const NumaInputs *in) {
+  topology_inputs = in;
+}
 
 int numa_topology_try(const Topology **topology, char *err, size_t err_size) {
   if (topology_state == 0) {
     NumaInputs in = {.sysfs_root = getenv("LLAMA_SYSFS_ROOT"), .spec = getenv("LLAMA_TOPOLOGY")};
+    if (topology_inputs) {
+      const char *spec = in.spec;
+      in = *topology_inputs;
+      in.spec = in.spec ? in.spec : spec;
+    }
 #ifdef __linux__
     /* Capture the full allowed sets before anything is pinned. A fixture root replaces them (tests only). */
     static char cpus[8192], mems[512];
-    if (!in.sysfs_root) {
+    if (!in.sysfs_root && !topology_inputs) {
       cpu_set_t set;
       unsigned char bits[MAX_CPUS] = {0};
       if (sched_getaffinity(0, sizeof(set), &set) == 0) {

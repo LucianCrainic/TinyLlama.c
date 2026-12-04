@@ -102,6 +102,10 @@ const Topology *numa_topology(void);
 /* Same discovery and cache without failing the process: 0 and the topology, or -1 and the message. The result,
  * including a failure, is cached by the first call. */
 int numa_topology_try(const Topology **topology, char *err, size_t err_size);
+/* Test tools: the cached discovery reads `in` (a fixture root and allowed CPU and memory lists) instead of the
+ * environment and the process affinity; LLAMA_TOPOLOGY still applies when `in` names no spec. Call before the first
+ * discovery; `in` and its strings must outlive the process's use of the topology. */
+void numa_topology_inputs(const NumaInputs *in);
 /* The topology if an earlier call discovered it, without discovering: 0 and the topology, else -1. */
 int numa_topology_ready(const Topology **topology);
 
