@@ -1889,6 +1889,35 @@ class RankTests(unittest.TestCase):
                                 env={**env, 'LLAMA_SYSFS_ROOT': str(sysfs), **knobs})
         return result, (json.loads(report.read_text()) if report.exists() else None)
 
+    def test_plan_only_reports_the_resolved_reduce_form(self):
+        """--plan-only names the batched reduction a run of the same layout would take: two-level on eight domain
+        ranks, interleaved on the two socket ranks."""
+        for unit, expected in (('domain', 'two-level'), ('socket', 'interleaved')):
+            with self.subTest(unit=unit):
+                result, data = self.snc4_plan('tp8', LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only', LLAMA_TP_UNIT=unit)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(data['build']['tp_batch_reduce'], expected)
+
+    def test_split_residual_is_refused_before_planning_or_loading(self):
+        """LLAMA_TP_RESIDUAL=split on more than two ranks stops before the placement plan (the planned path) and
+        before any region is reserved (the default path)."""
+        text = 'LLAMA_TP_RESIDUAL=split runs on two ranks, this model runs on 8: set LLAMA_TP_RESIDUAL=full'
+        result, data = self.snc4_plan('tp8', LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only', LLAMA_TP_RESIDUAL='split')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(text, result.stderr)
+        self.assertNotIn('hbm-only plan', result.stderr)
+        self.assertIsNone(data.get('placement_plan'))
+        self.need('runq')
+        directory = self.fixtures['tp8']
+        report = Path(self.temp.name)/'split.json'
+        report.unlink(missing_ok=True)
+        result = subprocess.run([str(BUILD/'runq'), str(directory/'int8.bin'), '-z', str(directory/'tokenizer.bin'),
+                                 '-i', 'AB', '-n', '2', '--json', str(report)], capture_output=True, text=True,
+                                timeout=60, env=rank_environment('2x4x2', LLAMA_TP_RESIDUAL='split'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(text, result.stderr)
+        self.assertEqual(json.loads(report.read_text())['regions'], [])
+
     def test_unit_socket_runs_a_simulated_plan(self):
         """hbm-only and strict ddr on a virtual topology are simulated plans with portable regions: socket ranks run
         them as domain ranks do, within the FP32 gate of their run from the file."""
