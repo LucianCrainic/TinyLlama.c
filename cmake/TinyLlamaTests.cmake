@@ -98,7 +98,7 @@ foreach(bin test-gemm test-gemm-emul test-amx test-amx-emul test-bf16 test-bf16-
             test-regions test-sizing)
   tl_test(quick-units.${bin} TIER quick LANE quick-units NEEDS ${bin} COMMAND $<TARGET_FILE:${bin}>)
 endforeach()
-foreach(suite test_hbm_ddr test_hybrid_limits test_hybrid_campaign)
+foreach(suite test_hbm_ddr test_hybrid_limits test_hybrid_campaign test_bringup)
   tl_test(quick-suites.${suite} TIER quick LANE quick-suites
           COMMAND python3 tests/tools/${suite}.py)
 endforeach()
@@ -121,7 +121,7 @@ tl_test(full.test_tools TIER full ENV BUILD_DIR=${TL_B} NEEDS ${TL_TOOLS_BINS}
         COMMAND python3 tests/tools/test_tools.py)
 tl_test(full.test_capture_sysfs TIER full ENV BUILD_DIR=${TL_B} NEEDS numa_probe
         COMMAND python3 tests/tools/test_capture_sysfs.py)
-foreach(suite test_hbm_ddr test_hybrid_limits test_hybrid_campaign)
+foreach(suite test_hbm_ddr test_hybrid_limits test_hybrid_campaign test_bringup)
   tl_test(full.${suite} TIER full COMMAND python3 tests/tools/${suite}.py)
 endforeach()
 
