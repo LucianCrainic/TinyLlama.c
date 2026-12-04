@@ -43,7 +43,12 @@ typedef struct {
   const int *cpus;              /* NULL when virtual or not consulted */
   int ddr_node, hbm_node;       /* -1 when absent, virtual, or a socket rank of a sub-NUMA node */
   int ddr_allowed, hbm_allowed; /* the node is in this job's allowed memory set */
-  size_t ddr_bytes, hbm_bytes;  /* node MemTotal, informational */
+  size_t ddr_bytes, hbm_bytes;  /* node MemTotal, informational; the sum over the set of an interleaved rank */
+  /* A socket rank of a sub-NUMA node (LLAMA_TP_UNIT=socket, or one rank that is a whole socket): its regions of each
+   * tier interleave over the allowed nodes of that tier of its socket's domains (numa_socket_nodes), and its HBM budget
+   * is the sum of those nodes' (placement_hbm_budget_for_nodes). Never on a Quadrant node or a virtual topology. */
+  int interleave;
+  NodeSet ddr_set, hbm_set; /* empty unless interleave */
 } TpRankLayout;
 
 /* The ranks of this process, resolved once (kernels_pool_config) from LLAMA_SOCKETS, LLAMA_TP_UNIT=domain|socket and

@@ -7,7 +7,8 @@
 
 /* Owned weight loader (A4). LLAMA_PLACEMENT selects where the checkpoint's tensors live while the model runs:
  *   file  the read-only file mapping, exactly as before (default);
- *   ddr   engine-owned anonymous regions bound to the DDR node of the one rank (socket 0, or its memory domain);
+ *   ddr   engine-owned anonymous regions bound to the DDR node of the one rank (socket 0, or its memory domain; socket
+ *         0 of a sub-NUMA node interleaves them over the DDR nodes of its domains);
  *   hbm   the same, bound to its HBM node, except an untied input embedding, which goes to DDR.
  * Every view of a weight is derived from a file offset, so a WeightStore only has to answer "where does the byte at
  * this file offset live now". Owned bytes keep the file offset's alignment modulo 64, so kernels see the same
@@ -53,8 +54,15 @@ size_t placement_hbm_budget(void);
 size_t placement_hbm_budget_for(size_t node_bytes);
 /* Whether placement_hbm_budget_for(node_bytes) is the 7/8 default rather than LLAMA_HBM_BUDGET_GIB or 56 GiB. */
 int placement_hbm_budget_scaled(size_t node_bytes);
-/* The HBM budget of rank `rank` of tp_layout, from its HBM node (for the report). A plan also bounds it by the node's
- * MemTotal (placement_plan.nodes[].budget_bytes). */
+/* The HBM budget of a rank whose regions interleave over the HBM nodes `nodes` (a socket rank of a sub-NUMA node): the
+ * sum of placement_hbm_budget_for over the nodes' MemTotal, unless LLAMA_HBM_BUDGET_GIB, which stays per rank and then
+ * is the whole budget. One node is placement_hbm_budget_for that node. */
+size_t placement_hbm_budget_for_nodes(const NodeSet *nodes);
+/* MemTotal of HBM node `node` in the discovered topology; 0 when unknown. */
+size_t placement_hbm_node_bytes(int node);
+/* The HBM budget of rank `rank` of tp_layout, from its HBM node, or from its interleaved HBM nodes (for the report). A
+ * plan also bounds it by the node's MemTotal (placement_plan.nodes[].budget_bytes). Never discovers the topology: a
+ * one-rank layout without one uses the topology only if it was already discovered. */
 size_t placement_rank_hbm_budget(int rank);
 
 /* Fills `ws` for the already validated and mapped checkpoint. In file mode the mapping stays. In an owned mode the
@@ -74,7 +82,8 @@ void weights_close(WeightStore *ws);
 typedef enum { RUNMEM_HEAP, RUNMEM_SIZING, RUNMEM_CARVE } RunMemPhase;
 typedef struct {
   RunMemPhase phase;
-  int node; /* node of the run-state regions; -1 unbound */
+  int node;      /* node of the run-state regions (the first of `nodes`); -1 unbound */
+  NodeSet nodes; /* where they are placed: one node, or the interleaved nodes of a socket of a sub-NUMA node */
   const char *mode;
   size_t used, kv_bytes; /* bytes handed out so far; bytes of each cache */
   size_t budget_claimed;
