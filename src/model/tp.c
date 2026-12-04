@@ -1031,11 +1031,9 @@ const char *tp_residual_name(void) {
 /* Whether this model can run the batched forward with the sequence-parallel residual, logged once at creation when it
  * was asked for and cannot: it needs two ranks, W8A8 and the interleaved reduction on projections that sit in one
  * place. LLAMA_TP_BATCH_REDUCE=barrier and row-split Wo/W2 shards (LLAMA_HYBRID_SPLIT=rows, which take the barrier
- * form) keep the full residual, as do FP32 and BF16 checkpoints and one rank. More than two ranks are refused: the
- * split is a two-rank protocol. */
+ * form) keep the full residual, as do FP32 and BF16 checkpoints and one rank. More than two ranks are refused before
+ * anything is planned or loaded (residual_check). */
 static void residual_setup(Tp *tp) {
-  if (residual_mode() && tp->ranks > 2)
-    fail("LLAMA_TP_RESIDUAL=split runs on two ranks, this model runs on %d: set LLAMA_TP_RESIDUAL=full", tp->ranks);
   int form = batch_reduce_resolve(tp);
   const char *why = tp->ranks != 2                           ? tp->quadrant ? "one socket" : "one rank"
                     : !tp->quantized || tp->fp32_activations ? "it needs W8A8"
@@ -1048,6 +1046,13 @@ static void residual_setup(Tp *tp) {
   tp->split_ok = !why;
   if (residual_mode() && why)
     LOG(LOG_INFO, "LLAMA_TP_RESIDUAL=split: the batched forward keeps the full residual (%s)", why);
+}
+
+/* LLAMA_TP_RESIDUAL=split is a two-rank protocol: with more ranks it is refused when the engine is created, before any
+ * shard is planned, placed or loaded. */
+static void residual_check(const Tp *tp) {
+  if (tp->ranks > 2 && residual_mode())
+    fail("LLAMA_TP_RESIDUAL=split runs on two ranks, this model runs on %d: set LLAMA_TP_RESIDUAL=full", tp->ranks);
 }
 
 /* LLAMA_TP_RESIDUAL=split: rank 0 owns rows [0, cut) of an m-row batch and rank 1 rows [cut, m). The cut is the
@@ -2107,6 +2112,7 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
   int S = layout->ranks;
   Tp *tp = tp_new(p, S, quantized, gs, fp32_activations, max_batch, pack);
   take_layout(tp, layout);
+  residual_check(tp);
   if (checked_mul((size_t)tp->rows, (size_t)p->dim) > (size_t)INT_MAX && tp->quadrant)
     fail("LLAMA_PREFILL_BATCH=%d is too large for LLAMA_SOCKETS=2: the exchange holds %d x %d elements", tp->rows,
          tp->rows, p->dim);
@@ -2740,6 +2746,7 @@ Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int q
   int S = pool.teams;
   Tp *tp = tp_new(p, S, quantized, gs, fp32_activations, model->prefill_gemm ? model->max_batch : 1, pack);
   take_layout(tp, tp_layout());
+  residual_check(tp);
   tp->plan.mode = placement_mode();
   tp->loader_fd = fd;
   tp->kv_dim_local = p->head_dim * (p->n_kv_heads / S);
