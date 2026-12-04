@@ -63,8 +63,9 @@ class TopologyTests(unittest.TestCase):
         message = self.probe(self.cache, '--placement', 'hbm', success=False)
         self.assertIn('no HBM node', message)
 
-    def test_snc_and_more_than_two_sockets_are_rejected(self):
-        self.assertIn('sub-NUMA', self.probe(self.snc, success=False))
+    def test_snc_is_accepted_and_more_than_two_sockets_are_rejected(self):
+        t = self.probe(self.snc)
+        self.assertEqual([(s['ddr_node'], s['hbm_node']) for s in t['sockets']], [(-1, -1)] * 2)
         self.assertIn('more than two sockets', self.probe(fx.build(Path(self.temp.name)/'four', packages=4, cores=2,
                                                                   hbm=()), success=False))
 
