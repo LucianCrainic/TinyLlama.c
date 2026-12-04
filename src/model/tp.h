@@ -67,7 +67,8 @@ const TpLayout *tp_layout(void);
 /* LLAMA_TP_UNIT validated, resolved once per process: "domain" (the default) or "socket". */
 const char *tp_unit_name(void);
 /* Fails, with the reason and the knob to change, unless every rank of the layout can bind its regions to its own
- * node of `placement` (file, ddr or hbm); `mode` names the placement in the message. */
+ * node of `placement` (file, ddr or hbm), or interleave them over its own node set (TpRankLayout.interleave); `mode`
+ * is the LLAMA_PLACEMENT that asked for it. */
 void tp_check_placement(const TpLayout *layout, const char *placement, const char *mode);
 
 /* LLAMA_TP_BATCH_REDUCE validated, resolved once per process: "interleaved" (the default) adds each stored block of the

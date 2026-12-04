@@ -108,6 +108,9 @@ typedef struct {
   int ranks, simulated, admitted, weights_layers, kv_layers, classifier, packed;
   int socket[RANKS]; /* the socket of each rank, for the report */
   int threads[RANKS], node[RANKS][TIERS];
+  /* Where each rank's arenas of a tier go: its one node, or the nodes an interleaved rank (TpRankLayout.interleave)
+   * spreads them over, whose first is then node[][]; empty when simulated. */
+  NodeSet nodes[RANKS][TIERS];
   size_t budget[RANKS][TIERS], free_bytes[RANKS][TIERS], charge[RANKS][TIERS], job_cap;
   size_t kv_layer_bytes, kv_bf16_layer_bytes, work_bytes[RANKS], panel_bytes;
   size_t logits_bytes;
@@ -258,6 +261,27 @@ int tp_sockets_requested(void) {
   return sockets = auto_two ? 2 : 1;
 }
 
+/* A socket rank of a sub-NUMA node: the allowed nodes of each tier of its socket's domains, their MemTotal summed. */
+static void interleave_rank(const Topology *topology, TpRankLayout *rank) {
+  rank->interleave = 1;
+  numa_socket_nodes(topology, rank->socket, 0, &rank->ddr_set);
+  numa_socket_nodes(topology, rank->socket, 1, &rank->hbm_set);
+  rank->ddr_allowed = rank->ddr_set.count > 0;
+  rank->hbm_allowed = rank->hbm_set.count > 0;
+  rank->ddr_bytes = rank->hbm_bytes = 0;
+  for (int hbm = 0; hbm < 2; hbm++) {
+    const NodeSet *set = hbm ? &rank->hbm_set : &rank->ddr_set;
+    for (int i = 0; i < set->count; i++)
+      for (int d = 0; d < topology->ndomains; d++) {
+        const DomainTopo *domain = &topology->domain[d];
+        if ((hbm ? domain->hbm_node : domain->ddr_node) == set->node[i]) {
+          *(hbm ? &rank->hbm_bytes : &rank->ddr_bytes) += hbm ? domain->hbm_bytes : domain->ddr_bytes;
+          break;
+        }
+      }
+  }
+}
+
 const TpLayout *tp_layout(void) {
   static TpLayout layout;
   static int resolved;
@@ -314,6 +338,8 @@ const TpLayout *tp_layout(void) {
   }
     if (whole) {
       *rank = TP_RANK_OF(&topology->socket[s], -1);
+      if (topology->clustering != CLUSTERING_QUADRANT && topology->classification != CLASS_VIRTUAL)
+        interleave_rank(topology, rank);
     } else {
       int d = topology->socket[s].first_domain + r % per_socket;
       *rank = TP_RANK_OF(&topology->domain[d], d);
@@ -329,6 +355,7 @@ const TpLayout *tp_layout(void) {
 void tp_check_placement(const TpLayout *layout, const char *placement, const char *mode) {
   const Topology *topology = layout->topology;
   char err[512];
+  (void)mode;
   if (!topology || topology->clustering == CLUSTERING_QUADRANT) {
     const Topology *t = topology;
     if ((!t && numa_topology_try(&t, err, sizeof(err))) ||
@@ -340,12 +367,9 @@ void tp_check_placement(const TpLayout *layout, const char *placement, const cha
     return;
   for (int r = 0; r < layout->ranks; r++) {
     const TpRankLayout *rank = &layout->rank[r];
-    if (rank->domain < 0)
-      fail("placement %s binds each rank to one node, but rank %d is socket %d, which has %d memory domains (%s): set "
-           "%s (a rank per domain) or LLAMA_PLACEMENT=file",
-           mode, r, rank->socket, topology->socket[rank->socket].ndomains, numa_clustering_name(topology->clustering),
-           layout->unit_domain ? "LLAMA_SOCKETS=2 or LLAMA_DOMAINS_PER_SOCKET" : "LLAMA_TP_UNIT=domain");
-    if (numa_check_domain_placement(topology, rank->domain, placement, err, sizeof(err)))
+    /* A socket rank spans its socket's domains: its regions interleave over their nodes. */
+    if (rank->domain < 0 ? numa_check_socket_placement(topology, rank->socket, placement, err, sizeof(err))
+                         : numa_check_domain_placement(topology, rank->domain, placement, err, sizeof(err)))
       fail("rank %d (socket %d): %s", r, rank->socket, err);
   }
 }
@@ -1687,10 +1711,15 @@ static void rank_command(Tp *tp, int rank) {
 
 /* ---- creation, forward, teardown --------------------------------------------------------------------------------- */
 
-static int placement_node(const char *mode, const TpRankLayout *rank, int embedding) {
+/* Where a region of `rank` goes under `mode` (file, ddr or hbm): nowhere in particular (file), its own node of the
+ * tier, or the nodes of that tier it interleaves over. */
+static NodeSet placement_nodes(const char *mode, const TpRankLayout *rank, int embedding) {
   if (!strcmp(mode, "file"))
-    return -1;
-  return !strcmp(mode, "hbm") && !embedding ? rank->hbm_node : rank->ddr_node;
+    return (NodeSet){0};
+  int hbm = !strcmp(mode, "hbm") && !embedding;
+  if (rank->interleave)
+    return hbm ? rank->hbm_set : rank->ddr_set;
+  return numa_node_set(hbm ? rank->hbm_node : rank->ddr_node);
 }
 
 static void verify_bound(NumaRegion *r, const char *mode) {
@@ -1699,10 +1728,11 @@ static void verify_bound(NumaRegion *r, const char *mode) {
   if (r->node < 0 || !r->mapping_base)
     return;
   PageCheck check = {0};
+  char place[160];
+  region_place(r, place, sizeof(place));
   if (region_verify(r, region_verify_samples_default(), &check) != 0) {
     if (placement_strict(mode))
-      fail("page placement of the %s region on node %d cannot be verified on this system", region_role_name(r->role),
-           r->node);
+      fail("page placement of the %s region on %s cannot be verified on this system", region_role_name(r->role), place);
     return;
   }
   size_t thp = 0;
@@ -1710,8 +1740,8 @@ static void verify_bound(NumaRegion *r, const char *mode) {
     thp = 0;
   region_record_verification(r, &check, thp);
   if ((check.wrong_node || check.missing || check.errors) && placement_strict(mode))
-    fail("%s region of socket %d: %zu of %zu queried pages are not on node %d", region_role_name(r->role), r->socket,
-         check.queried - check.on_node, check.queried, r->node);
+    fail("%s region of socket %d: %zu of %zu queried pages are not on %s", region_role_name(r->role), r->socket,
+         check.queried - check.on_node, check.queried, place);
 }
 
 /* ---- packed copies (D1) ------------------------------------------------------------------------------------------ */
@@ -1744,7 +1774,8 @@ static size_t packed_region_bytes(const Tp *tp, int s) {
  * weights. */
 static void check_budget(const Tp *tp, int s, const TpRankLayout *rank, const char *mode, size_t kv_bytes,
                          size_t packed_bytes) {
-  size_t budget = placement_hbm_budget_for(rank->hbm_bytes);
+  size_t budget = rank->interleave ? placement_hbm_budget_for_nodes(&rank->hbm_set)
+                                   : placement_hbm_budget_for(rank->hbm_bytes);
   if (strcmp(mode, "hbm"))
     return;
   int node = rank->hbm_node;
@@ -1753,6 +1784,24 @@ static void check_budget(const Tp *tp, int s, const TpRankLayout *rank, const ch
   if (used <= budget)
     return;
   const char *packed = tp->pack == TP_PACK_BF16 ? "BF16" : "int8";
+  if (rank->interleave) { /* a socket rank of a sub-NUMA node: the sum of its HBM nodes' budgets */
+    char hbm[128], ddr[128];
+    numa_node_set_format(&rank->hbm_set, hbm, sizeof(hbm));
+    numa_node_set_format(&rank->ddr_set, ddr, sizeof(ddr));
+    const char *knob = getenv("LLAMA_HBM_BUDGET_GIB");
+    char limit[200];
+    if (knob && *knob)
+      snprintf(limit, sizeof(limit), "LLAMA_HBM_BUDGET_GIB allows %zu per rank", budget);
+    else
+      snprintf(limit, sizeof(limit),
+               "its budget is %zu, the sum of its nodes' budgets (7/8 of a node below 60 GB, else 56 GiB; "
+               "LLAMA_HBM_BUDGET_GIB sets it per rank)",
+               budget);
+    fail("rank %d (socket %d) needs %zu bytes of HBM interleaved over nodes %s (%zu of shards, %zu of packed %s copies, "
+         "%zu of KV caches) but %s: set LLAMA_PLACEMENT=hybrid, which puts the packed copies (and, as needed, layers) "
+         "on the rank's DDR nodes %s",
+         s, rank->socket, used, hbm, tp->set.region_bytes[s], packed_bytes, packed, 2 * kv_bytes, limit, ddr);
+  }
   if (rank->domain < 0)
     fail("rank %d needs %zu bytes of HBM on node %d (%zu of shards, %zu of packed %s copies, %zu of KV caches) but "
          "LLAMA_HBM_BUDGET_GIB allows %zu per rank",
@@ -1847,8 +1896,8 @@ static void pack_classifier(Tp *tp) {
     TpRank *sk = &tp->s[s];
     const Shard *cls = shards_find(&tp->set, T_WCLS, -1, s);
     size_t bytes = bf16_vnni_elements(cls->rows, cls->cols) * sizeof(uint16_t);
-    region_reserve(&sk->packed_cls, bytes, layout->rank[s].socket, placement_node(mode, &layout->rank[s], 0),
-                   ROLE_PACKED, region_thp_default());
+    NodeSet nodes = placement_nodes(mode, &layout->rank[s], 0);
+    region_reserve_set(&sk->packed_cls, bytes, layout->rank[s].socket, &nodes, ROLE_PACKED, region_thp_default());
     sk->cls_bf16 = sk->packed_cls.data;
     tp->bjobs[s][0] = pack_bf16_job_from_shard(sk->cls_bf16, cls);
   }
@@ -1984,30 +2033,32 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
     sk->team = pool_team(s);
     if (!sk->team)
       fail("%d ranks need a worker pool of %d teams", S, S);
-    int socket = layout->rank[s].socket, node = placement_node(mode, &layout->rank[s], 0), thp = region_thp_default();
+    int socket = layout->rank[s].socket, thp = region_thp_default();
+    NodeSet nodes = placement_nodes(mode, &layout->rank[s], 0);
     if (tp->set.region_bytes[s])
-      region_reserve(&sk->weights, tp->set.region_bytes[s], socket, node, ROLE_WEIGHTS, thp);
-    region_reserve(&sk->kv_k, kv_bytes, socket, node, ROLE_KV_K, thp);
-    region_reserve(&sk->kv_v, kv_bytes, socket, node, ROLE_KV_V, thp);
+      region_reserve_set(&sk->weights, tp->set.region_bytes[s], socket, &nodes, ROLE_WEIGHTS, thp);
+    region_reserve_set(&sk->kv_k, kv_bytes, socket, &nodes, ROLE_KV_K, thp);
+    region_reserve_set(&sk->kv_v, kv_bytes, socket, &nodes, ROLE_KV_V, thp);
     size_t packed_bytes = pack == TP_PACK_NONE ? 0 : packed_region_bytes(tp, s);
     if (packed_bytes) {
-      region_reserve(&sk->packed, packed_bytes, socket, node, ROLE_PACKED, thp);
+      region_reserve_set(&sk->packed, packed_bytes, socket, &nodes, ROLE_PACKED, thp);
       sk->packed_data = sk->packed.data;
       sk->packed_size = sk->packed.logical_bytes;
     }
-    region_reserve(&sk->work, work_bytes(tp), socket, node, ROLE_WORK, 0);
+    region_reserve_set(&sk->work, work_bytes(tp), socket, &nodes, ROLE_WORK, 0);
     sk->work_data = sk->work.data;
     sk->work_size = sk->work.data_bytes;
-    region_reserve(&sk->exchange, tp_exchange_bytes(p, tp->rows), socket, node, ROLE_WORK, 0);
+    region_reserve_set(&sk->exchange, tp_exchange_bytes(p, tp->rows), socket, &nodes, ROLE_WORK, 0);
     exchange_regions[s] = &sk->exchange;
     region_mark_populated(&sk->kv_k);
     region_mark_populated(&sk->kv_v);
     region_mark_populated(&sk->work);
     kv_table_legacy(tp, sk, sk->kv_k.data, sk->kv_v.data);
   }
-  if (tp->set.global_bytes)
-    region_reserve(&tp->global, tp->set.global_bytes, 0, placement_node(mode, &layout->rank[0], 1), ROLE_EMBEDDING,
-                   region_thp_default());
+  if (tp->set.global_bytes) {
+    NodeSet nodes = placement_nodes(mode, &layout->rank[0], 1);
+    region_reserve_set(&tp->global, tp->set.global_bytes, 0, &nodes, ROLE_EMBEDDING, region_thp_default());
+  }
   /* The exchange buffers and flags start at zero; writing the whole region also makes its pages exist on their node. */
   for (int s = 0; s < S; s++)
     if (tp->s[s].exchange.data) {
@@ -2302,9 +2353,7 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
     if (!plan->simulated && ((!ddr && numa_check_placement(topology, pool->teams, "hbm", err, sizeof(err))) ||
                              ((ddr || hybrid) && numa_check_placement(topology, pool->teams, "ddr", err, sizeof(err)))))
       fail("%s", err);
-  } else if (!layout->unit_domain || layout->rank[0].domain < 0) {
-    tp_check_placement(layout, "hbm", plan->mode); /* refuses a rank that spans several domains */
-  } else if (!plan->simulated) {
+  } else if (!plan->simulated) { /* each rank on its domain's nodes, or a socket rank interleaved over its domains' */
     if (!ddr)
       tp_check_placement(layout, "hbm", plan->mode);
     if (ddr || hybrid)
@@ -2317,13 +2366,18 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
   for (int s = 0; s < plan->ranks; s++) {
     const TpRankLayout *rank = &layout->rank[s];
     plan->socket[s] = rank->socket;
-    plan->node[s][HBM] = rank->hbm_node;
-    plan->node[s][DDR] = rank->ddr_node;
-    cap[HBM] = placement_hbm_budget_for(rank->hbm_bytes); /* per rank: 7/8 of a small HBM node unless the knob is set */
+    plan->nodes[s][HBM] = rank->interleave ? rank->hbm_set : numa_node_set(rank->hbm_node);
+    plan->nodes[s][DDR] = rank->interleave ? rank->ddr_set : numa_node_set(rank->ddr_node);
+    /* per rank: 7/8 of a small HBM node unless the knob is set; an interleaved rank sums its nodes' */
+    cap[HBM] = rank->interleave ? placement_hbm_budget_for_nodes(&rank->hbm_set) : placement_hbm_budget_for(rank->hbm_bytes);
     for (int t = 0; t < TIERS; t++) {
+      const NodeSet *set = &plan->nodes[s][t];
+      plan->node[s][t] = set->count ? set->node[0] : -1;
       size_t total = t == HBM ? rank->hbm_bytes : rank->ddr_bytes;
       plan->budget[s][t] = !total || cap[t] < total ? cap[t] : total;
       plan->free_bytes[s][t] = node_free_bytes(plan->node[s][t]);
+      for (int i = 1; i < set->count; i++)
+        plan->free_bytes[s][t] = checked_add(plan->free_bytes[s][t], node_free_bytes(set->node[i]));
     }
     plan->threads[s] = pool->threads[s];
     plan->work_bytes[s] = work_bytes_for(&tp->c, tp->ranks, tp->quantized, tp->gs, tp->rows, pool->threads[s], 0);
@@ -2411,15 +2465,26 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
        * copies sit beside the weights, which hybrid moves to the rank's DDR node. */
       const TpRankLayout *rank = &layout->rank[s];
       int scaled = t == HBM && placement_hbm_budget_scaled(rank->hbm_bytes);
-      int hint = t == HBM && rank->domain >= 0 && !hybrid && plan->arena[s][A_PACK].bytes &&
+      int hint = t == HBM && (rank->domain >= 0 || rank->interleave) && !hybrid && plan->arena[s][A_PACK].bytes &&
                  plan->arena[s][A_PACK].tier == HBM;
+      char where[160], list[128];
+      if (rank->interleave) { /* a socket rank of a sub-NUMA node: its interleaved nodes and their summed budgets */
+        numa_node_set_format(&plan->nodes[s][t], list, sizeof(list));
+        snprintf(where, sizeof(where), "nodes %s", list);
+        scaled = t == HBM && !setting("LLAMA_HBM_BUDGET_GIB");
+      } else
+        snprintf(where, sizeof(where), "node %d", plan->node[s][t]);
       if (charge > budget)
-        fail("rank %d (socket %d) node %d needs %zu bytes of %s (%zu over its %zu-byte budget: %s)%s", s,
-             plan->socket[s], plan->node[s][t], charge, tier_name(t), charge - budget, budget,
-             scaled     ? "7/8 of the node's MemTotal; LLAMA_HBM_BUDGET_GIB sets it per rank"
-             : t == HBM ? "LLAMA_HBM_BUDGET_GIB, or the node's size"
-                        : "LLAMA_DDR_BUDGET_GIB, or the node's size",
-             hint ? "; LLAMA_PLACEMENT=hybrid puts the packed copies on the rank's DDR node" : "");
+        fail("rank %d (socket %d) %s needs %zu bytes of %s (%zu over its %zu-byte budget: %s)%s", s, plan->socket[s],
+             where, charge, tier_name(t), charge - budget, budget,
+             scaled && rank->interleave ? "the sum of its nodes' budgets, 7/8 of a node below 60 GB; "
+                                          "LLAMA_HBM_BUDGET_GIB sets it per rank"
+             : scaled                   ? "7/8 of the node's MemTotal; LLAMA_HBM_BUDGET_GIB sets it per rank"
+             : t == HBM                 ? "LLAMA_HBM_BUDGET_GIB, or the node's size"
+                                        : "LLAMA_DDR_BUDGET_GIB, or the node's size",
+             hint && rank->interleave ? "; LLAMA_PLACEMENT=hybrid puts the packed copies on the rank's DDR nodes"
+             : hint                   ? "; LLAMA_PLACEMENT=hybrid puts the packed copies on the rank's DDR node"
+                                      : "");
       peak = checked_add(peak, charge);
       if (plan->free_bytes[s][t] && charge > plan->free_bytes[s][t])
         LOG(LOG_WARN, "rank %d %s plan reserves %zu bytes with %zu currently free", s, tier_name(t), charge,
@@ -2439,6 +2504,16 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
         plan->charge[s][HBM], plan->budget[s][HBM], plan->charge[s][DDR], plan->budget[s][DDR]);
 }
 
+/* An interleaved rank's tier: "nodes", the whole set, beside "node", its first node. Nothing for one node. */
+static void plan_nodes_field(FILE *f, const NodeSet *set) {
+  if (set->count < 2)
+    return;
+  fputs(",\"nodes\":[", f);
+  for (int i = 0; i < set->count; i++)
+    fprintf(f, "%s%d", i ? "," : "", set->node[i]);
+  fputc(']', f);
+}
+
 void tp_placement_report(FILE *f) {
   const PlacementPlan *plan = &placement_summary;
   if (!plan->mode) {
@@ -2455,23 +2530,29 @@ void tp_placement_report(FILE *f) {
           plan->kv_bf16_layer_bytes, plan->job_cap, plan->split_rows ? "rows" : "layers", plan->ddr_ppm / 1e6,
           plan->ddr_auto ? "true" : "false", plan->split_rows ? k_gemv_ddr_workers(plan->threads[0]) : 0);
   for (int s = 0; s < plan->ranks; s++)
-    for (int t = 0; t < TIERS; t++)
+    for (int t = 0; t < TIERS; t++) {
       fprintf(f,
               "%s{\"socket\":%d,\"threads\":%d,\"tier\":\"%s\",\"node\":%d,\"budget_bytes\":%zu,"
-              "\"charged_bytes\":%zu,\"free_bytes_at_plan\":%zu,\"rank\":%d}",
+              "\"charged_bytes\":%zu,\"free_bytes_at_plan\":%zu,\"rank\":%d",
               s || t ? "," : "", plan->socket[s], plan->threads[s], tier_name(t), plan->node[s][t], plan->budget[s][t],
               plan->charge[s][t], plan->free_bytes[s][t], s);
+      plan_nodes_field(f, &plan->nodes[s][t]);
+      fputc('}', f);
+    }
   fputs("],\"arenas\":[", f);
   int printed = 0;
   for (int s = 0; s < plan->ranks; s++)
     for (int i = 0; i < A_COUNT; i++) {
       const ArenaPlan *a = &plan->arena[s][i];
-      if (a->bytes)
-        fprintf(f,
-                "%s{\"socket\":%d,\"tier\":\"%s\",\"node\":%d,\"role\":\"%s\",\"bytes\":%zu,"
-                "\"rounded_bytes\":%zu,\"rank\":%d}",
-                printed++ ? "," : "", plan->socket[s], tier_name(a->tier), a->node, region_role_name(a->role), a->bytes,
-                a->rounded, s);
+      if (!a->bytes)
+        continue;
+      fprintf(f,
+              "%s{\"socket\":%d,\"tier\":\"%s\",\"node\":%d,\"role\":\"%s\",\"bytes\":%zu,"
+              "\"rounded_bytes\":%zu,\"rank\":%d",
+              printed++ ? "," : "", plan->socket[s], tier_name(a->tier), a->node, region_role_name(a->role), a->bytes,
+              a->rounded, s);
+      plan_nodes_field(f, &plan->nodes[s][a->tier]);
+      fputc('}', f);
     }
   fputs("]}", f);
 }
@@ -2483,11 +2564,14 @@ int tp_placement_rank_nodes(int rank, int *nodes, int capacity) {
   int count = 0;
   for (int i = 0; i < A_COUNT; i++) {
     const ArenaPlan *a = &plan->arena[rank][i];
-    int seen = 0;
-    for (int j = 0; j < count; j++)
-      seen |= nodes[j] == a->node;
-    if (a->bytes && a->node >= 0 && !seen && count < capacity)
-      nodes[count++] = a->node;
+    const NodeSet *set = &plan->nodes[rank][a->tier];
+    for (int k = 0; k < (set->count > 1 ? set->count : 1); k++) { /* every node an interleaved arena spreads over */
+      int node = set->count > 1 ? set->node[k] : a->node, seen = 0;
+      for (int j = 0; j < count; j++)
+        seen |= nodes[j] == node;
+      if (a->bytes && node >= 0 && !seen && count < capacity)
+        nodes[count++] = node;
+    }
   }
   for (int i = 1; i < count; i++)
     for (int j = i; j > 0 && nodes[j - 1] > nodes[j]; j--) {
@@ -2503,8 +2587,11 @@ static void placement_reserve(Tp *tp) {
     for (int i = 0; i < A_COUNT; i++) {
       const ArenaPlan *a = &tp->plan.arena[s][i];
       char err[512];
-      if (a->bytes && region_reserve_try(&tp->arenas[s][i], a->bytes, tp->plan.socket[s], a->node, a->role, a->thp, err,
-                                         sizeof(err))) {
+      /* One node is a->node; an interleaved rank's arenas spread over its tier's set. */
+      const NodeSet *set = &tp->plan.nodes[s][a->tier];
+      NodeSet nodes = set->count > 1 ? *set : numa_node_set(a->node);
+      if (a->bytes && region_reserve_set_try(&tp->arenas[s][i], a->bytes, tp->plan.socket[s], &nodes, a->role, a->thp,
+                                             err, sizeof(err))) {
         for (int j = 0; j < tp->ranks; j++)
           for (int k = 0; k < A_COUNT; k++)
             region_release(&tp->arenas[j][k]);
@@ -2799,8 +2886,10 @@ static void planned_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
       size_t layers = r->logical_bytes / tp->plan.kv_layer_bytes;
       PageCheck check;
       size_t pages, thp = 0;
+      char place[160];
+      region_place(r, place, sizeof(place));
       if (region_verify_prefixes(r, checked_mul(layers, spans), stride, used, samples, &check, &pages))
-        fail("cannot verify active %s pages on rank %d node %d", region_role_name(r->role), s, r->node);
+        fail("cannot verify active %s pages on rank %d %s", region_role_name(r->role), s, place);
       region_thp_bytes(r, &thp);
       region_record_verification(r, &check, thp);
       out->pages_queried += check.queried;
@@ -2809,8 +2898,8 @@ static void planned_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
       out->full &= check.full;
       out->resident_bytes = checked_add(out->resident_bytes, checked_mul(pages, page));
       if (check.wrong_node || check.missing || check.errors)
-        fail("active %s on rank %d node %d: %zu wrong-node, %zu missing, %zu page query errors",
-             region_role_name(r->role), s, r->node, check.wrong_node, check.missing, check.errors);
+        fail("active %s on rank %d %s: %zu wrong-node, %zu missing, %zu page query errors",
+             region_role_name(r->role), s, place, check.wrong_node, check.missing, check.errors);
     }
   for (int s = 0; s < tp->ranks; s++)
     for (int i = A_KVB_HBM; i <= A_KVB_DDR; i++) {
@@ -2820,8 +2909,10 @@ static void planned_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
       size_t layers = r->logical_bytes / tp->plan.kv_bf16_layer_bytes;
       PageCheck check;
       size_t pages, thp = 0;
+      char place[160];
+      region_place(r, place, sizeof(place));
       if (region_verify_prefixes(r, checked_mul(layers, bf16_spans), bf16_stride, bf16_used, samples, &check, &pages))
-        fail("cannot verify active %s pages on rank %d node %d", region_role_name(r->role), s, r->node);
+        fail("cannot verify active %s pages on rank %d %s", region_role_name(r->role), s, place);
       region_thp_bytes(r, &thp);
       region_record_verification(r, &check, thp);
       out->pages_queried += check.queried;
@@ -2830,8 +2921,8 @@ static void planned_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
       out->full &= check.full;
       out->bf16_resident_bytes = checked_add(out->bf16_resident_bytes, checked_mul(pages, page));
       if (check.wrong_node || check.missing || check.errors)
-        fail("active %s on rank %d node %d: %zu wrong-node, %zu missing, %zu page query errors",
-             region_role_name(r->role), s, r->node, check.wrong_node, check.missing, check.errors);
+        fail("active %s on rank %d %s: %zu wrong-node, %zu missing, %zu page query errors",
+             region_role_name(r->role), s, place, check.wrong_node, check.missing, check.errors);
     }
   out->verified = 1;
 }
@@ -2865,10 +2956,11 @@ void tp_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
     NumaRegion *regions[2] = {&tp->s[s].kv_k, &tp->s[s].kv_v};
     for (int i = 0; i < 2; i++) {
       PageCheck check = {0};
+      char place[160];
+      region_place(regions[i], place, sizeof(place));
       if (region_verify(regions[i], region_verify_samples_default(), &check) != 0) {
         if (placement_strict(mode))
-          fail("page placement of the KV caches of rank %d on node %d cannot be verified on this system", s,
-               regions[i]->node);
+          fail("page placement of the KV caches of rank %d on %s cannot be verified on this system", s, place);
         out->full = 0;
         return;
       }
@@ -2883,9 +2975,8 @@ void tp_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
       size_t pages = (regions[i]->logical_bytes + page - 1) / page, present = check.queried - check.missing - check.errors;
       resident += check.queried ? (double)present / (double)check.queried * (double)pages * (double)page : 0;
       if ((check.wrong_node || check.errors) && placement_strict(mode))
-        fail("KV cache of rank %d: %zu of %zu queried pages are not on node %d (%zu elsewhere, %zu errors)", s,
-             check.queried - check.on_node - check.missing, check.queried, regions[i]->node, check.wrong_node,
-             check.errors);
+        fail("KV cache of rank %d: %zu of %zu queried pages are not on %s (%zu elsewhere, %zu errors)", s,
+             check.queried - check.on_node - check.missing, check.queried, place, check.wrong_node, check.errors);
     }
   }
   out->verified = 1;
