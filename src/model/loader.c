@@ -3,6 +3,7 @@
 #include "system/workers.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -57,8 +58,8 @@ static size_t budget_claim(const char *mode, int node, size_t bytes, const char 
   if (strcmp(mode, "hbm") || node < 0)
     return 0;
   if (bytes > budget || hbm_claimed > budget - bytes)
-    fail("%s need %zu bytes of HBM but LLAMA_HBM_BUDGET_GIB leaves %zu of %zu", what, bytes,
-         budget > hbm_claimed ? budget - hbm_claimed : 0, budget);
+    fail("%s need %zu bytes of HBM but LLAMA_HBM_BUDGET_GIB leaves %zu of %zu (rank 0, node %d)", what, bytes,
+         budget > hbm_claimed ? budget - hbm_claimed : 0, budget, node);
   hbm_claimed += bytes;
   return bytes;
 }
@@ -178,21 +179,40 @@ typedef struct {
   int weights_node, embedding_node; /* -1: unbound portable memory */
 } Nodes;
 
+/* Whether `mode` (ddr or hbm) can bind the one rank of tp_layout: on a Quadrant node socket 0's nodes, on a sub-NUMA
+ * node the nodes of the rank's domain (LLAMA_DOMAINS_PER_SOCKET=1); a rank that spans several domains has none. */
+static int check_rank_placement(const Topology *topology, const TpRankLayout *rank, const char *mode, char *err,
+                                size_t err_size) {
+  if (topology->clustering == CLUSTERING_QUADRANT || !strcmp(mode, "file"))
+    return numa_check_placement(topology, 1, mode, err, err_size);
+  if (rank->domain >= 0)
+    return numa_check_domain_placement(topology, rank->domain, mode, err, err_size);
+  snprintf(err, err_size,
+           "placement %s binds the rank to one node, but it is socket 0, which has %d memory domains (%s): set "
+           "LLAMA_TP_UNIT=domain with LLAMA_DOMAINS_PER_SOCKET=1 (one domain) or LLAMA_PLACEMENT=file",
+           mode, topology->socket[0].ndomains, numa_clustering_name(topology->clustering));
+  return -1;
+}
+
 static Nodes choose_nodes(const char *mode, int need_embedding_region) {
   Nodes nodes = {-1, -1};
   const Topology *topology;
   char err[512];
   int hbm = !strcmp(mode, "hbm");
-  if (numa_topology_try(&topology, err, sizeof(err)) || numa_check_placement(topology, 1, mode, err, sizeof(err)) ||
-      (hbm && need_embedding_region && numa_check_placement(topology, 1, "ddr", err, sizeof(err)))) {
+  const TpRankLayout *rank = &tp_layout()->rank[0];
+  if (numa_topology_try(&topology, err, sizeof(err)) || check_rank_placement(topology, rank, mode, err, sizeof(err)) ||
+      (hbm && need_embedding_region && check_rank_placement(topology, rank, "ddr", err, sizeof(err)))) {
     if (placement_strict(mode))
       fail("LLAMA_PLACEMENT=%s cannot be honoured: %s (LLAMA_PLACEMENT_STRICT=0 falls back to unbound memory)", mode,
            err);
     LOG(LOG_WARN, "LLAMA_PLACEMENT=%s: %s; using unbound memory", mode, err);
     return nodes;
   }
-  nodes.weights_node = hbm ? topology->socket[0].hbm_node : topology->socket[0].ddr_node;
-  nodes.embedding_node = topology->socket[0].ddr_node;
+  int domain = topology->clustering != CLUSTERING_QUADRANT && rank->domain >= 0;
+  int hbm_node = domain ? topology->domain[rank->domain].hbm_node : topology->socket[0].hbm_node;
+  int ddr_node = domain ? topology->domain[rank->domain].ddr_node : topology->socket[0].ddr_node;
+  nodes.weights_node = hbm ? hbm_node : ddr_node;
+  nodes.embedding_node = ddr_node;
   return nodes;
 }
 
