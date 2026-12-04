@@ -2269,11 +2269,6 @@ static unsigned auto_ddr_ppm(Tp *tp) {
   return hi * 1000;
 }
 
-/* The sockets a plan's ranks span (rank i is on socket plan->socket[i], socket-major). */
-static int plan_sockets(const PlacementPlan *plan) {
-  return plan->ranks ? plan->socket[plan->ranks - 1] + 1 : 0;
-}
-
 static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
   PlacementPlan *plan = &tp->plan;
   const TpLayout *layout = tp_layout();
@@ -2390,9 +2385,6 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
   for (int s = 0; s < plan->ranks; s++)
     for (int t = 0; t < TIERS; t++) {
       size_t charge = plan->charge[s][t], budget = plan->budget[s][t];
-      if (charge > budget && plan->ranks == plan_sockets(plan))
-        fail("socket %d node %d needs %zu bytes of %s (%zu over its %zu-byte budget)", s, plan->node[s][t], charge,
-             tier_name(t), charge - budget, budget);
       if (charge > budget)
         fail("rank %d (socket %d) node %d needs %zu bytes of %s (%zu over its %zu-byte budget: %s, or the node's size)",
              s, plan->socket[s], plan->node[s][t], charge, tier_name(t), charge - budget, budget,
