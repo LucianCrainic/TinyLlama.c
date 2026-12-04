@@ -266,7 +266,9 @@ static void write_v2_sections(FILE *f) {
     fputs(",\n    \"domains\": [", f);
     for (int d = 0; d < topology->ndomains; d++) {
       const DomainTopo *k = &topology->domain[d];
-      fprintf(f, "%s\n      {\"package\": %d, \"socket\": %d, \"ddr_node\": %d, \"hbm_node\": %d, \"ncpus\": %d, \"cpus\": ",
+      fprintf(f,
+              "%s\n      {\"package\": %d, \"socket\": %d, \"ddr_node\": %d, \"hbm_node\": %d, \"ncpus\": %d, "
+              "\"cpus\": ",
               d ? "," : "", k->package, k->socket, k->ddr_node, k->hbm_node, k->ncpus);
       if (k->cpus)
         int_list(f, k->cpus, k->ncpus);
