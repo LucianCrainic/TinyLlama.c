@@ -354,6 +354,29 @@ class SncTests(unittest.TestCase):
                 self.assertIn('virtual:SxT', message)
                 self.assertIn('virtual:PxDxT', message)
 
+    def test_a_socket_interleaves_over_the_allowed_nodes_of_its_domains(self):
+        """A socket as one rank (LLAMA_TP_UNIT=socket) spreads its regions over the allowed nodes of each tier of its
+        domains, ascending, whatever the HBM numbering; a job without any of them is refused with the allowed nodes."""
+        for sysfs, order in ((self.flat, None), (self.permuted, self.PERMUTATION)):
+            for socket in (0, 1):
+                with self.subTest(sysfs=sysfs.name, socket=socket):
+                    mine = [(ddr, hbm) for package, ddr, hbm, _ in self.expected(order) if package == socket]
+                    nodes = self.probe(sysfs, '--socket', socket, '--placement', 'hbm')
+                    self.assertEqual(nodes, {'socket': socket, 'ddr_nodes': sorted(d for d, _ in mine),
+                                             'hbm_nodes': sorted(h for _, h in mine)})
+                    self.probe(sysfs, '--socket', socket, '--placement', 'ddr')
+        nodes = self.probe(self.flat, '--mems', '0-7,8-14', '--socket', 1, '--placement', 'hbm')
+        self.assertEqual((nodes['ddr_nodes'], nodes['hbm_nodes']), ([4, 5, 6, 7], [12, 13, 14]))
+        message = self.probe(self.flat, '--mems', '0-7', '--socket', 0, '--placement', 'hbm', success=False)
+        self.assertIn('none of the 4 memory domains of socket 0 (package 0) has an allowed HBM node', message)
+        self.assertIn('allowed memory nodes: 0-7', message)
+        self.probe(self.flat, '--mems', '0-7', '--socket', 0, '--placement', 'ddr')
+        self.probe(self.cache, '--socket', 0, '--placement', 'ddr')
+        self.assertIn('has an allowed HBM node', self.probe(self.cache, '--socket', 0, '--placement', 'hbm',
+                                                            success=False))
+        self.assertIn('needs real NUMA nodes', self.probe(self.flat, '--topology', 'virtual:2x4x2', '--socket', 0,
+                                                          '--placement', 'hbm', success=False))
+
     def test_unsupported_clustering_is_refused(self):
         root = Path(self.temp.name)
         three = shutil.copytree(self.cache, root / 'three')        # package 0: nodes 0, 1 and 3 (node 2 loses its CPUs)
@@ -367,6 +390,22 @@ class SncTests(unittest.TestCase):
         message = self.probe(mixed, success=False)
         self.assertIn('package 0 has 1 CPU-bearing NUMA nodes but package 1 has 4', message)
         self.assertIn('mixed clustering', message)
+
+
+def allowed_memory_nodes():
+    """This process's allowed NUMA nodes that have memory (Linux), ascending; empty elsewhere."""
+    status = Path('/proc/self/status')
+    if not status.exists():
+        return []
+    line = next((x for x in status.read_text().splitlines() if x.startswith('Mems_allowed_list:')), '')
+    nodes = []
+    for part in line.split(':', 1)[-1].strip().split(','):
+        if part:
+            first, _, last = part.partition('-')
+            nodes += range(int(first), int(last or first) + 1)
+    meminfo = lambda n: Path(f'/sys/devices/system/node/node{n}/meminfo')
+    return [n for n in nodes if meminfo(n).exists() and ' 0 kB' not in
+            next((x for x in meminfo(n).read_text().splitlines() if 'MemTotal:' in x), ' 0 kB')]
 
 
 class RegionTests(unittest.TestCase):
@@ -424,6 +463,33 @@ class RegionTests(unittest.TestCase):
         self.assertEqual(v['on_node'], v['queried'])
         v = self.verify(0, 64 << 20, 'all', 'expect=1')            # wrong expectation is reported, not hidden
         self.assertEqual((v['on_node'], v['wrong_node']), (0, v['queried']))
+
+
+    def test_interleave_outside_linux_names_its_nodes(self):
+        if sys.platform.startswith('linux'):
+            self.skipTest('binds for real on Linux')
+        result = self.run_regions('interleave', '8,9,10,11', 4096)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('cannot interleave memory over NUMA nodes 8,9,10,11: explicit placement requires Linux',
+                      result.stderr)
+
+    @unittest.skipUnless(len(allowed_memory_nodes()) >= 2, 'needs a Linux host with two allowed memory nodes')
+    def test_interleave_spreads_the_pages_over_its_nodes(self):
+        nodes = allowed_memory_nodes()[:4]
+        result = self.run_regions('interleave', ','.join(map(str, nodes)), 64 << 20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        v = json.loads(result.stdout)
+        self.assertEqual((v['interleaved'], v['verify_status']), (len(nodes), 0))
+        self.assertEqual(v['place'], 'nodes ' + ','.join(map(str, nodes)))
+        self.assertEqual((v['on_node'], v['wrong_node'], v['missing'], v['errors']), (v['queried'], 0, 0, 0))
+        self.assertEqual(sorted(map(int, v['node_pages'])), nodes)
+        for node, pages in v['node_pages'].items():
+            self.assertAlmostEqual(pages / v['queried'], 1 / len(nodes), delta=0.05, msg=node)
+        self.assertTrue((v['numa_maps_policy'] or 'interleave').startswith('interleave'), v['numa_maps_policy'])
+        result = self.run_regions('interleave', ','.join(map(str, nodes)), 4 << 20, env={'LLAMA_NUMA_FAULT': 'EPERM'})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('cannot interleave', result.stderr)
+        self.assertIn('allowed memory nodes:', result.stderr)
 
 
 class WorkerTests(unittest.TestCase):
