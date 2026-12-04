@@ -106,8 +106,15 @@ static void configure_q8(Model *model) {
   int widths = c->dim % steps == 0 && c->hidden_dim % steps == 0;
   int gs64 = GS ? GS % 64 == 0 : widths;
   int amx_groups = gs64 || (GS == 32 && widths);
+  /* More than two ranks (memory domains): the per-rank widths can rule AMX-INT8 out where one or two ranks keep it. */
+  int narrow = ranks > 2 && !amx_groups && (GS == 0 || GS == 32) && c->dim % 128 == 0 && c->hidden_dim % 128 == 0;
   if (!fp32_activations && model->prefill_gemm && amx_groups)
     kernels_select_amx_auto();
+  if (!fp32_activations && model->prefill_gemm && narrow)
+    LOG(LOG_INFO, "W8A8 batched prefill on %d ranks: AMX-INT8 with %s needs dim and hidden_dim to be multiples of %d "
+                  "(64 x %d ranks; dim %d, hidden %d), so it is not used; fewer ranks keep it (LLAMA_DOMAINS_PER_SOCKET, "
+                  "LLAMA_TP_UNIT=socket)",
+        ranks, GS ? "group size 32" : "per-channel groups", steps, ranks, c->dim, c->hidden_dim);
   if (fp32_activations) {
     model->prefill_gemm = 0;
     if (kernels_amx_active())
@@ -127,7 +134,7 @@ static void configure_q8(Model *model) {
       if (kernels_avx512_active())
         LOG(LOG_INFO, "W8A8 batched prefill: group size %d is not a multiple of 64, using the portable Q8 GEMM", GS);
     }
-    if (kernels_amx_active() && !amx_groups)
+    if (kernels_amx_active() && !amx_groups && !narrow)
       LOG(LOG_INFO, "AMX-INT8 needs a group size of 32 or a multiple of 64 (this checkpoint has %d, dim %d, hidden %d): "
                     "falling back", GS, c->dim, c->hidden_dim);
   }

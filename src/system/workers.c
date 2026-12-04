@@ -381,20 +381,22 @@ Exchange *exchange_create(int elements_max, NumaRegion *const rank_regions[], in
   e->rank = (RankState *)(((uintptr_t)e->state_memory + 63) & ~(uintptr_t)63);
   size_t bytes = exchange_region_bytes(elements_max);
   e->stride = bytes / (3 * sizeof(float));
+  const char *unit = e->ranks == 2 && group == 1 ? "socket" : "rank"; /* two groups of one: the ranks are sockets */
   for (int r = 0; r < e->ranks; r++) {
     e->team[r] = teams[r];
     char *base;
     NumaRegion *region = rank_regions ? rank_regions[r] : NULL;
     if (region) {
       if (!region->data || region->data_bytes < bytes)
-        fail("exchange region of rank %d holds %zu bytes, %zu needed", r, region->data ? region->data_bytes : 0, bytes);
+        fail("exchange region of %s %d holds %zu bytes, %zu needed", unit, r, region->data ? region->data_bytes : 0,
+             bytes);
       base = region->data;
     } else {
       e->heap[r] = memory_alloc(bytes + 64, 1, MEM_ACTIVATION);
       base = (char *)(((uintptr_t)e->heap[r] + 63) & ~(uintptr_t)63);
     }
     if ((uintptr_t)base % 64)
-      fail("exchange buffers of rank %d are not cache-line aligned", r);
+      fail("exchange buffers of %s %d are not cache-line aligned", unit, r);
     e->buffer[0][r] = (float *)base;
     e->buffer[1][r] = e->buffer[0][r] + e->stride;
     e->flags[r] = (atomic_uint *)(e->buffer[0][r] + 2 * e->stride);
@@ -436,8 +438,11 @@ void exchange_destroy(Exchange *e) {
 }
 
 static void exchange_check_rank(const Exchange *e, int rank) {
-  if (!e || rank < 0 || rank >= e->ranks)
-    fail("invalid exchange or rank %d (%d ranks)", rank, e ? e->ranks : 0);
+  if (!e || rank < 0 || rank >= e->ranks) {
+    if (!e || (e->ranks == 2 && e->group == 1)) /* the ranks are sockets: the message of the two-socket exchange */
+      fail("invalid exchange or socket %d", rank);
+    fail("invalid exchange or rank %d (%d ranks)", rank, e->ranks);
+  }
 }
 
 /* residual[i] += the sum of element i of every rank's partial p[0..ranks), for i in [i0, i1), in the fixed order of the

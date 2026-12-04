@@ -140,6 +140,12 @@ class TopologyTests(unittest.TestCase):
                                                           success=False))
         for bad in ('virtual:3x2', 'virtual:2', 'virtual:2x0', 'virtual:2x2x'):
             self.assertIn('invalid virtual topology', self.probe(self.flat, '--topology', bad, success=False))
+        # an attempt at the SxT form keeps the message that form always had
+        for bad in ('virtual:3x2', 'virtual:2', 'virtual:2x0'):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.probe(self.flat, '--topology', bad, success=False).strip(),
+                                 f"[ERROR] invalid virtual topology '{bad}': expected virtual:SxT with S in 1..2 and T "
+                                 ">= 1")
 
     def test_broken_fixtures_fail_cleanly(self):
         broken = Path(self.temp.name)/'broken'
@@ -671,6 +677,27 @@ class DefaultTests(unittest.TestCase):
         # A domain count asks for domain ranks
         self.refused(self.snc4, 'LLAMA_DOMAINS_PER_SOCKET=4 needs LLAMA_TP_UNIT=domain', LLAMA_TP_UNIT='socket',
                      LLAMA_DOMAINS_PER_SOCKET='4')
+
+    def confined(self, cpus, **env):
+        """--defaults on the Flat/SNC4 fixture with the job's allowed CPUs `cpus` (domain d has cores 14d..14d+13)."""
+        base = {k: v for k, v in os.environ.items() if not k.startswith('LLAMA_')}
+        return subprocess.run([str(BUILD/'numa_probe'), '--sysfs', str(self.snc4), '--cpus', cpus, '--defaults', '1'],
+                              capture_output=True, text=True, timeout=30, env={**base, **env})
+
+    def test_unequal_domains_name_a_count_both_sockets_have(self):
+        # Two sockets with different numbers of allowed domains: the refusal suggests the largest of 4, 2 and 1 that
+        # both sockets have, never a count the knob refuses.
+        for cpus, counts, fits in (('0-55,56-97', (4, 3), 2), ('0-55,56-83', (4, 2), 2), ('0-55,56-69', (4, 1), 1),
+                                   ('0-41,56-111', (3, 4), 2)):
+            with self.subTest(cpus=cpus):
+                result = self.confined(cpus, LLAMA_SOCKETS='2')
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(f'socket 0 has {counts[0]} allowed memory domains and socket 1 has {counts[1]}',
+                              result.stderr)
+                self.assertIn(f'(LLAMA_DOMAINS_PER_SOCKET={fits} fits both)', result.stderr)
+                result = self.confined(cpus, LLAMA_SOCKETS='2', LLAMA_DOMAINS_PER_SOCKET=str(fits))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)['ranks'], 2 * fits)
 
 
 class RealMachineTests(unittest.TestCase):

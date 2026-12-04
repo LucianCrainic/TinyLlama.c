@@ -9,7 +9,10 @@ die() {
   exit 1
 }
 
-# DRY_RUN=1 prints every command a stage would run instead of running it, so a run matrix can be checked on a laptop.
+# DRY_RUN=1 prints every command a stage would run instead of running it, so a run matrix can be checked on a laptop:
+# each step that honours it (run_engine, hf_gate, run_test_tiers) appends one line to OUT/dry-run.txt and returns. The
+# skips a submitter sets still apply (with SKIP_TEST=1, run_test_tiers prints that the tiers are skipped). The Quadrant
+# job (scripts/cresco8.sbatch) skips its whole check prelude in a dry run, so its test tiers are not listed.
 dry_run() {
   [[ ${DRY_RUN:-0} == 1 ]]
 }
@@ -322,12 +325,17 @@ check_stage() {
   perf_available
 }
 
-# run_test_tiers: the full and hw ctest tiers on socket 0, or a skip note with SKIP_TEST=1.
+# run_test_tiers: the full and hw ctest tiers on socket 0, or a skip note with SKIP_TEST=1. DRY_RUN=1 prints the one or
+# the other to OUT/dry-run.txt.
 run_test_tiers() {
   local status=0 nodes
   nodes=$(socket_nodes "$CLUSTERING" 0)
   if dry_run; then
-    printf 'TEST ctest --preset hw cpu=%s mem=%s\n' "$nodes" "$nodes" | tee -a "$OUT/dry-run.txt"
+    if [[ ${SKIP_TEST:-0} == 1 ]]; then
+      printf 'TEST skipped (SKIP_TEST=1)\n'
+    else
+      printf 'TEST ctest --preset hw cpu=%s mem=%s\n' "$nodes" "$nodes"
+    fi | tee -a "$OUT/dry-run.txt"
   elif [[ ${SKIP_TEST:-0} == 1 ]]; then
     echo 'SKIP_TEST=1: the full and hw test tiers were not run in this job' | tee "$OUT/test-skipped.txt"
   else

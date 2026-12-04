@@ -101,9 +101,16 @@ typedef struct {
 
 /* Validates and plans for `ranks` ranks. `_try` returns -1 with a message (a rank count out of range, incompatible
  * heads, hidden size, or group size); the plain form calls fail(). `gs` is the Q8 group size and is ignored for FP32
- * manifests. */
+ * manifests. `_as` words the message with `unit` ("socket" when the ranks are the sockets of a Quadrant node, as the
+ * two-socket engine always did; "rank" otherwise, which the other forms use). */
 int shards_plan_try(ShardSet *set, const TensorManifest *m, const Config *p, int ranks, int gs, char *err,
                     size_t err_size);
+int shards_plan_try_as(ShardSet *set, const TensorManifest *m, const Config *p, int ranks, int gs, const char *unit,
+                       char *err, size_t err_size);
+/* The refusals of shards_plan_try_as alone: 0 when the model splits over `ranks`, else -1 with the message. Plans and
+ * allocates nothing. */
+int shards_split_check(const TensorManifest *m, const Config *p, int ranks, int gs, const char *unit, char *err,
+                       size_t err_size);
 void shards_plan(ShardSet *set, const TensorManifest *m, const Config *p, int ranks, int gs);
 void shards_free(ShardSet *set);
 /* The shard of (role, layer) on `rank`; NULL when the role is not sharded there. */

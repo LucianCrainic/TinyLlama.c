@@ -199,35 +199,50 @@ static void add_shard(ShardSet *set, const TensorDesc *t, ShardKind kind, int ra
   }
 }
 
-int shards_plan_try(ShardSet *set, const TensorManifest *m, const Config *p, int ranks, int gs, char *err,
-                    size_t err_size) {
-  *set = (ShardSet){.ranks = ranks, .scratch_limit = SCRATCH_DEFAULT};
+int shards_split_check(const TensorManifest *m, const Config *p, int ranks, int gs, const char *unit, char *err,
+                       size_t err_size) {
   const TensorDesc *probe = manifest_find(m, T_WQ, 0);
   if (!probe)
     return reject(err, err_size, "the manifest has no attention weights");
+  int quantized = probe->dtype == DT_Q8, per_channel = quantized && m->per_channel;
+  int group = quantized && !per_channel ? probe->group_size : 0;
+  if (quantized && gs && gs != group)
+    return reject(err, err_size, "group size %d does not match the checkpoint's %d", gs, probe->group_size);
+  if (ranks < 1 || ranks > SHARD_RANKS_MAX)
+    return reject(err, err_size, "%d %ss: only 1 to %d are supported", ranks, unit, SHARD_RANKS_MAX);
+  if (p->n_kv_heads % ranks)
+    return reject(err, err_size, "n_kv_heads=%d is not divisible by %d %ss: whole KV heads cannot be owned by a %s",
+                  p->n_kv_heads, ranks, unit, unit);
+  if (p->n_heads % ranks || (p->n_heads / ranks) % (p->n_kv_heads / ranks))
+    return reject(err, err_size, "n_heads=%d cannot be split over %d %ss in complete GQA groups", p->n_heads, ranks,
+                  unit);
+  if (p->hidden_dim % ranks)
+    return reject(err, err_size, "hidden_dim=%d is not divisible by %d %ss", p->hidden_dim, ranks, unit);
+  if (p->dim % ranks || p->vocab_size < ranks)
+    return reject(err, err_size, "dim=%d / vocab=%d cannot be split over %d %ss", p->dim, p->vocab_size, ranks, unit);
+  if (quantized && !per_channel && ((p->dim / ranks) % group || (p->hidden_dim / ranks) % group)) {
+    if (!strcmp(unit, "socket")) /* the ranks are sockets: the message the two-socket engine always gave */
+      return reject(err, err_size,
+                    "group size %d does not divide the per-socket slices (dim/%d = %d, hidden/%d = %d); values are "
+                    "never re-quantized",
+                    group, ranks, p->dim / ranks, ranks, p->hidden_dim / ranks);
+    return reject(err, err_size,
+                  "group size %d does not divide the per-%s slices over %d %ss (dim/%d = %d, hidden/%d = %d); values "
+                  "are never re-quantized",
+                  group, unit, ranks, unit, ranks, p->dim / ranks, ranks, p->hidden_dim / ranks);
+  }
+  return 0;
+}
+
+int shards_plan_try_as(ShardSet *set, const TensorManifest *m, const Config *p, int ranks, int gs, const char *unit,
+                       char *err, size_t err_size) {
+  *set = (ShardSet){.ranks = ranks, .scratch_limit = SCRATCH_DEFAULT};
+  if (shards_split_check(m, p, ranks, gs, unit, err, err_size))
+    return -1;
+  const TensorDesc *probe = manifest_find(m, T_WQ, 0);
   set->quantized = probe->dtype == DT_Q8;
   set->per_channel = set->quantized && m->per_channel;
   set->gs = set->quantized && !set->per_channel ? probe->group_size : 0;
-  if (set->quantized && gs && gs != set->gs)
-    return reject(err, err_size, "group size %d does not match the checkpoint's %d", gs, probe->group_size);
-  if (ranks < 1 || ranks > SHARD_RANKS_MAX)
-    return reject(err, err_size, "%d ranks: only 1 to %d are supported", ranks, SHARD_RANKS_MAX);
-  if (p->n_kv_heads % ranks)
-    return reject(err, err_size, "n_kv_heads=%d is not divisible by %d ranks: whole KV heads cannot be owned by a rank",
-                  p->n_kv_heads, ranks);
-  if (p->n_heads % ranks || (p->n_heads / ranks) % (p->n_kv_heads / ranks))
-    return reject(err, err_size, "n_heads=%d cannot be split over %d ranks in complete GQA groups", p->n_heads, ranks);
-  if (p->hidden_dim % ranks)
-    return reject(err, err_size, "hidden_dim=%d is not divisible by %d ranks", p->hidden_dim, ranks);
-  if (p->dim % ranks || p->vocab_size < ranks)
-    return reject(err, err_size, "dim=%d / vocab=%d cannot be split over %d ranks", p->dim, p->vocab_size, ranks);
-  if (set->quantized && !set->per_channel) {
-    if ((p->dim / ranks) % set->gs || (p->hidden_dim / ranks) % set->gs)
-      return reject(err, err_size,
-                    "group size %d does not divide the per-rank slices over %d ranks (dim/%d = %d, hidden/%d = %d); "
-                    "values are never re-quantized",
-                    set->gs, ranks, ranks, p->dim / ranks, ranks, p->hidden_dim / ranks);
-  }
   /* 9 per-layer roles on every rank, plus final norm, classifier and one global embedding. */
   int capacity = ranks * (p->n_layers * 9 + 2) + 1;
   set->t = memory_alloc((size_t)capacity, sizeof(Shard), MEM_METADATA);
@@ -281,6 +296,11 @@ int shards_plan_try(ShardSet *set, const TensorManifest *m, const Config *p, int
       }
   }
   return 0;
+}
+
+int shards_plan_try(ShardSet *set, const TensorManifest *m, const Config *p, int ranks, int gs, char *err,
+                    size_t err_size) {
+  return shards_plan_try_as(set, m, p, ranks, gs, "rank", err, err_size);
 }
 
 void shards_plan(ShardSet *set, const TensorManifest *m, const Config *p, int ranks, int gs) {

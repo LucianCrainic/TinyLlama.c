@@ -100,6 +100,12 @@ class DryRunTests(unittest.TestCase):
                 self.assertIn(marker, result.stdout)
                 self.assertNotIn(absent, result.stdout)
 
+    def test_skip_test_applies_to_the_dry_run(self):
+        lines, _ = self.lines('TEST ', STAGE='check')
+        self.assertEqual(lines, ['TEST ctest --preset hw cpu=0-3 mem=0-3'])
+        lines, _ = self.lines('TEST ', STAGE='check', SKIP_TEST='1')
+        self.assertEqual(lines, ['TEST skipped (SKIP_TEST=1)'])
+
     def test_without_models_the_model_steps_are_skipped(self):
         for stage in ('check', 'bandwidth', 'bench'):
             with self.subTest(stage=stage):

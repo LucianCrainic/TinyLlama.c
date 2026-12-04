@@ -202,9 +202,31 @@ class SparsePlanTests(unittest.TestCase):
         result, report = self.run_engine('70b', 'gs64', self.quadrant, '-n', '1', '-i', 'hi', LLAMA_SOCKETS='1',
                                          LLAMA_PLACEMENT='hbm')
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn(f'LLAMA_HBM_BUDGET_GIB leaves {56 * GIB} of {56 * GIB} (rank 0, node 2)', result.stderr)
+        self.assertRegex(result.stderr, rf'(?m)^\[ERROR\] the weights need \d+ bytes of HBM but LLAMA_HBM_BUDGET_GIB '
+                                        rf'leaves {56 * GIB} of {56 * GIB}$')
         self.assertEqual(report['regions'], [])
 
+    def test_quadrant_budget_refusals_keep_their_messages(self):
+        """On the Flat/Quadrant fixture the ranks are the sockets: the planner's and the hbm path's budget refusals are
+        the messages they always were, word for word (the hbm path now checks both sockets before reserving)."""
+        result, report = self.plan('70b', 'gs64', 'hbm-only', sysfs=self.quadrant)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(result.stderr, rf'(?m)^\[ERROR\] socket 0 node 2 needs \d+ bytes of hbm \(\d+ over its '
+                                        rf'{56 * GIB}-byte budget\)$')
+        result, report = self.run_engine('8b', 'gs64', self.quadrant, '--plan-only', '--log-level', 'info',
+                                         LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for s in (0, 1):
+            self.assertRegex(result.stderr, rf'(?m)^\[INFO\] socket {s}: HBM \d+ of {56 * GIB} bytes, DDR \d+ of \d+ '
+                                            rf'bytes$')
+        self.assertNotIn('rank', result.stderr)
+        result, report = self.run_engine('70b', 'gs64', self.quadrant, '-n', '1', '-i', 'hi', LLAMA_SOCKETS='2',
+                                         LLAMA_PLACEMENT='hbm')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(result.stderr, r'(?m)^\[ERROR\] socket 0 needs \d+ bytes of HBM \(\d+ of shards, \d+ of packed '
+                                        rf'int8 copies, \d+ of KV caches\) but LLAMA_HBM_BUDGET_GIB allows {56 * GIB} '
+                                        r'per socket$')
+        self.assertEqual(report['regions'], [])
 
     # ---- the socket unit: each rank interleaves over the nodes of its socket's four domains -------------------------
 

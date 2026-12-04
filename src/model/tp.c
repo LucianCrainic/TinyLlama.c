@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 enum { RANKS = POOL_TEAMS_MAX, SPIN_LIMIT = 2048 };
-_Static_assert(RANKS == SHARD_RANKS_MAX, "one shard set rank per worker team");
+_Static_assert((int)RANKS == (int)SHARD_RANKS_MAX, "one shard set rank per worker team");
 /* Per-rank profile slots: the engine's phases, then the projections that end in a reduction, timed on their own, and
  * with LLAMA_TP_RESIDUAL=split the all-gather of the quantized rows (gather: the norm, quantize and push of the own
  * rows plus the waits for the other rank; gather_wait: those waits). */
@@ -137,6 +137,7 @@ struct Tp {
   Config c;
   int ranks;   /* 1: the one-rank engine (tp_create_local); more: tensor parallel over the ranks of tp_layout */
   int sockets; /* the sockets the ranks span */
+  int quadrant; /* tp_layout's: the ranks are the sockets of a Quadrant node, and the messages say socket */
   int group;   /* ranks per group of the reduction's operand order (exchange_create) */
   int quantized, gs, check, fp32_activations;
   int tiled; /* LLAMA_Q8_GEMM=skewed on packed int8: activations quantized in tile order, scales transposed */
@@ -190,6 +191,12 @@ struct Tp {
 static int knob_set(const char *name) {
   const char *value = getenv(name);
   return value && *value;
+}
+
+/* What a message calls a rank of `tp`: "socket" on a Quadrant layout (TpLayout.quadrant), where the ranks are the
+ * sockets and every message keeps the words it always had; else "rank". */
+static const char *rank_noun(const Tp *tp) {
+  return tp->quadrant ? "socket" : "rank";
 }
 
 /* LLAMA_TP_UNIT: 0 domain (the default), 1 socket. */
@@ -298,7 +305,8 @@ const TpLayout *tp_layout(void) {
     return &layout;
   resolved = 1;
   int sockets = tp_sockets_requested(), by_socket = unit_socket(), domains = domains_requested();
-  layout = (TpLayout){.sockets = sockets, .domains_per_socket = 1, .ranks = 1, .unit_domain = !by_socket, .group = 1};
+  layout = (TpLayout){
+      .sockets = sockets, .domains_per_socket = 1, .ranks = 1, .unit_domain = !by_socket, .group = 1, .quadrant = 1};
   layout.rank[0] = (TpRankLayout){.domain = -1, .ddr_node = -1, .hbm_node = -1};
   if (by_socket && domains > 1)
     fail("LLAMA_DOMAINS_PER_SOCKET=%d needs LLAMA_TP_UNIT=domain: with LLAMA_TP_UNIT=socket a rank is a whole socket",
@@ -310,6 +318,7 @@ const TpLayout *tp_layout(void) {
   if (topology->nsockets < sockets)
     fail("this job has allowed CPUs in only %d socket(s), %d requested", topology->nsockets, sockets);
   layout.topology = topology;
+  layout.quadrant = topology->clustering == CLUSTERING_QUADRANT;
   int per_socket = 1;
   if (!by_socket) {
     if (domains) {
@@ -319,11 +328,13 @@ const TpLayout *tp_layout(void) {
                topology->socket[s].ndomains, numa_clustering_name(topology->clustering));
       per_socket = domains;
     } else if (sockets == 2) {
-      int d0 = topology->socket[0].ndomains, d1 = topology->socket[1].ndomains;
+      int d0 = topology->socket[0].ndomains, d1 = topology->socket[1].ndomains, both = 4;
+      while (both > d0 || both > d1) /* the largest of 4, 2 and 1 that both sockets have */
+        both /= 2;
       if (d0 != d1)
         fail("socket 0 has %d allowed memory domains and socket 1 has %d: set LLAMA_DOMAINS_PER_SOCKET to use as many "
-             "on each (at most %d)",
-             d0, d1, d0 < d1 ? d0 : d1);
+             "on each (LLAMA_DOMAINS_PER_SOCKET=%d fits both)",
+             d0, d1, both);
       per_socket = d0;
     }
   }
@@ -438,7 +449,7 @@ static void start_coordinators(Tp *tp) {
       fail("cannot allocate the coordinator of rank %d", r);
     *self = (Coordinator){tp, r};
     if (pthread_create(&tp->thread[r], NULL, coordinator_main, self))
-      fail("cannot start the coordinator thread of rank %d", r);
+      fail("cannot start the coordinator thread of %s %d", rank_noun(tp), r);
     tp->started = r;
   }
 }
@@ -1022,13 +1033,11 @@ const char *tp_residual_name(void) {
 /* Whether this model can run the batched forward with the sequence-parallel residual, logged once at creation when it
  * was asked for and cannot: it needs two ranks, W8A8 and the interleaved reduction on projections that sit in one
  * place. LLAMA_TP_BATCH_REDUCE=barrier and row-split Wo/W2 shards (LLAMA_HYBRID_SPLIT=rows, which take the barrier
- * form) keep the full residual, as do FP32 and BF16 checkpoints and one rank. More than two ranks are refused: the
- * split is a two-rank protocol. */
+ * form) keep the full residual, as do FP32 and BF16 checkpoints and one rank. More than two ranks are refused before
+ * anything is planned or loaded (residual_check). */
 static void residual_setup(Tp *tp) {
-  if (residual_mode() && tp->ranks > 2)
-    fail("LLAMA_TP_RESIDUAL=split runs on two ranks, this model runs on %d: set LLAMA_TP_RESIDUAL=full", tp->ranks);
   int form = batch_reduce_resolve(tp);
-  const char *why = tp->ranks != 2                           ? "one rank"
+  const char *why = tp->ranks != 2                           ? tp->quadrant ? "one socket" : "one rank"
                     : !tp->quantized || tp->fp32_activations ? "it needs W8A8"
                     : form == REDUCE_BARRIER                 ? "LLAMA_TP_BATCH_REDUCE=barrier"
                                                              : NULL;
@@ -1039,6 +1048,13 @@ static void residual_setup(Tp *tp) {
   tp->split_ok = !why;
   if (residual_mode() && why)
     LOG(LOG_INFO, "LLAMA_TP_RESIDUAL=split: the batched forward keeps the full residual (%s)", why);
+}
+
+/* LLAMA_TP_RESIDUAL=split is a two-rank protocol: with more ranks it is refused when the engine is created, before any
+ * shard is planned, placed or loaded. */
+static void residual_check(const Tp *tp) {
+  if (tp->ranks > 2 && residual_mode())
+    fail("LLAMA_TP_RESIDUAL=split runs on two ranks, this model runs on %d: set LLAMA_TP_RESIDUAL=full", tp->ranks);
 }
 
 /* LLAMA_TP_RESIDUAL=split: rank 0 owns rows [0, cut) of an m-row batch and rank 1 rows [cut, m). The cut is the
@@ -1626,7 +1642,7 @@ static void setup_rank(Tp *tp, int s) {
     CARVE(kv_bf16, kv_bf16_bytes / sizeof(uint16_t), uint16_t);
 #undef CARVE
   if (used > sk->work_size)
-    fail("rank %d work region holds %zu bytes, %zu needed", s, sk->work_size, used);
+    fail("%s %d work region holds %zu bytes, %zu needed", rank_noun(tp), s, sk->work_size, used);
   k_attention_init_rows(&sk->attention, hl, kl, p->head_dim, p->seq_len, tp->rows, attention_memory);
   /* The KV table (kv_layers) was built on the main thread before this ran (kv_table_legacy, or tp_create_planned): the
    * coordinators of the ranks must not touch the engine's allocation counters. */
@@ -1635,7 +1651,7 @@ static void setup_rank(Tp *tp, int s) {
     k_attention_set_kv_bf16(&sk->attention, kv_bf16, kl, p->head_dim, p->seq_len, p->n_layers);
   else if (kv_bf16_bytes && tp->plan.mode) {
     if (!sk->kv_layers[0].bf16)
-      fail("rank %d: the placement plan holds no arena for the BF16 K/V copy that LLAMA_ATTN=amx needs", s);
+      fail("%s %d: the placement plan holds no arena for the BF16 K/V copy that LLAMA_ATTN=amx needs", rank_noun(tp), s);
     uint16_t *memory[256];
     const float *keys[256];
     for (int l = 0; l < p->n_layers; l++) {
@@ -1842,6 +1858,10 @@ static void check_budget(const Tp *tp, int s, const TpRankLayout *rank, const ch
   if (used <= budget)
     return;
   const char *packed = tp->pack == TP_PACK_BF16 ? "BF16" : "int8";
+  if (tp->quadrant)
+    fail("socket %d needs %zu bytes of HBM (%zu of shards, %zu of packed %s copies, %zu of KV caches) but "
+         "LLAMA_HBM_BUDGET_GIB allows %zu per socket",
+         s, used, tp->set.region_bytes[s], packed_bytes, packed, 2 * kv_bytes, budget);
   if (rank->interleave) { /* a socket rank of a sub-NUMA node: the sum of its HBM nodes' budgets */
     char hbm[128], ddr[128];
     numa_node_set_format(&rank->hbm_set, hbm, sizeof(hbm));
@@ -1926,7 +1946,7 @@ static void plan_packing(Tp *tp) {
     if (tp->pack != TP_PACK_BF16)
       tp->njobs[s] = jobs;
     if (used > sk->packed_size)
-      fail("rank %d packed region holds %zu bytes, %zu needed", s, sk->packed_size, used);
+      fail("%s %d packed region holds %zu bytes, %zu needed", rank_noun(tp), s, sk->packed_size, used);
   }
 }
 
@@ -1969,6 +1989,32 @@ static void pack_classifier(Tp *tp) {
   tp->cls_ready = 1;
 }
 
+/* Plans the shards of `tp` over its ranks, or fails with the reason. When the ranks are memory domains (more than one
+ * per socket), the refusal also names the knobs that change their count: LLAMA_DOMAINS_PER_SOCKET with a value of 1, 2
+ * or 4 the model splits over, if one does, and LLAMA_TP_UNIT=socket. */
+static void plan_shards(Tp *tp, const TensorManifest *m, const Config *p, int gs) {
+  char err[512], other[512];
+  if (!shards_plan_try_as(&tp->set, m, p, tp->ranks, gs, rank_noun(tp), err, sizeof(err)))
+    return;
+  const TpLayout *layout = tp_layout();
+  if (tp->quadrant || tp->ranks != layout->ranks || layout->ranks == layout->sockets || !layout->topology)
+    fail("%s", err);
+  int fewest = layout->topology->socket[0].ndomains, fit = 0;
+  for (int s = 1; s < layout->sockets; s++)
+    fewest = layout->topology->socket[s].ndomains < fewest ? layout->topology->socket[s].ndomains : fewest;
+  for (int d = 4; d >= 1 && !fit; d /= 2)
+    if (d != layout->domains_per_socket && d <= fewest &&
+        !shards_split_check(m, p, layout->sockets * d, gs, "rank", other, sizeof(other)))
+      fit = d;
+  if (fit)
+    fail("%s (the %d ranks are %d socket(s) x %d memory domains: set LLAMA_DOMAINS_PER_SOCKET=%d for %d ranks, or "
+         "LLAMA_TP_UNIT=socket for one rank per socket)",
+         err, layout->ranks, layout->sockets, layout->domains_per_socket, fit, layout->sockets * fit);
+  fail("%s (the %d ranks are %d socket(s) x %d memory domains; no other LLAMA_DOMAINS_PER_SOCKET these sockets allow, "
+       "nor LLAMA_TP_UNIT=socket, gives a rank count the model splits over: LLAMA_SOCKETS=1 runs one rank)",
+       err, layout->ranks, layout->sockets, layout->domains_per_socket);
+}
+
 /* What both constructors share: the precision, the batch capacity and the packing mode. */
 static Tp *tp_new(const Config *p, int ranks, int quantized, int gs, int fp32_activations, int max_batch, TpPack pack) {
   Tp *tp = memory_alloc(1, sizeof(*tp), MEM_METADATA);
@@ -1977,6 +2023,7 @@ static Tp *tp_new(const Config *p, int ranks, int quantized, int gs, int fp32_ac
   tp->ranks = ranks;
   tp->sockets = 1;
   tp->group = 1;
+  tp->quadrant = tp_layout()->quadrant;
   tp->pack = pack;
   /* The batched forward takes FP32 and W8A8; W8A32 is per token (the C6 rule), so it keeps one row. */
   tp->rows = (quantized && fp32_activations) || max_batch < 1 ? 1 : max_batch;
@@ -2000,11 +2047,11 @@ Tp *tp_create_local(const Config *p, const TensorManifest *m, const WeightStore 
   sk->team = pool_team(0);
   /* One rank's shards are whole tensors (shards.h), so each is a view into the store at its file offset: the mapping
    * in file mode, the owned regions otherwise. Nothing is copied here. */
-  shards_plan(&tp->set, m, p, 1, gs);
+  plan_shards(tp, m, p, gs);
   for (int i = 0; i < tp->set.count; i++) {
     Shard *sh = &tp->set.t[i];
     if (sh->row0 || sh->col0 || sh->rows != sh->src->rows || sh->cols != sh->src->cols)
-      fail("one-rank shard of %s is not the whole tensor", manifest_role_name(sh->src->role));
+      fail("one-%s shard of %s is not the whole tensor", rank_noun(tp), manifest_role_name(sh->src->role));
     sh->q = (void *)weights_at(store, sh->src->offset);
     sh->s = sh->src->dtype == DT_Q8 ? (float *)weights_at(store, sh->src->scale_offset) : NULL;
   }
@@ -2049,9 +2096,9 @@ Tp *tp_create_local(const Config *p, const TensorManifest *m, const WeightStore 
 static void log_leaders(const Tp *tp) {
   for (int s = 0; s < tp->ranks; s++) {
     int cpu = tp->s[s].leader_cpu, want = team_worker_cpu(tp->s[s].team, 0);
-    LOG(LOG_DEBUG, "rank %d coordinator runs on cpu %d (team leader assigned cpu %d)", s, cpu, want);
+    LOG(LOG_DEBUG, "%s %d coordinator runs on cpu %d (team leader assigned cpu %d)", rank_noun(tp), s, cpu, want);
     if (want >= 0 && cpu >= 0 && cpu != want)
-      LOG(LOG_WARN, "rank %d coordinator runs on cpu %d, not on its team leader cpu %d", s, cpu, want);
+      LOG(LOG_WARN, "%s %d coordinator runs on cpu %d, not on its team leader cpu %d", rank_noun(tp), s, cpu, want);
   }
 }
 
@@ -2067,6 +2114,10 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
   int S = layout->ranks;
   Tp *tp = tp_new(p, S, quantized, gs, fp32_activations, max_batch, pack);
   take_layout(tp, layout);
+  residual_check(tp);
+  if (checked_mul((size_t)tp->rows, (size_t)p->dim) > (size_t)INT_MAX && tp->quadrant)
+    fail("LLAMA_PREFILL_BATCH=%d is too large for LLAMA_SOCKETS=2: the exchange holds %d x %d elements", tp->rows,
+         tp->rows, p->dim);
   if (checked_mul((size_t)tp->rows, (size_t)p->dim) > (size_t)INT_MAX)
     fail("LLAMA_PREFILL_BATCH=%d is too large for %d ranks: the exchange holds %d x %d elements", tp->rows, S, tp->rows,
          p->dim);
@@ -2075,7 +2126,7 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
   if (check && *check && strcmp(check, "0") && strcmp(check, "1"))
     fail("LLAMA_TP_CHECK must be 0 or 1");
   tp->check = check && !strcmp(check, "1");
-  shards_plan(&tp->set, m, p, S, gs);
+  plan_shards(tp, m, p, gs);
   const char *mode = placement_mode();
   placement_record(mode);
   tp_check_placement(layout, mode, mode);
@@ -2091,6 +2142,8 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
     TpRank *sk = &tp->s[s];
     sk->rank = s;
     sk->team = pool_team(s);
+    if (!sk->team && tp->quadrant)
+      fail("LLAMA_SOCKETS=2 needs a worker pool of two teams");
     if (!sk->team)
       fail("%d ranks need a worker pool of %d teams", S, S);
     int socket = layout->rank[s].socket, thp = region_thp_default();
@@ -2131,7 +2184,10 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
       (long long)((p->dim + 15) / 16) * ((tp->rows + 31) / 32) > exchange_block_capacity(tp->exchange))
     fail("LLAMA_TP_BATCH_REDUCE=%s: %d x %d blocks exceed the exchange flags", tp_batch_reduce_name(),
          (p->dim + 15) / 16, (tp->rows + 31) / 32);
-  if (tp->rows > 1)
+  if (tp->rows > 1 && tp->quadrant)
+    LOG(LOG_INFO, "two-socket batch capacity %d rows: work region %.1f MiB and exchange %.1f MiB per socket", tp->rows,
+        (double)work_bytes(tp) / (1 << 20), (double)tp_exchange_bytes(p, tp->rows) / (1 << 20));
+  else if (tp->rows > 1)
     LOG(LOG_INFO, "%d-rank batch capacity %d rows: work region %.1f MiB and exchange %.1f MiB per rank", S, tp->rows,
         (double)work_bytes(tp) / (1 << 20), (double)tp_exchange_bytes(p, tp->rows) / (1 << 20));
   if (pack == TP_PACK_BF16)
@@ -2179,8 +2235,12 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
     }
     metrics.weight_pack_s += monotonic_seconds() - start;
     metrics.weight_packed = 1;
-    LOG(LOG_INFO, "packed %zu bytes of %s shard copies on %d ranks in %.2f s", packed,
-        pack == TP_PACK_BF16 ? "BF16" : "int8", S, monotonic_seconds() - start);
+    if (tp->quadrant)
+      LOG(LOG_INFO, "packed %zu + %zu bytes of %s shard copies in %.2f s", tp->s[0].packed.logical_bytes,
+          tp->s[1].packed.logical_bytes, pack == TP_PACK_BF16 ? "BF16" : "int8", monotonic_seconds() - start);
+    else
+      LOG(LOG_INFO, "packed %zu bytes of %s shard copies on %d ranks in %.2f s", packed,
+          pack == TP_PACK_BF16 ? "BF16" : "int8", S, monotonic_seconds() - start);
   }
   start = monotonic_seconds();
   for (int s = 0; s < S; s++) {
@@ -2305,7 +2365,8 @@ static void arena_plan(PlacementPlan *plan, int s, Arena arena, int tier, size_t
   int node = plan->node[s][tier];
   size_t rounded = 0;
   if (bytes && (region_round(bytes, region_alignment(node, thp), &rounded) || rounded > PTRDIFF_MAX))
-    fail("planned rank %d %s arena exceeds the addressable size", s, region_role_name(role));
+    fail("planned %s %d %s arena exceeds the addressable size", tp_layout()->quadrant ? "socket" : "rank", s,
+         region_role_name(role));
   plan->arena[s][arena] =
       (ArenaPlan){.bytes = bytes, .rounded = rounded, .tier = tier, .node = node, .role = role, .thp = thp};
   plan->charge[s][tier] = checked_add(plan->charge[s][tier], rounded);
@@ -2534,6 +2595,9 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
         scaled = t == HBM && !setting("LLAMA_HBM_BUDGET_GIB");
       } else
         snprintf(where, sizeof(where), "node %d", plan->node[s][t]);
+      if (charge > budget && tp->quadrant)
+        fail("socket %d node %d needs %zu bytes of %s (%zu over its %zu-byte budget)", s, plan->node[s][t], charge,
+             tier_name(t), charge - budget, budget);
       if (charge > budget)
         fail("rank %d (socket %d) %s needs %zu bytes of %s (%zu over its %zu-byte budget: %s)%s", s, plan->socket[s],
              where, charge, tier_name(t), charge - budget, budget,
@@ -2547,7 +2611,7 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
                                       : "");
       peak = checked_add(peak, charge);
       if (plan->free_bytes[s][t] && charge > plan->free_bytes[s][t])
-        LOG(LOG_WARN, "rank %d %s plan reserves %zu bytes with %zu currently free", s, tier_name(t), charge,
+        LOG(LOG_WARN, "%s %d %s plan reserves %zu bytes with %zu currently free", rank_noun(tp), s, tier_name(t), charge,
             plan->free_bytes[s][t]);
     }
   if (plan->job_cap && peak > plan->job_cap)
@@ -2560,8 +2624,12 @@ static void placement_plan(Tp *tp, const Model *model, const PoolConfig *pool) {
     LOG(LOG_INFO, "row split: %.1f%% of every large matrix's rows in DDR (%s), %s DDR cores per team", plan->ddr_ppm / 1e4,
         plan->ddr_auto ? "auto" : "explicit", plan->ddr_cores ? "explicit" : "default");
   for (int s = 0; s < plan->ranks; s++)
-    LOG(LOG_INFO, "rank %d (socket %d): HBM %zu of %zu bytes, DDR %zu of %zu bytes", s, plan->socket[s],
-        plan->charge[s][HBM], plan->budget[s][HBM], plan->charge[s][DDR], plan->budget[s][DDR]);
+    if (tp->quadrant)
+      LOG(LOG_INFO, "socket %d: HBM %zu of %zu bytes, DDR %zu of %zu bytes", s, plan->charge[s][HBM],
+          plan->budget[s][HBM], plan->charge[s][DDR], plan->budget[s][DDR]);
+    else
+      LOG(LOG_INFO, "rank %d (socket %d): HBM %zu of %zu bytes, DDR %zu of %zu bytes", s, plan->socket[s],
+          plan->charge[s][HBM], plan->budget[s][HBM], plan->charge[s][DDR], plan->budget[s][DDR]);
 }
 
 /* An interleaved rank's tier: "nodes", the whole set, beside "node", its first node. Nothing for one node. */
@@ -2680,22 +2748,27 @@ Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int q
   int S = pool.teams;
   Tp *tp = tp_new(p, S, quantized, gs, fp32_activations, model->prefill_gemm ? model->max_batch : 1, pack);
   take_layout(tp, tp_layout());
+  residual_check(tp);
   tp->plan.mode = placement_mode();
   tp->loader_fd = fd;
   tp->kv_dim_local = p->head_dim * (p->n_kv_heads / S);
   metrics.sockets = tp->sockets;
   metrics.ranks = S;
+  if (S > 1 && checked_mul((size_t)tp->rows, (size_t)p->dim) > INT_MAX && tp->quadrant)
+    fail("the two-socket exchange exceeds INT_MAX elements");
   if (S > 1 && checked_mul((size_t)tp->rows, (size_t)p->dim) > INT_MAX)
     fail("the %d-rank exchange exceeds INT_MAX elements", S);
   const char *check = setting("LLAMA_TP_CHECK");
   if (check && strcmp(check, "0") && strcmp(check, "1"))
     fail("LLAMA_TP_CHECK must be 0 or 1");
   tp->check = S > 1 && check && !strcmp(check, "1");
-  shards_plan(&tp->set, m, p, S, gs);
+  plan_shards(tp, m, p, gs);
   placement_plan(tp, model, &pool);
   k_gemv_ddr_cores(tp->plan.ddr_cores);
-  if (plan_only)
+  if (plan_only) {
+    batch_reduce_resolve(tp); /* the report names the form a run would take */
     return tp;
+  }
 
   kernels_backend_init();
   placement_reserve(tp);
@@ -2752,7 +2825,7 @@ Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int q
   run_all(tp, CMD_SETUP);
   for (int s = 0; s < S; s++)
     if (!tp->plan.simulated && (!team_affinity_verified(tp->s[s].team) || tp->s[s].leader_cpu != pool.cpus[s][0]))
-      fail("rank %d worker team or coordinator affinity could not be verified", s);
+      fail("%s %d worker team or coordinator affinity could not be verified", rank_noun(tp), s);
 
   double start = monotonic_seconds();
   run_all(tp, CMD_LOAD);
@@ -2846,6 +2919,20 @@ static void log_profile(const Tp *tp) {
   }
 }
 
+/* LLAMA_TP_CHECK found rank `rank`'s `what` different from rank 0's after `layer`: at position `pos` of one token
+ * (count 0), or at the `count` positions of a batch from `pos`. */
+static void tp_check_failed(const Tp *tp, const char *what, int rank, int layer, int pos, int count) {
+  if (tp->quadrant && !count)
+    fail("LLAMA_TP_CHECK: the %s of the two sockets differ after layer %d (position %d)", what, layer, pos);
+  if (tp->quadrant)
+    fail("LLAMA_TP_CHECK: the %s of the two sockets differ after layer %d (positions %d..%d)", what, layer, pos,
+         pos + count - 1);
+  if (!count)
+    fail("LLAMA_TP_CHECK: the %s of ranks 0 and %d differ after layer %d (position %d)", what, rank, layer, pos);
+  fail("LLAMA_TP_CHECK: the %s of ranks 0 and %d differ after layer %d (positions %d..%d)", what, rank, layer, pos,
+       pos + count - 1);
+}
+
 float *tp_forward(Tp *tp, int token, int pos, int logits) {
   tp->token = token;
   tp->pos = pos;
@@ -2867,7 +2954,7 @@ float *tp_forward(Tp *tp, int token, int pos, int logits) {
       for (int s = 1; s < tp->ranks; s++)
         if (memcmp(tp->s[0].debug + (size_t)l * tp->c.dim, tp->s[s].debug + (size_t)l * tp->c.dim,
                    (size_t)tp->c.dim * sizeof(float)))
-          fail("LLAMA_TP_CHECK: the residual copies of ranks 0 and %d differ after layer %d (position %d)", s, l, pos);
+          tp_check_failed(tp, "residual copies", s, l, pos, 0);
   return logits ? tp->logits : NULL;
 }
 
@@ -2884,7 +2971,8 @@ float *tp_all_logits(Tp *tp, int rows) {
 
 float *tp_forward_batch(Tp *tp, const int *tokens, int count, int pos0, LogitsWanted want) {
   if (count < 1 || count > tp->rows || pos0 < 0 || pos0 > tp->c.seq_len - count)
-    fail("batch out of range: count=%d (capacity %d) position=%d", count, tp->rows, pos0);
+    fail("%sbatch out of range: count=%d (capacity %d) position=%d", tp->quadrant ? "two-socket " : "", count, tp->rows,
+         pos0);
   if (want == LOGITS_ALL) {
     tp_all_logits(tp, tp->rows);
     if (tp->pack == TP_PACK_BF16 && !tp->cls_ready)
@@ -2911,8 +2999,7 @@ float *tp_forward_batch(Tp *tp, const int *tokens, int count, int pos0, LogitsWa
     for (int l = 0; l < tp->c.n_layers; l++)
       for (int s = 1; s < tp->ranks; s++)
         if (tp->s[0].debug_hash[l] != tp->s[s].debug_hash[l])
-          fail("LLAMA_TP_CHECK: the %s of ranks 0 and %d differ after layer %d (positions %d..%d)",
-               tp->bsplit ? "gathered W1/W3 inputs" : "residual copies", s, l, pos0, pos0 + count - 1);
+          tp_check_failed(tp, tp->bsplit ? "gathered W1/W3 inputs" : "residual copies", s, l, pos0, count);
   return want == LOGITS_NONE ? NULL : want == LOGITS_ALL ? tp->batch_logits : tp->logits;
 }
 
@@ -2961,7 +3048,7 @@ static void planned_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
       char place[160];
       region_place(r, place, sizeof(place));
       if (region_verify_prefixes(r, checked_mul(layers, spans), stride, used, samples, &check, &pages))
-        fail("cannot verify active %s pages on rank %d %s", region_role_name(r->role), s, place);
+        fail("cannot verify active %s pages on %s %d %s", region_role_name(r->role), rank_noun(tp), s, place);
       region_thp_bytes(r, &thp);
       region_record_verification(r, &check, thp);
       out->pages_queried += check.queried;
@@ -2970,8 +3057,8 @@ static void planned_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
       out->full &= check.full;
       out->resident_bytes = checked_add(out->resident_bytes, checked_mul(pages, page));
       if (check.wrong_node || check.missing || check.errors)
-        fail("active %s on rank %d %s: %zu wrong-node, %zu missing, %zu page query errors",
-             region_role_name(r->role), s, place, check.wrong_node, check.missing, check.errors);
+        fail("active %s on %s %d %s: %zu wrong-node, %zu missing, %zu page query errors", region_role_name(r->role),
+             rank_noun(tp), s, place, check.wrong_node, check.missing, check.errors);
     }
   for (int s = 0; s < tp->ranks; s++)
     for (int i = A_KVB_HBM; i <= A_KVB_DDR; i++) {
@@ -2984,7 +3071,7 @@ static void planned_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
       char place[160];
       region_place(r, place, sizeof(place));
       if (region_verify_prefixes(r, checked_mul(layers, bf16_spans), bf16_stride, bf16_used, samples, &check, &pages))
-        fail("cannot verify active %s pages on rank %d %s", region_role_name(r->role), s, place);
+        fail("cannot verify active %s pages on %s %d %s", region_role_name(r->role), rank_noun(tp), s, place);
       region_thp_bytes(r, &thp);
       region_record_verification(r, &check, thp);
       out->pages_queried += check.queried;
@@ -2993,8 +3080,8 @@ static void planned_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
       out->full &= check.full;
       out->bf16_resident_bytes = checked_add(out->bf16_resident_bytes, checked_mul(pages, page));
       if (check.wrong_node || check.missing || check.errors)
-        fail("active %s on rank %d %s: %zu wrong-node, %zu missing, %zu page query errors",
-             region_role_name(r->role), s, place, check.wrong_node, check.missing, check.errors);
+        fail("active %s on %s %d %s: %zu wrong-node, %zu missing, %zu page query errors", region_role_name(r->role),
+             rank_noun(tp), s, place, check.wrong_node, check.missing, check.errors);
     }
   out->verified = 1;
 }
@@ -3032,7 +3119,8 @@ void tp_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
       region_place(regions[i], place, sizeof(place));
       if (region_verify(regions[i], region_verify_samples_default(), &check) != 0) {
         if (placement_strict(mode))
-          fail("page placement of the KV caches of rank %d on %s cannot be verified on this system", s, place);
+          fail("page placement of the KV caches of %s %d on %s cannot be verified on this system", rank_noun(tp), s,
+               place);
         out->full = 0;
         return;
       }
@@ -3047,7 +3135,7 @@ void tp_kv_stats(Tp *tp, int position, int verify, KvStats *out) {
       size_t pages = (regions[i]->logical_bytes + page - 1) / page, present = check.queried - check.missing - check.errors;
       resident += check.queried ? (double)present / (double)check.queried * (double)pages * (double)page : 0;
       if ((check.wrong_node || check.errors) && placement_strict(mode))
-        fail("KV cache of rank %d: %zu of %zu queried pages are not on %s (%zu elsewhere, %zu errors)", s,
+        fail("KV cache of %s %d: %zu of %zu queried pages are not on %s (%zu elsewhere, %zu errors)", rank_noun(tp), s,
              check.queried - check.on_node - check.missing, check.queried, place, check.wrong_node, check.errors);
     }
   }

@@ -520,8 +520,12 @@ static int discover_virtual(Topology *t, const char *shape, char *err, size_t er
     if (sscanf(shape, "%dx%d%n", &packages, &threads, &used) != 2 || shape[used])
       used = -1;
   }
-  if (used < 0 || packages < 1 || packages > 2 || (domains != 1 && domains != 2 && domains != 4) || threads < 1 ||
-      threads > INT_MAX / domains)
+  int invalid = used < 0 || packages < 1 || packages > 2 || (domains != 1 && domains != 2 && domains != 4) ||
+                threads < 1 || threads > INT_MAX / domains;
+  const char *second = strchr(shape, 'x');
+  if (invalid && !(second && strchr(second + 1, 'x'))) /* not of the PxDxT form: the message of the SxT form alone */
+    FAIL("invalid virtual topology 'virtual:%s': expected virtual:SxT with S in 1..2 and T >= 1", shape);
+  if (invalid)
     FAIL("invalid virtual topology 'virtual:%s': expected virtual:SxT with S in 1..2 and T >= 1, or virtual:PxDxT with "
          "P in 1..2 packages, D in 1, 2 or 4 domains per package and T >= 1 threads per domain",
          shape);
@@ -840,14 +844,24 @@ static void proc_mems_allowed(char *out, size_t size) {
 static Topology topology_cache;
 static int topology_state; /* 0 untried, 1 discovered, -1 failed */
 static char topology_error[512];
+static const NumaInputs *topology_inputs; /* numa_topology_inputs */
+
+void numa_topology_inputs(const NumaInputs *in) {
+  topology_inputs = in;
+}
 
 int numa_topology_try(const Topology **topology, char *err, size_t err_size) {
   if (topology_state == 0) {
     NumaInputs in = {.sysfs_root = getenv("LLAMA_SYSFS_ROOT"), .spec = getenv("LLAMA_TOPOLOGY")};
+    if (topology_inputs) {
+      const char *spec = in.spec;
+      in = *topology_inputs;
+      in.spec = in.spec ? in.spec : spec;
+    }
 #ifdef __linux__
     /* Capture the full allowed sets before anything is pinned. A fixture root replaces them (tests only). */
     static char cpus[8192], mems[512];
-    if (!in.sysfs_root) {
+    if (!in.sysfs_root && !topology_inputs) {
       cpu_set_t set;
       unsigned char bits[MAX_CPUS] = {0};
       if (sched_getaffinity(0, sizeof(set), &set) == 0) {
