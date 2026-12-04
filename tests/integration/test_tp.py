@@ -1834,6 +1834,39 @@ class RankTests(unittest.TestCase):
         self.refused('2x4x2', 'fp32', 'token', 'n_kv_heads=2 is not divisible by 8 ranks', fixture='shared')
         self.refused('1x4x2', 'fp32', 'token', 'n_kv_heads=2 is not divisible by 4 ranks', fixture='shared')
 
+    def test_snc4_plan_binds_each_rank_to_its_domain(self):
+        """--plan-only on the Flat/SNC4 sysfs fixture: eight ranks, rank r on socket r // 4 with HBM node 8 + r and DDR
+        node r, every arena of hbm-only on its rank's HBM node; a budget refusal names the rank, the node and the
+        knob."""
+        import sysfs_fixtures
+        sysfs = sysfs_fixtures.snc4_flat(Path(self.temp.name)/'sysfs-snc4')
+        report = Path(self.temp.name)/'snc4-plan.json'
+
+        def plan(**knobs):
+            report.unlink(missing_ok=True)
+            env = {k: v for k, v in os.environ.items() if not k.startswith('LLAMA_')}
+            result = subprocess.run([str(BUILD/'runq'), str(self.fixtures['tp8']/'int8.bin'), '--plan-only', '--json',
+                                     str(report)], capture_output=True, text=True, timeout=60,
+                                    env={**env, 'LLAMA_SYSFS_ROOT': str(sysfs), **knobs})
+            return result, (json.loads(report.read_text()) if report.exists() else None)
+
+        result, data = plan(LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(data['runtime']['sockets'], 2)
+        nodes = data['placement_plan']['nodes']
+        expected = [(r, r // 4, 'hbm', 8 + r) for r in range(8)] + [(r, r // 4, 'ddr', r) for r in range(8)]
+        self.assertEqual(sorted((n['rank'], n['socket'], n['tier'], n['node']) for n in nodes), sorted(expected))
+        for arena in data['placement_plan']['arenas']:
+            self.assertEqual((arena['tier'], arena['node']), ('hbm', 8 + arena['rank']), arena)
+        result, _ = plan(LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only', LLAMA_HBM_BUDGET_GIB='0.001')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('rank 0 (socket 0) node 8 needs', result.stderr)
+        self.assertIn('over its', result.stderr)
+        self.assertIn('LLAMA_HBM_BUDGET_GIB', result.stderr)
+        result, _ = plan(LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only', LLAMA_TP_UNIT='socket')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_TP_UNIT=domain', result.stderr)
+
     def test_split_residual_keeps_two_ranks(self):
         """LLAMA_TP_RESIDUAL=split stays a two-rank protocol: on two domains of one socket it runs, bitwise the full
         residual."""
