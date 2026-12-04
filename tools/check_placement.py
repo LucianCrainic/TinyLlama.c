@@ -1,11 +1,16 @@
 """Check the placement evidence in one engine report (schema v2) against what the run asked for.
 
     check_placement.py report.json --weights-node 2 --embedding-node 0 --kv-node 2
+    check_placement.py report.json --weights-node 8,9,10,11,12,13,14,15 --embedding-node 0 --kv-node 8,9,10,11,12,13,14,15
 
 Every weights/embedding region must be on its node, fully verified, with no mismatched or missing page. With
 --kv-node the KV caches and the work region must be on that node too, the post-prompt and final KV snapshots must be
 verified with no page elsewhere, and active <= resident <= reserved (plus one page per layer of slack, one per layer and KV
 head with LLAMA_KV_LAYOUT=head, whose touched positions are a prefix of each head's span) must hold.
+A comma-separated list gives one node per rank, in rank order (ranks are socket-major: rank r of R ranks on S sockets is
+on socket r // (R / S), as on a Flat/SNC4 node where each rank is a memory domain with its own HBM and DDR node): every
+region of the role must be on one of the nodes, every node must hold the role's regions of its rank, on the rank's
+socket, and the KV snapshots report rank 0's node. One node keeps its meaning for any number of ranks.
 Prints one PASS or FAIL line per check and exits non-zero if any failed. Reads only; never touches the engine.
 """
 import argparse
@@ -17,13 +22,40 @@ from pathlib import Path
 PAGE = 4096
 
 
+def node_list(text):
+    """A node, or a comma-separated list of nodes, one per rank."""
+    try:
+        nodes = [int(item) for item in text.split(',')]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'expected a node or a comma-separated list of nodes, got {text!r}')
+    if not nodes or len(set(nodes)) != len(nodes) or min(nodes) < 0:
+        raise argparse.ArgumentTypeError(f'expected distinct nonnegative nodes, got {text!r}')
+    return nodes
+
+
+def rank_count(report, teams=True):
+    """The ranks of a run: the report's own rank count when it has one, else the ranks of its placement plan, else (with
+    `teams`) its worker teams, one per rank, else its sockets (a rank was a socket before memory domains)."""
+    runtime = report.get('runtime') or {}
+    for ranks in (report.get('ranks'), runtime.get('ranks')):
+        if isinstance(ranks, list):
+            return len(ranks)
+        if isinstance(ranks, int) and not isinstance(ranks, bool):
+            return ranks
+    plan = report.get('placement_plan') or {}
+    planned = {node.get('rank') for node in plan.get('nodes') or [] if node.get('rank') is not None}
+    if planned:
+        return len(planned)
+    return len(report['teams']) if teams and report.get('teams') else runtime.get('sockets')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('report')
     parser.add_argument('--placement', help='expected runtime.placement (ddr or hbm)')
-    parser.add_argument('--weights-node', type=int)
+    parser.add_argument('--weights-node', type=node_list, help='a node, or one node per rank (comma-separated)')
     parser.add_argument('--embedding-node', type=int, help='node of an untied embedding region, if the model has one')
-    parser.add_argument('--kv-node', type=int)
+    parser.add_argument('--kv-node', type=node_list, help='a node, or one node per rank (comma-separated)')
     parser.add_argument('--planned', action='store_true', help='check every arena against the admitted placement plan')
     parser.add_argument('--allow-sampled', action='store_true', help='accept sampled verification with --planned')
     parser.add_argument('--layers', type=int, default=0, help='layer count, for the resident <= reserved slack')
@@ -83,30 +115,53 @@ def main(argv=None):
                       and copy.get('active_bytes', 0) <= (copy.get('resident_bytes') or 0),
                       str(copy))
         teams = report.get('teams') or []
-        check('worker affinity', len(teams) == runtime.get('sockets')
+        check('worker affinity', len(teams) == rank_count(report, teams=False)
               and all(team.get('affinity_verified') is True for team in teams))
 
-    for role, node in (('weights', args.weights_node), ('embedding', args.embedding_node)):
-        if node is None:
+    def check_ranks(role, nodes):
+        """One node per rank: rank r's regions of `role` on nodes[r], on its socket (and of rank r, when a region names
+        its rank)."""
+        if len(nodes) < 2:
+            return
+        sockets = runtime.get('sockets') or 1
+        check(f'{len(nodes)} ranks on {sockets} socket(s)', len(nodes) % sockets == 0 and rank_count(report) == len(nodes),
+              f'ranks={rank_count(report)}')
+        per_socket = max(len(nodes) // sockets, 1)
+        for rank, node in enumerate(nodes):
+            mine = [r for r in by_role.get(role, []) if r.get('node') == node]
+            check(f'rank {rank} {role} on its node {node} and socket {rank // per_socket}',
+                  bool(mine) and all(r.get('socket') == rank // per_socket and r.get('rank', rank) == rank for r in mine),
+                  str([(r.get('socket'), r.get('node')) for r in mine]))
+
+    for role, nodes in (('weights', args.weights_node), ('embedding', args.embedding_node)):
+        if nodes is None:
             continue
+        nodes = nodes if isinstance(nodes, list) else [nodes]
+        node = nodes[0] if len(nodes) == 1 else nodes
         found = by_role.get(role, [])
         if role == 'embedding' and not found:
             print('INFO no separate embedding region (tied classifier or none requested)')
             continue
         check(f'{role} regions: {len(found)} found', bool(found))
         for region in found:
-            check(f'{role} on node {node}, fully verified, nothing elsewhere or missing', region_ok(region, node),
+            check(f'{role} on node {node}, fully verified, nothing elsewhere or missing',
+                  any(region_ok(region, n) for n in nodes),
                   f"node={region.get('node')} verified={region.get('verified')} queried={region.get('pages_queried')} "
                   f"mismatched={region.get('pages_mismatched')} missing={region.get('pages_missing')} "
                   f"thp_bytes={region.get('thp_bytes')} bytes={region.get('bytes')}")
+        check_ranks(role, nodes)
     if args.kv_node is not None:
+        nodes = args.kv_node
+        node = nodes[0] if len(nodes) == 1 else nodes
         for role in ('kv.k', 'kv.v', 'work'):
             found = by_role.get(role, [])
-            check(f'{role} region reserved on node {args.kv_node}', bool(found) and all(r.get('node') == args.kv_node for r in found))
+            check(f'{role} region reserved on node {node}', bool(found) and all(r.get('node') in nodes for r in found))
+        for role in ('kv.k', 'kv.v'):
+            check_ranks(role, nodes)
         kv = report.get('kv') or {}
         for label, snapshot in (('final', kv), ('after prompt', kv.get('after_prompt') or {})):
-            check(f'kv {label}: verified on node {args.kv_node}, no page elsewhere',
-                  snapshot.get('verified') is True and snapshot.get('node') == args.kv_node and
+            check(f'kv {label}: verified on node {nodes[0]}, no page elsewhere',
+                  snapshot.get('verified') is True and snapshot.get('node') == nodes[0] and
                   snapshot.get('pages_wrong_node') == 0 and (snapshot.get('pages_queried') or 0) > 0,
                   f"verified={snapshot.get('verified')} queried={snapshot.get('pages_queried')} "
                   f"elsewhere={snapshot.get('pages_wrong_node')} missing={snapshot.get('pages_missing')} full={snapshot.get('full')}")
