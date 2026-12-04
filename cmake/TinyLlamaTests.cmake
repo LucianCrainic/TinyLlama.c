@@ -88,6 +88,8 @@ foreach(bin test-kernels-emul test-kernels test-q8)
 endforeach()
 tl_test(quick-numa.test_numa TIER quick LANE quick-numa NEEDS ${TL_NUMA_BINS}
         COMMAND python3 tests/integration/test_numa.py ${TL_B})
+tl_test(quick-report.test_report TIER quick LANE quick-report NEEDS runq
+        COMMAND python3 tests/integration/test_report.py ${TL_B})
 tl_test(quick-workers.test-workers TIER quick LANE quick-workers NEEDS test-workers
         COMMAND $<TARGET_FILE:test-workers>)
 foreach(bin test-gemm test-gemm-emul test-amx test-amx-emul test-bf16 test-bf16-emul test-manifest test-shards
@@ -106,6 +108,7 @@ foreach(bin test-kernels test-kernels-emul test-gemm test-gemm-emul test-amx tes
 endforeach()
 tl_test(full.test_runtime TIER full NEEDS ${TL_RUNTIME_BINS} COMMAND python3 tests/integration/test_runtime.py ${TL_B})
 tl_test(full.test_numa TIER full NEEDS ${TL_NUMA_BINS} COMMAND python3 tests/integration/test_numa.py ${TL_B})
+tl_test(full.test_report TIER full NEEDS runq COMMAND python3 tests/integration/test_report.py ${TL_B})
 tl_test(full.test_tp TIER full ENV LLAMA_TEST_QUICK= NEEDS ${TL_TP_BINS}
         COMMAND python3 tests/integration/test_tp.py ${TL_B})
 tl_test(full.test_tp-synthetic-kv TIER full ENV LLAMA_TEST_QUICK= NEEDS ${TL_SYNTHETIC_KV_BINS}
