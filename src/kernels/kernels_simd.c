@@ -292,8 +292,9 @@ const char *kernels_backend_name(void) {
   return "teams";
 }
 
+/* One team per rank of tp_layout: the rank's cores when the layout consulted a topology, else the process affinity.
+ * LLAMA_THREADS is the size of each team. */
 void kernels_pool_config(PoolConfig *config) {
-  int sockets = tp_sockets_requested();
   static int affinity[1024];
   int threads = 0;
   const char *requested = getenv("LLAMA_THREADS");
@@ -304,21 +305,16 @@ void kernels_pool_config(PoolConfig *config) {
       fail("LLAMA_THREADS must be an integer in 1..%d", TEAM_SUMMARY_THREADS);
     threads = (int)value;
   }
+  const TpLayout *layout = tp_layout();
   int planned = placement_planned();
-  const Topology *topology = NULL;
-  const char *spec = getenv("LLAMA_TOPOLOGY");
-  if (sockets == 2 || planned || (spec && *spec)) {
-    topology = numa_topology();
-    if (topology->nsockets < sockets)
-      fail("this job has allowed CPUs in only %d socket(s), %d requested", topology->nsockets, sockets);
-  }
-  *config = (PoolConfig){.teams = sockets};
-  for (int s = 0; s < sockets; s++) {
+  const char *unit = layout->ranks == layout->sockets ? "socket" : "rank";
+  *config = (PoolConfig){.teams = layout->ranks};
+  for (int s = 0; s < layout->ranks; s++) {
     int available;
     const int *cpus;
-    if (topology) {
-      available = topology->socket[s].ncpus;
-      cpus = topology->socket[s].cpus;
+    if (layout->topology) {
+      available = layout->rank[s].ncpus;
+      cpus = layout->rank[s].cpus;
     } else {
       int allowed = numa_affinity_cpus(affinity, 1024);
       available = allowed > 0 ? allowed : (int)sysconf(_SC_NPROCESSORS_ONLN);
@@ -329,9 +325,9 @@ void kernels_pool_config(PoolConfig *config) {
     config->threads[s] = threads ? threads : available;
     if (config->threads[s] > available && (cpus || planned)) {
       if (planned)
-        fail("LLAMA_THREADS=%d exceeds the %d allowed CPUs of socket %d", threads, available, s);
-      LOG(LOG_WARN, "LLAMA_THREADS=%d exceeds the %d allowed CPUs of socket %d: its workers are not pinned", threads,
-          available, s);
+        fail("LLAMA_THREADS=%d exceeds the %d allowed CPUs of %s %d", threads, available, unit, s);
+      LOG(LOG_WARN, "LLAMA_THREADS=%d exceeds the %d allowed CPUs of %s %d: its workers are not pinned", threads,
+          available, unit, s);
       cpus = NULL;
     }
     config->cpus[s] = cpus;

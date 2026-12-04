@@ -2,8 +2,9 @@
  *
  * The engine of both executables. run links it with engine_q8 = 0 (FP32 checkpoints, optional BF16 prefill on packed
  * weights); runq with engine_q8 = 1 (Q8_0 checkpoints, W8A8 or W8A32 activations). This file maps the checkpoint, picks
- * the prefill policy of each format and drives the shard engine (tp.c), which holds the one forward pass of both: on one
- * socket over whole-tensor shards viewed in the weight store (tp_create_local), on two tensor-parallel (tp_create). */
+ * the prefill policy of each format and drives the shard engine (tp.c), which holds the one forward pass of both: on
+ * one rank over whole-tensor shards viewed in the weight store (tp_create_local), on several tensor-parallel
+ * (tp_create). */
 #include "model/loader.h"
 #include "model/prefill.h"
 #include "core/profile.h"
@@ -43,7 +44,7 @@ static void read_checkpoint(const char *path, Transformer *t, int planned) {
   GS = engine_q8 ? gs : 0;
   metrics.checkpoint_s = monotonic_seconds() - start;
   /* Placement time is reported on its own, not as checkpoint_load. */
-  if (!planned && tp_sockets_requested() == 1) /* two sockets load their shards in tp_create, straight from the file */
+  if (!planned && tp_layout()->ranks == 1) /* several ranks load their shards in tp_create, straight from the file */
     weights_open(&t->store, t->fd, &t->data, t->file_size, &t->manifest);
   metrics.checkpoint_ready = 1;
 }
@@ -84,25 +85,27 @@ static float *forward_batch(Model *model, const int *tokens, int count, int pos0
 
 /* ---- load: the prefill policy of each format (D2 §7) ------------------------------------------------------------- */
 
-/* FP32: 128 rows per pass on one socket, 64 on two, 256 for the AMX-BF16 rung (LLAMA_PRECISION=bf16). */
+/* FP32: 128 rows per pass on one rank, 64 on several, 256 for the AMX-BF16 rung (LLAMA_PRECISION=bf16). */
 static void configure_fp32(Model *model, Transformer *t) {
   model->prefill_bf16 = prefill_precision(0);
-  prefill_configure(model, model->prefill_bf16 ? 256 : tp_sockets_requested() == 2 ? 64 : 128);
+  prefill_configure(model, model->prefill_bf16 ? 256 : tp_layout()->ranks > 1 ? 64 : 128);
   bf16_mode = t->bf16 = model->prefill_bf16;
   model->prefill_kernel = t->bf16 ? (kernels_amx_active() ? "amx-bf16" : "bf16-reference") : kernels_name();
 }
 
 /* Q8: W8A8 prefill takes 256 rows per pass, on AMX-INT8 where it can run (C6); W8A32 never batches, it stays on the
  * per-row kernel. AMX-INT8 takes group sizes that are multiples of 64, and 32 (the Q8_0 GGUF block) when dim and
- * hidden_dim are multiples of 128 (whole 64-byte k-steps on one or two sockets). The rungs below AMX: the VNNI Q8 GEMM
- * (multiples of 64), and the portable one otherwise. */
+ * hidden_dim are multiples of 128 (whole 64-byte k-steps on one or two ranks; 64 x S on S > 2 ranks). The rungs below
+ * AMX: the VNNI Q8 GEMM (multiples of 64), and the portable one otherwise. */
 static void configure_q8(Model *model) {
   prefill_configure(model, fp32_activations ? 1 : 256);
-  /* Per-channel INT8 (GS 0): each product's group is its per-socket input width, whole 64-byte k-steps when dim and
-   * hidden_dim are multiples of 128 (one or two sockets). */
+  /* Per-channel INT8 (GS 0): each product's group is its per-rank input width, whole 64-byte k-steps when dim and
+   * hidden_dim are multiples of 128 (one or two ranks) or of 64 x S (S > 2 ranks). */
   const Config *c = &model->config;
-  int gs64 = GS ? GS % 64 == 0 : c->dim % 128 == 0 && c->hidden_dim % 128 == 0;
-  int amx_groups = gs64 || (GS == 32 && c->dim % 128 == 0 && c->hidden_dim % 128 == 0);
+  int ranks = tp_layout()->ranks, steps = 64 * (ranks > 2 ? ranks : 2);
+  int widths = c->dim % steps == 0 && c->hidden_dim % steps == 0;
+  int gs64 = GS ? GS % 64 == 0 : widths;
+  int amx_groups = gs64 || (GS == 32 && widths);
   if (!fp32_activations && model->prefill_gemm && amx_groups)
     kernels_select_amx_auto();
   if (fp32_activations) {
@@ -182,8 +185,8 @@ static void load_context(Model *model, const char *path, int context, int plan_o
     t->tp = tp_create_planned(model, &t->manifest, t->fd, engine_q8, GS, fp32_activations, pack, plan_only);
     close(t->fd);
     t->fd = -1;
-  } else if (tp_sockets_requested() == 2) {
-    /* D1: with the GEMM on, microbatches run through the batched two-socket forward, else per token. */
+  } else if (tp_layout()->ranks > 1) {
+    /* D1: with the GEMM on, microbatches run through the batched multi-rank forward, else per token. */
     t->tp = tp_create(&t->config, &t->manifest, t->fd, engine_q8, GS, fp32_activations, rows, pack);
     munmap(t->data, t->file_size); /* the shards were read with pread */
     t->data = MAP_FAILED;
