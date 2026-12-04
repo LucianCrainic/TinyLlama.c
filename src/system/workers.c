@@ -599,10 +599,9 @@ void exchange_reduce_two_level(Exchange *e, int rank, int worker, int workers, f
   size_t w1 = lo + (hi - lo) * (size_t)(worker + 1) / (size_t)workers;
   enum { CHUNK = 64 };
   float sum[CHUNK];
-  /* 1. Reduce-scatter in the group: s_k over this rank's slice, from the partials of its group only. A group peer that
-   * is ready for g has finished reduction g - 1, including its copies of this rank's residual, so the residual (and the
-   * pointer the peers copy it from) may change from here on. With one group s_k goes straight into the residual; with
-   * one rank per group s_k is the rank's own partial. */
+  /* 1. Reduce-scatter in the group: s_k over this rank's slice, from the partials of its group only. With one group s_k
+   * goes straight into the residual; with one rank per group s_k is the rank's own partial. The residual pointer the
+   * group peers copy from is published with `updated`; no peer reads it between reductions (the closing wait below). */
   if (!wait_ranks(e, offsetof(RankState, ready), rank, k * group, 1, group, g))
     return;
   if (worker == 0 && own->residual != residual)
