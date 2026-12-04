@@ -8,12 +8,12 @@ The engine as it is, how it is built, tested and measured, and how it got here. 
 1. [../README.md](../README.md): what the engine is, how to build and run it.
 2. [architecture.md](architecture.md), then [configuration.md](configuration.md): the engine and its knobs as they are.
 3. [building-and-testing.md](building-and-testing.md): presets, test tiers, sanitizers, model conversion.
-4. [cluster.md](cluster.md): how measurements are taken on CRESCO8.
+4. [cluster.md](cluster.md): how measurements are taken on CRESCO8 (and the first job for an SNC4 node).
 5. [history/timeline.md](history/timeline.md): the story from day one; every entry links its results document.
 6. [results/](results/) in timeline order (the timeline is the index), each read with its Validation record.
 7. [history/decisions.md](history/decisions.md): why each default is what it is.
 8. [research/](research/): the design rationale ([numa-tensor-parallel-study.md](research/numa-tensor-parallel-study.md),
-   [hbm-roofline.md](research/hbm-roofline.md)) and the open studies.
+   [hbm-roofline.md](research/hbm-roofline.md), [snc4-design.md](research/snc4-design.md)) and the open studies.
 9. [roadmap.md](roadmap.md): what is open.
 
 ## Index
@@ -25,7 +25,7 @@ The engine as it is, how it is built, tested and measured, and how it got here. 
 | [architecture.md](architecture.md) | Features and defaults, source map, execution paths, memory, HBM techniques, batched prefill and AMX, threads, correctness gates, kernels, model formats |
 | [configuration.md](configuration.md) | Command line, every environment knob, retired knobs, planned placement, the `--json` report |
 | [building-and-testing.md](building-and-testing.md) | Requirements, CMake presets and options, binaries, test tiers, sanitizers, conversion, reference comparisons, commands quoted in older documents |
-| [cluster.md](cluster.md) | The job script, node and mode rules, Slurm limits, node facts, storage and the checkpoint manifest, campaign rules, reproducing a finished campaign |
+| [cluster.md](cluster.md) | The job script, the `CLUSTERING` variable, Flat/SNC4 node facts to confirm and the SNC4 bring-up job, node and mode rules, Slurm limits, node facts, storage and the checkpoint manifest, campaign rules, reproducing a finished campaign |
 | [roadmap.md](roadmap.md) | Open items, each with its source |
 
 ### History
@@ -74,6 +74,7 @@ their generated summary tables.
 | --- | --- |
 | [research/numa-tensor-parallel-study.md](research/numa-tensor-parallel-study.md) | Design rationale of NUMA placement and two-socket tensor parallelism (1 November 2026) |
 | [research/hbm-roofline.md](research/hbm-roofline.md) | HBM/DDR roofline and optimization priorities |
+| [research/snc4-design.md](research/snc4-design.md) | Quadrant and SNC4: the memory-domain engine (ranks, reduction, budgets), its status, the deviations of the implementation and the day-one plan for a Flat/SNC4 node |
 | [research/batched-decode-design.md](research/batched-decode-design.md) | E6: batched decode design, model and gate (decision D-E3 open) |
 | [research/hbm-capacity-study.md](research/hbm-capacity-study.md) | 70B at and beyond 128 GB of HBM (plan, parked) |
 | [research/hbm-ddr-design.md](research/hbm-ddr-design.md) | HBM and DDR placement research design |

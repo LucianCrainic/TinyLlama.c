@@ -64,8 +64,8 @@ template and tokenizer formats are in [architecture.md, 11.4 Tokenizer and chat]
 | `LLAMA_Q8_PIECE` (`runq` only) | `64`, `fit` | Pieces of the K-blocked tiled AMX-INT8 GEMM (K > 2048), the blocks a worker carries across the K-blocks together: `64` (default) is 64 consecutive blocks of the worker's range; `fit` cuts the range into the fewest near-equal pieces whose working set per K-block (accumulators, the weight slices of the chunks a piece covers, one activation slice) fits `LLAMA_Q8_L2_KIB`, with cuts moved onto channel chunk boundaries where the budget allows (8B on one socket at M = 1024 and 1280 KiB with `LLAMA_Q8_ACC=fresh`: QKV, Wo and W2 one piece per worker, W1/W3 four of 64; with `zeroed` QKV takes two). The worker split, the block order within a K-block and each output's group order are unchanged: bitwise equal. On two sockets the Wo/W2 products with the interleaved reduction keep `64`, whose per-piece block flags feed the overlapped add (an A/B knob until measured) |
 | `LLAMA_Q8_L2_KIB` (`runq` only) | `1280` | the per-core working-set budget of `LLAMA_Q8_PIECE=fit` in KiB, 64..65536 (of 2 MiB L2 on Sapphire Rapids); read and reported always, used only with `fit`. A large value raises each worker's accumulator buffer, which is held until the thread exits: up to 512 blocks x 8 KiB = 4 MiB per worker with `zeroed` or SwiGLU at the top of the range |
 | `LLAMA_GEMV_STAGGER` (`runq` only) | `1` | the only setting (default since 25 November 2026): team member w of the Q8 decode GEMV starts its row share at block w (4 rows) and wraps, so simultaneous members stream addresses that differ by w blocks instead of by multiples of 2 MiB (stripe aliasing of 2 MiB pages, [gemv-stagger.md](results/gemv-stagger.md)). Same blocks, same outputs, same order inside each row: bitwise equal |
-| `LLAMA_TP_BATCH_REDUCE` | `interleaved`, `barrier` | two-socket batched W8A8 prefill: `interleaved` adds each stored 32-row block of the Wo and W2 partial sums into the residual while the projection still runs; `barrier` reduces after the whole projection, the previous form. Bitwise the same residual and logits in both modes ([prefill-gap.md](results/prefill-gap.md) section 10) |
-| `LLAMA_TP_RESIDUAL` | `full`, `split` | two-socket batched W8A8 prefill: `full` keeps every residual row on both sockets (each socket normalizes and quantizes all M rows, and adds both Wo/W2 partials into all of them); `split` is the sequence-parallel residual: socket 0 owns the rows before the multiple of 32 nearest M / 2, socket 1 the rest, each embeds, normalizes and quantizes only its own rows and, in the same pass, writes their int8 values and scales into the other socket's buffers too (an all-gather by push, with non-temporal stores on x86-64), so both sockets have the full input of QKV and W1/W3, and adds only its own rows of the Wo and W2 partials (a reduce-scatter); the owners of the rows the classifier needs write them into the other socket's residual at the end. Bitwise the same logits in both modes. `split` needs `LLAMA_TP_BATCH_REDUCE=interleaved`; with `barrier`, row-split Wo/W2 shards (`LLAMA_HYBRID_SPLIT=rows`), FP32 or BF16 checkpoints or one socket the full residual runs (logged at load). Decode, the K/V caches and attention are unchanged. Default `full` |
+| `LLAMA_TP_BATCH_REDUCE` | unset, `interleaved`, `barrier`, `two-level` | multi-rank batched prefill. `interleaved` adds each stored 32-row block of the Wo and W2 partial sums into the residual while the projection still runs; `barrier` reduces after the whole projection, the previous form (and what `interleaved` does for FP32 and BF16 checkpoints and row-split Wo/W2 shards, which reduce after the projection in any case); both are flat: every rank reads every other rank's partial. `two-level` runs after the projection, not overlapped with the GEMM: the ranks of a socket first reduce-scatter their partials (each adds one slice of the group's partials), then each rank adds the slice sums of the other sockets into the residual, then the group all-gathers the residual slices; only the middle step crosses sockets. Unset: `two-level` when there are more than two ranks and several ranks per socket (the default SNC4 layout), else `interleaved` (every Quadrant and two-rank layout). An explicit `interleaved` or `barrier` stays flat at any rank count; an explicit `two-level` where there is no group to reduce first (two ranks, or one rank per socket) logs one INFO line and runs `interleaved`, which has the same arithmetic. Bitwise the same residual and logits in every form, whatever the rank count (the order is fixed, [architecture.md §8](architecture.md#8-threads-and-scheduling); [prefill-gap.md](results/prefill-gap.md) section 10 for the first two) |
+| `LLAMA_TP_RESIDUAL` | `full`, `split` | two-socket batched W8A8 prefill: `full` keeps every residual row on both sockets (each socket normalizes and quantizes all M rows, and adds both Wo/W2 partials into all of them); `split` is the sequence-parallel residual: socket 0 owns the rows before the multiple of 32 nearest M / 2, socket 1 the rest, each embeds, normalizes and quantizes only its own rows and, in the same pass, writes their int8 values and scales into the other socket's buffers too (an all-gather by push, with non-temporal stores on x86-64), so both sockets have the full input of QKV and W1/W3, and adds only its own rows of the Wo and W2 partials (a reduce-scatter); the owners of the rows the classifier needs write them into the other socket's residual at the end. Bitwise the same logits in both modes. `split` needs `LLAMA_TP_BATCH_REDUCE=interleaved`; with `barrier`, row-split Wo/W2 shards (`LLAMA_HYBRID_SPLIT=rows`), FP32 or BF16 checkpoints or one socket the full residual runs (logged at load). Decode, the K/V caches and attention are unchanged. `split` is a two-rank protocol: with more than two ranks it is refused at load (`LLAMA_TP_RESIDUAL=split runs on two ranks, this model runs on N: set LLAMA_TP_RESIDUAL=full`), where the other cases above fall back to `full` with an INFO line. Default `full` |
 | `LLAMA_ATTN` | `tiled`, `split`, `amx` | batched prefill attention; default `amx` for W8A8 (`runq`), `tiled` otherwise; `LLAMA_ATTN=tiled` is the way back for W8A8 (`tiled` falls back to `split` without AVX-512); `amx` is flash attention with AMX-BF16 tile products (Q, K, P, V in BF16, FP32 online softmax; not bitwise, judged by the W8A8 gate; falls back to `tiled` without AMX; each socket keeps a persistent BF16 copy of its K/V, packed once per position, in its work region: 2 x local KV heads x head_dim x 2 bytes per position and layer, half the FP32 cache (8B: 128 KiB per token on one socket, 64 KiB per token and socket on two); decode still reads the FP32 cache; [prefill-gap.md](results/prefill-gap.md)) |
 | `LLAMA_ATTN_DECODE` | `split`, `group` | decode attention |
 | `LLAMA_KV_LAYOUT` | `head`, `rows` | K/V cache layout: `head` is `[kv_head][position][head_dim]` per layer (default since E5.4), `rows` is `[position][kv_head][head_dim]`; results are bitwise equal, `head` is faster at long contexts |
@@ -93,16 +93,66 @@ on two sockets: each socket packs its own shards (a `packed` region per socket i
 | Variable | Values | Meaning |
 | --- | --- | --- |
 | `LLAMA_BACKEND` | `teams` | the only backend: persistent pinned worker teams. Any other value is an error; the OpenMP backend (`omp`) was removed ([audit](history/audit-2026-11.md) F2) |
-| `LLAMA_THREADS` | N | team size (default: every allowed CPU for one team; each socket's allowed physical cores with two sockets) |
-| `LLAMA_TOPOLOGY` | `auto`, `virtual:SxT`, `explicit:C0/H0/D0,C1/H1/D1` | socket/NUMA map: discovered, S fake unpinned sockets of T threads (tests), or explicit package/HBM/DDR nodes |
-| `LLAMA_SOCKETS` | `2` on a dual-socket HBM node, else `1` | tensor parallelism over two sockets. Unset, 2 is chosen only on a discovered topology whose two sockets each have an allowed HBM node, with auto topology and `LLAMA_PLACEMENT` unset or `hbm` |
+| `LLAMA_THREADS` | N | team size, one team per rank (default: every allowed CPU for one team; each rank's allowed physical cores otherwise: a socket's with two ranks on a Quadrant node, a domain's with a rank per memory domain) |
+| `LLAMA_TOPOLOGY` | `auto`, `virtual:SxT`, `virtual:PxDxT`, `explicit:C0/H0/D0,...` | socket/NUMA map: discovered; fake unpinned sockets (tests): `virtual:SxT` is S sockets of T threads, `virtual:PxDxT` P sockets of D memory domains (1, 2 or 4) of T threads each, and `virtual:SxT` is `virtual:Sx1xT`; or explicit package/HBM/DDR nodes, one triple per memory domain: two on a Quadrant node (`explicit:0/2/0,1/3/1`), eight on an SNC4 node (`explicit:0/8/0,0/9/1,0/10/2,0/11/3,1/12/4,1/13/5,1/14/6,1/15/7`). The map is checked against the machine: every triple names a CPU-bearing DDR node of its package and a CPU-less HBM node, no node appears twice (two triples sharing a node are refused), and each domain's DDR node is nearer in the SLIT matrix to its own HBM node than to any other domain's. See [ranks and memory domains](#ranks-and-memory-domains) |
+| `LLAMA_SOCKETS` | `2` on a dual-socket HBM node, else `1` | sockets used: tensor parallelism over two sockets. Unset, 2 is chosen only on a discovered topology whose two sockets each have an allowed HBM node for every rank the default layout would use, with auto topology and `LLAMA_PLACEMENT` unset or `hbm`. It still means sockets: the number of ranks is `LLAMA_SOCKETS` times the domains per socket |
+| `LLAMA_TP_UNIT` | `domain`, `socket` | what a tensor-parallel rank is: a memory domain (one CPU-bearing NUMA node with its DDR and its nearest HBM node) or a whole socket. On a Quadrant node the two are the same and the knob changes nothing. See [ranks and memory domains](#ranks-and-memory-domains) |
+| `LLAMA_DOMAINS_PER_SOCKET` | `1`, `2`, `4` | memory domains used per socket with `LLAMA_TP_UNIT=domain`: the first N allowed domains of each socket in node order, for scaling studies. Unset: every allowed domain of each socket when two sockets are used (the counts must be equal), 1 with one socket. Refused when a used socket has fewer allowed domains, and with `LLAMA_TP_UNIT=socket` when above 1 |
 | `LLAMA_TEAM_FANOUT` | `8`, `0`, N <= 64 | group size of the dispatch tree (0 = flat) |
 | `LLAMA_PLACEMENT` | `file` (one socket), `hbm` (two sockets on an HBM node) | `file\|hbm\|ddr\|hbm-only\|hybrid`. See [planned placement](#planned-placement) for strict and mixed configurations. |
 | `LLAMA_PLACEMENT_STRICT` | `1` for explicit tier placement, else `0` | require page-placement verification. `hbm-only` and `hybrid` require strict placement. |
-| `LLAMA_HBM_BUDGET_GIB` | `56` | per-socket HBM budget checked before reserving |
+| `LLAMA_HBM_BUDGET_GIB` | unset: 56, or 7/8 of a small node | HBM budget of each rank, checked before reserving. Unset, a rank whose HBM node has a MemTotal of at least 60 GB (a Quadrant HBM node, 64 GB) gets 56 GiB, as before; a rank on a smaller node gets 7/8 of its node's MemTotal (14 GiB of a 16 GiB node, to be confirmed on the node, [snc4-design.md](research/snc4-design.md) section 9). A set value applies to every rank and replaces both rules |
 | `LLAMA_THP` | `off`, `on`, `never` | transparent huge pages for owned regions: `on` asks for them (`MADV_HUGEPAGE`, regions aligned to 2 MiB); `off` (default) leaves the system's choice (a node with THP `[always]` backs the weights with 2 MiB pages anyway: `thp_bytes` in the report); `never` forces 4 KiB pages (`MADV_NOHUGEPAGE`; [gemv-stagger.md](results/gemv-stagger.md)) |
 | `LLAMA_VERIFY_SAMPLES` | `0` (every page) or N | pages sampled per region by the placement check |
 | `LLAMA_KV_VERIFY` | `1`, `0` | verify KV-cache page placement in the report |
+
+### Ranks and memory domains
+
+A **memory domain** is one CPU-bearing NUMA node with this job's cores in it, its DDR (the node itself), its nearest HBM
+node and its package. A Flat/Quadrant node has two domains, one per socket, and a domain is then the socket. A Flat/SNC4
+node has eight, four per socket, each of 14 cores with its own HBM node. Discovery derives the pairing from the HMAT data
+(or the explicit map), never from node numbers; packages with 1, 2 or 4 CPU-bearing nodes are supported, a package with
+3, or two packages with different counts, is refused. Design: [snc4-design.md](research/snc4-design.md) section 4.
+
+A **rank** of the shard engine is a domain (`LLAMA_TP_UNIT=domain`, the default) or a socket (`socket`). Ranks are numbered
+socket-major, `rank = socket x D + domain of the socket`, with D the domains per socket in use; each rank has its own
+worker team, K/V caches and exchange buffers, and binds its regions to its own domain's nodes. The ranks add the
+partials of Wo and W2 in one fixed operand order, so every residual copy is bitwise the same
+([architecture.md §8](architecture.md#8-threads-and-scheduling)). At most 16 ranks are supported. The model must divide
+by the rank count (whole KV heads per rank, and the shard planner's other divisibility checks); 8 is the largest count the
+Llama 3 models allow, one KV head per rank. AMX-INT8 prefill of a per-channel or gs 32 checkpoint also needs dim and
+hidden_dim to be multiples of 64 x max(ranks, 2), whole 64-byte k-steps per rank (128 on two ranks, as before).
+
+| Choice | Flat/Quadrant | Flat/SNC4 |
+| --- | --- | --- |
+| Memory domains | 2, one per socket | 8, four per socket |
+| Sockets (`LLAMA_SOCKETS` unset) | 2 when both sockets have an allowed HBM node | 2 when every allowed domain of both sockets has an allowed HBM node and the two sockets have equal counts; else 1 |
+| Ranks (`LLAMA_TP_UNIT=domain`) | 2 | 8 (2 sockets x 4 domains); `LLAMA_DOMAINS_PER_SOCKET=1\|2` gives 2 or 4; `LLAMA_SOCKETS=1 LLAMA_DOMAINS_PER_SOCKET=4` gives 4 ranks on one socket |
+| One socket (`LLAMA_SOCKETS=1`, `LLAMA_DOMAINS_PER_SOCKET` unset) | 1 rank over the process affinity, as before | 1 rank over the process affinity, weights from the file mapping (`file`): `hbm` and `ddr` bind a rank to one domain and are refused for a rank that is a whole SNC4 socket; `LLAMA_DOMAINS_PER_SOCKET=1` makes it one domain of 14 cores |
+| Placement (`LLAMA_PLACEMENT` unset) | `hbm` with two sockets, else `file` | `hbm` with two sockets, else `file` |
+| Team size | 56 per rank | 14 per rank |
+| HBM budget per rank | 56 GiB | 7/8 of the HBM node's MemTotal (to be confirmed on the node) |
+| `LLAMA_TP_BATCH_REDUCE` (unset) | `interleaved` | `two-level` with more than two ranks |
+| `LLAMA_TP_RESIDUAL` | `full`; `split` allowed | `full`; `split` refused above two ranks |
+
+Nothing about SNC4 has run on the node yet: the SNC4 column is what the code resolves on the modelled node
+(`tests/integration/test_numa.py`, `tests/integration/test_tp.py`), not a measurement.
+
+`LLAMA_TP_UNIT=socket` is the control that keeps the Quadrant-style rank (a whole socket) on an SNC4 node. It is
+refused today on an SNC4 node with `hbm`, `ddr`, `hbm-only` or `hybrid` placement: placement is per domain, and a
+rank that is a whole SNC4 socket has no single node (the message names `LLAMA_TP_UNIT=domain`). <!-- socket-unit: update when merged -->
+In progress on another branch, and not yet in this tree: the same unit with those placements, each of the rank's regions
+interleaved (`MPOL_INTERLEAVE`) over the socket's nodes of the tier, verified page by page against that node set, with
+a rank budget equal to the sum of its nodes' budgets, and an `hbm_budget_bytes` field in the per-rank records of the
+report. Until it is merged, `LLAMA_TP_UNIT=socket` on SNC4 runs only with `LLAMA_PLACEMENT=file` and an explicit `LLAMA_SOCKETS=2` (unset, the socket count resolves to 1 there).
+
+Per-rank budgets apply to all three construction paths (one rank, the default `hbm` path, the planned
+`hbm-only`/`hybrid`/`ddr` placements). A refusal names the rank, its node and the knob: on the `hbm` path of a domain
+rank it also names `LLAMA_PLACEMENT=hybrid`, which puts the packed copies (and, as needed, layers) on the rank's DDR node;
+there is no automatic placement. 70B Q8 gs 64 at 8 ranks needs about 8.7 GiB of weights and as much of packed copies per
+rank (computed from the 75 GB checkpoint and its AMX-INT8 packs, [snc4-design.md](research/snc4-design.md) section 4.6)
+and is refused on the default path for that reason. The two-socket `hbm` path checks every rank's budget before it
+reserves any region.
 
 ### Diagnostics and tuning
 
@@ -139,8 +189,8 @@ script cannot silently measure the default path under an old label. See [audit-2
 
 ## Planned placement
 
-On Linux Flat/Quadrant nodes, `LLAMA_PLACEMENT=hbm-only|ddr|hybrid` uses the same owned loader and startup planner.
-`hbm-only` binds all planned data to socket-local HBM, including an untied input embedding. Strict `ddr` binds the
+On Linux Flat nodes (Quadrant, or SNC4 with a rank per memory domain), `LLAMA_PLACEMENT=hbm-only|ddr|hybrid` uses the same owned loader and startup planner.
+`hbm-only` binds all planned data to the rank's local HBM (its socket's on Quadrant, its domain's on SNC4), including an untied input embedding. Strict `ddr` binds the
 same arenas to DDR. Use `LLAMA_SOCKETS=1|2` explicitly for controlled comparisons. The `file` and `hbm` presets
 retain their legacy behavior. Setting `LLAMA_PLACEMENT_STRICT=0` on `ddr` selects the legacy fallback behavior.
 
@@ -152,7 +202,7 @@ prefill weights to DDR. The two layer controls accept `auto` or an exact count o
 
 `LLAMA_HYBRID_CLASSIFIER=auto|hbm|ddr` controls the original classifier and its tied embedding if applicable.
 `LLAMA_HYBRID_PACKED=hbm|ddr` applies only with packed prefill. Auto commits exact layer counts first, then prioritizes
-the classifier, original weights, and KV in that order. Each layer choice is symmetric across TP sockets.
+the classifier, original weights, and KV in that order. Each layer choice is symmetric across TP ranks.
 
 `LLAMA_HYBRID_SPLIT=layers|rows` (default `layers`, today's serial layer split) chooses what `hybrid` splits. With `rows`
 (Q8 checkpoints; [concurrent-tiers.md](results/concurrent-tiers.md)) every layer's weights are in HBM except the last rows of each
@@ -168,7 +218,7 @@ at once inside one team job. Output is bitwise that of the unsplit weights.
   in HBM when the fraction is `auto`. `rows` needs `LLAMA_PLACEMENT=hybrid` and a Q8 checkpoint; the two other knobs need
   `rows`. The plan and report carry `split`, `ddr_fraction`, `ddr_fraction_auto` and `ddr_cores`.
 
-`LLAMA_HBM_BUDGET_GIB` defaults to 56 per socket. `LLAMA_DDR_BUDGET_GIB` optionally lowers the DDR ceiling. Both
+`LLAMA_HBM_BUDGET_GIB` is per rank and defaults as in [ranks and memory domains](#ranks-and-memory-domains); a plan also bounds each rank's budget by its node's MemTotal. `LLAMA_DDR_BUDGET_GIB` optionally lowers the DDR ceiling. Both
 tiers account for rounded arena bytes and full configured KV capacity. Use `--plan-only` to print the plan as JSON
 without reading weight payloads, starting teams, or loading a tokenizer. With `--json PATH`, the plan is in the report's
 `placement_plan` field. Real executions record each arena's requested node and page-query result and verify active
@@ -213,11 +263,12 @@ prompt is included for reproducibility. No checkpoint hash is computed (that wou
 | `throughput_tokens_per_second` | `prefill` = processed_prompt / prefill, `decode` = decode_steps / decode, `overall_forward` = forward_passes / total_inference, `output` = generated_output / total_inference; null unless both count and time are positive |
 | `profile_seconds` | with `LLAMA_PROFILE=1`, per stage (`prefill`, `decode`): forward time, forward pass count, wall time per forward-pass phase, and `other` (forward time outside every phase); otherwise null |
 | `runtime` | `backend` (`teams`), `sockets`, `placement`, `thp`, `precision_mode`, `prefill_batch`, `prefill_logits`, `kernels_prefill` |
-| `topology`, `topology_error` | per socket: package, CPUs, DDR and HBM node and whether each is allowed, classification; allowed memory nodes and CPUs |
+| `topology`, `topology_error` | per socket: package, CPUs, DDR and HBM node and whether each is allowed (the node ids are -1 for a socket of an SNC4 node, where placement is per domain), classification; `clustering` (`quadrant`, `snc2`, `snc4`); `domains[]`, one record per memory domain with its package, socket, DDR and HBM node (-1 when absent), CPU count and CPUs, node sizes in bytes and whether each node is allowed; allowed memory nodes and CPUs |
+| `ranks` | one record per tensor-parallel rank, null before the shard engine exists: `rank`, `socket`, `domain` (an index into `topology.domains`, null when the rank is a whole socket), `threads`, `cpus`, `ddr_node`, `hbm_node`, `bound_nodes` (the rank's own nodes that at least one region was bound to) and `planned_nodes` (the nodes of its arenas in a planned placement). `runtime.sockets` keeps meaning sockets; on a Quadrant node every existing field is what it was |
 | `teams` | per team: threads, pinned CPUs, `affinity_verified` |
 | `regions` | every bound region: role, socket, node, bytes, THP requested and backed, verification (`full`, `sampled`, `unverified`) and page counts |
 | `kv` | reserved, resident and active bytes of the K/V caches, node, page verification, the BF16 copy if any, and the same at `after_prompt` |
-| `placement_plan` | the planned placement (null for the legacy modes) |
+| `placement_plan` | the planned placement (null for the legacy modes); each entry of `nodes[]` and `arenas[]` carries its `rank` next to its `socket` |
 | `phase_epoch_ns` | `prefill_start`, `prefill_end`, `decode_start`, `decode_end` on the monotonic clock, for aligning interval counters ([planned placement](#planned-placement)) |
 | `prefill` | `microbatches`, `tokens`, `seconds`, `logits_rows` |
 | `phase_seconds` | always null (a placeholder of schema 2) |

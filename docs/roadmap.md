@@ -57,7 +57,7 @@ Items cited at `2c91b0c` come from the status file of 22 November 2026 or the pl
   the engine); C8 (Cache mode, no Cache-mode node on the partition)
   ([hybrid-memory.md sections 6 and 8](results/hybrid-memory.md#8-not-done)).
 - **Unresolved research questions:** the best data-class split; local HBM/DDR service at the core budget that saturates
-  one tier; what the DDR packs cost in prefill; layer-granular K/V; SNC4
+  one tier; what the DDR packs cost in prefill; layer-granular K/V; SNC4 (the engine side is in the section above)
   ([hbm-ddr-design.md section 7](research/hbm-ddr-design.md#7-unresolved-research-questions)).
 - **What the limits page does not know**, and the three jobs it would run first: 70B 2S TTFT at both batches, 70B 1S
   hybrid decode at 4096 positions, the 70B 2S decode ladder on the current tree
@@ -72,6 +72,31 @@ Items cited at `2c91b0c` come from the status file of 22 November 2026 or the pl
 - **Phase 2 acceptance.** Longer-context numerical certification; 8B Q8_0 qualification beyond the initial deviation
   budget; an authorized 3.2-3B checkpoint ([phase2-baseline.md, Pending acceptance criteria](results/phase2-baseline.md#pending-acceptance-criteria)).
 - **Storage.** Whether a non-purged area larger than 100 GB exists for the 70B engine files ([cluster.md](cluster.md#storage-and-the-checkpoint-manifest)).
+
+## SNC4 (Flat/SNC4 nodes)
+
+The engine runs one rank per memory domain on `feat/snc4-domains`, verified off the node
+([snc4-design.md](research/snc4-design.md), status and deviations). What remains needs the node, and none of it has run:
+
+- **Day one on the node.** The capture, check, bandwidth and bench stages of `scripts/snc4-bringup.sbatch`, in that order
+  ([cluster.md](cluster.md#the-snc4-bring-up-job)). The capture must first agree with the modelled fixture, or the fixture
+  and the design are corrected.
+- **The facts the design takes from the literature:** the real SLIT matrix and whether the firmware publishes HMAT per
+  domain; the real MemTotal of an SNC4 HBM node, which sets the default budget per rank (7/8 of it) and the 14 to 18 GB
+  range of the clustering check; whether SMT is on; cross-tile bandwidth and latency within a socket; whether a Quadrant
+  node stays available for the A/B ([snc4-design.md](research/snc4-design.md) section 9).
+- **Re-checks tuned on Quadrant:** the Q8 decode GEMV stagger (tuned to the 2 MiB stripe aliasing of Quadrant HBM,
+  [gemv-stagger.md](results/gemv-stagger.md)) and `LLAMA_TEAM_FANOUT` (`0` against `8`, for a 14-member team).
+- **Measure the two-level reduction.** It is bitwise the flat forms and has no timing; the prefill at 8 ranks is to be
+  measured against `interleaved` and `barrier` (`LLAMA_TP_BATCH_REDUCE`).
+- **First measurements:** 8B and 70B Q8 decode and prefill at 8 domain ranks against the Quadrant results of
+  [tensor-parallel.md](results/tensor-parallel.md) and [hbm-ddr-70b.md](results/hbm-ddr-70b.md).
+- **The socket unit on SNC4** (`LLAMA_TP_UNIT=socket` with `hbm`, `ddr`, `hybrid` and `hbm-only`: the control for what
+  domain ranks gain). In progress on another branch, not in this tree. <!-- socket-unit: update when merged -->
+- **70B at 8 ranks** runs only with `LLAMA_PLACEMENT=hybrid` (the default path refuses it); how much that costs against
+  hybrid on Quadrant is a measurement for the node.
+- **The split residual at more than two ranks** (`LLAMA_TP_RESIDUAL=split`) is refused; the design keeps it a two-rank
+  protocol ([snc4-design.md](research/snc4-design.md) section 4.4).
 
 ## Measurement and fairness
 
