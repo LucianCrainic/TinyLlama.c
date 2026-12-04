@@ -903,6 +903,94 @@ class CheckPlacementTests(unittest.TestCase):
             self.assertEqual(code, 1, (name, out))
             self.assertIn('FAIL', out, name)
 
+    # ---- Flat/SNC4: eight ranks, rank r a memory domain on socket r // 4 with HBM node 8 + r and DDR node r ---------
+
+    SNC4_HBM = ','.join(str(8 + r) for r in range(8))
+    SNC4_ARGS = ('--placement', 'hbm', '--weights-node', SNC4_HBM, '--embedding-node', '0', '--kv-node', SNC4_HBM,
+                 '--layers', '2')
+
+    def snc4_report(self, **changes):
+        """The shape of a default hbm run of eight domain ranks today: regions carry the socket and the node, the teams
+        are one per rank, runtime.sockets counts sockets and the KV snapshots name rank 0's node."""
+        region = lambda role, rank, **kw: dict(role=role, socket=rank // 4, node=8 + rank, verified='full',
+                                               pages_queried=100, pages_mismatched=0, pages_missing=0, thp_bytes=0,
+                                               bytes=409600, **kw)
+        regions = [region(role, r) for r in range(8) for role in ('weights', 'kv.k', 'kv.v', 'packed', 'work', 'work')]
+        regions.append(dict(region('embedding', 0), node=0))
+        report = self.report(regions=regions, runtime=dict(placement='hbm', sockets=2),
+                             teams=[dict(index=t, affinity_verified=True) for t in range(8)])
+        for snapshot in (report['kv'], report['kv']['after_prompt']):
+            snapshot.update(node=8)
+        report.update(changes)
+        return report
+
+    def test_accepts_per_domain_nodes_of_eight_ranks(self):
+        code, out = self.run_tool(self.snc4_report(), *self.SNC4_ARGS)
+        self.assertEqual(code, 0, out)
+        self.assertIn('PASS rank 7 weights on its node 15 and socket 1', out)
+        self.assertIn('PASS rank 0 kv.k on its node 8 and socket 0', out)
+        # a single node keeps its meaning for any number of ranks: eight ranks are not all on node 8
+        self.assertEqual(self.run_tool(self.snc4_report(), '--weights-node', '8')[0], 1)
+
+    def test_rejects_a_rank_off_its_own_nodes(self):
+        def on_node(report, role, rank, node):
+            next(r for r in report['regions'] if r['role'] == role and r['node'] == 8 + rank).update(node=node)
+
+        def crossed(report):  # rank 3 (socket 0) and rank 4 (socket 1) swap their HBM nodes
+            on_node(report, 'weights', 3, 12)
+            next(r for r in report['regions'] if r['role'] == 'weights' and r['socket'] == 1 and r['node'] == 12).update(
+                node=11)
+
+        base = self.snc4_report()
+        for name, mutate in {
+            'weights on another rank\'s node': lambda r: on_node(r, 'weights', 1, 8),
+            'weights on a DDR node': lambda r: on_node(r, 'weights', 5, 5),
+            'kv.v on a node of no rank': lambda r: on_node(r, 'kv.v', 2, 3),
+            'ranks on each other\'s socket': crossed,
+            'page elsewhere': lambda r: r['regions'][6].update(pages_mismatched=1),
+            'kv snapshot not on rank 0\'s node': lambda r: r['kv'].update(node=9),
+            'fewer ranks than nodes': lambda r: r.update(teams=r['teams'][:4]),
+        }.items():
+            report = json.loads(json.dumps(base))
+            mutate(report)
+            code, out = self.run_tool(report, *self.SNC4_ARGS)
+            self.assertEqual(code, 1, (name, out))
+            self.assertIn('FAIL', out, name)
+        for text in ('8,8', '8,x', '-1'):
+            self.assertEqual(self.run_tool(base, '--weights-node', text)[0], 2, text)  # argparse refuses the list
+
+    def test_planned_report_of_eight_domain_ranks(self):
+        """--planned on a plan of eight domain ranks: every arena's node is its rank's, the inventory matches by socket
+        and node, and the teams are counted against the ranks (the plan's, or a report's own rank records), not the
+        sockets."""
+        arenas = [dict(socket=r // 4, rank=r, tier=tier, node=node, role=role, bytes=4096 * (r + 1))
+                  for r in range(8) for tier, node, role in (('hbm', 8 + r, 'weights'), ('ddr', r, 'packed'))]
+        regions = [dict(role=a['role'], node=a['node'], socket=a['socket'], bytes=a['bytes'], verified='full',
+                        pages_queried=2, pages_mismatched=0, pages_missing=0) for a in arenas]
+        nodes = [dict(rank=r, socket=r // 4, tier=tier, node=node) for r in range(8)
+                 for tier, node in (('hbm', 8 + r), ('ddr', r))]
+
+        def planned(**changes):
+            report = self.report(regions=regions, runtime=dict(sockets=2),
+                                 placement_plan=dict(admitted=True, simulated=False, arenas=arenas, nodes=nodes),
+                                 teams=[dict(affinity_verified=True)] * 8)
+            for snapshot in (report['kv'], report['kv']['after_prompt']):
+                snapshot.update(pages_missing=0)
+            report.update(changes)
+            return report
+
+        code, out = self.run_tool(planned(), '--planned')
+        self.assertEqual(code, 0, out)
+        self.assertIn('PASS worker affinity', out)
+        self.assertEqual(self.run_tool(planned(teams=[dict(affinity_verified=True)] * 2), '--planned')[0], 1)
+        for ranks in (8, [dict(rank=r) for r in range(8)]):  # a report that carries its own rank count or records
+            self.assertEqual(self.run_tool(planned(ranks=ranks), '--planned')[0], 0, ranks)
+        self.assertEqual(self.run_tool(planned(ranks=4), '--planned')[0], 1)
+        moved = planned()
+        moved['regions'] = json.loads(json.dumps(regions))
+        moved['regions'][0].update(node=9)  # rank 0's weights on rank 1's HBM node
+        self.assertEqual(self.run_tool(moved, '--planned')[0], 1)
+
 
 if __name__ == '__main__':
     unittest.main()
