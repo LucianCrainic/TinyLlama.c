@@ -37,9 +37,9 @@ static void work_region(void) {
 }
 
 /* Per rank: the work region of S ranks holds the full residual rows and each rank's 1/S of the hidden, attention and
- * KV-head slices, so between two batch sizes it grows by exactly those per-row activation bytes (2 x dim + hidden/S +
- * dim/S + 2 x head_dim floats) plus, quantized, the padded int8 rows of dim and of the larger slice. tp_work_bytes is the
- * two-rank case. Between 1, 2, 4 and 8 ranks the per-row share shrinks with S while the residual part stays. */
+ * KV-head slices, so between two batch sizes it grows by those per-row activation bytes (2 x dim + hidden/S + dim/S +
+ * 2 x head_dim floats, plus the attention workspace within its budget); quantized, it adds exactly the padded int8 rows
+ * of dim and of the larger slice. tp_work_bytes is the two-rank case. Fewer ranks hold more of every slice. */
 static void work_region_per_rank(void) {
   Config c = llama8b();
   assert(tp_work_bytes_ranks(&c, 2, 0, 0, 64) == tp_work_bytes(&c, 0, 0, 64));
