@@ -678,6 +678,11 @@ void exchange_reduce_two_level(Exchange *e, int rank, int worker, int workers, f
   if (worker == 0)
     atomic_store_explicit(&own->consumed.value, g, memory_order_release);
   lap(timed, &t, &close);
+  /* The leader returns (and with it the team job) only once every group peer has copied this rank's residual slice:
+   * from then on the caller may write its residual (the classifier normalizes it in place). */
+  if (worker == 0 && group > 1 && !wait_ranks(e, offsetof(RankState, consumed), rank, k * group, 1, group, g))
+    return;
+  lap(timed, &t, &wait);
   if (timed) {
     double *phase = own->phase_seconds;
     phase[0] += straggler;

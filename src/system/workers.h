@@ -127,11 +127,11 @@ void exchange_buffers(const Exchange *exchange, int rank, const float **p0, cons
  *      residual directly, with one rank per group s_k is the rank's partial itself;
  *   3. all-gather in the group: it copies the other slices of the residual from the residuals of its group's ranks.
  * Called by every worker of `rank` inside a TeamFn, as exchange_reduce_add (and in its place). Every rank's `residual`
- * must be bitwise the same before the reduction; its group peers read it after step 2, until their closing barrier.
- * The rank may write its residual again only through a later reduction, which waits for its group peers' next partial
- * before it writes, or after every rank finished this one (a join of all ranks, as tp.c's commands end). A partial is
- * read by its group (step 1) and by the ranks of its slice in the other groups (step 2), both before their `consumed`,
- * so the reuse rule of exchange_partial covers the in-place sums. A no-op after an abort. */
+ * must be bitwise the same before the reduction. Its group peers copy its slice of it in step 3; the leader returns
+ * only after every group peer published `consumed` for the generation, so once the team job has joined the caller may
+ * write the residual again. A partial is read by its group (step 1) and by the ranks of its slice in the other groups
+ * (step 2), both before their `consumed`, so the reuse rule of exchange_partial covers the in-place sums. A no-op
+ * after an abort. */
 void exchange_reduce_two_level(Exchange *exchange, int rank, int worker, int workers, float *residual, int elements);
 /* With timing on (LLAMA_PROFILE), the leader of each rank accumulates where its reductions spend time:
  * seconds[0] waiting for the team's last partial write (the slowest member of the rank),
