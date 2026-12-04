@@ -2756,8 +2756,10 @@ Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int q
   plan_shards(tp, m, p, gs);
   placement_plan(tp, model, &pool);
   k_gemv_ddr_cores(tp->plan.ddr_cores);
-  if (plan_only)
+  if (plan_only) {
+    batch_reduce_resolve(tp); /* the report names the form a run would take */
     return tp;
+  }
 
   kernels_backend_init();
   placement_reserve(tp);
