@@ -1679,6 +1679,8 @@ RANK_PRECISIONS = {
     'amx-int8': ('probe-int8-amx-emul', 'int8.bin', {'LLAMA_KERNELS': 'amx'}, 'w8a8'),
 }
 RANK_TOKENS = [65 + (i * 7) % 20 for i in range(11)]
+# eight KV heads, but dim and hidden_dim are multiples of 64 x 4 and not of 64 x 8: AMX-INT8 runs on up to four ranks
+NARROW_CONFIG = (256, 512, 2, 8, 8, 128010, 64)
 
 
 def rank_environment(layout, threads=2, **extra):
@@ -1700,7 +1702,11 @@ class RankTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         root = Path(cls.temp.name)
         cls.fixtures = {'tp8': create(root/'tp8', config=TP8_CONFIG, gs=64),
-                        'shared': create(root/'shared', config=TP_CONFIG, gs=4)}
+                        'shared': create(root/'shared', config=TP_CONFIG, gs=4),
+                        'one-kv': create(root/'one-kv', config=TP_CONFIG[:4] + (1,) + TP_CONFIG[5:], gs=4),
+                        'narrow': create(root/'narrow', config=NARROW_CONFIG, gs=32),
+                        'narrow-pc': upgrade_v3(create(root/'narrow-pc', config=NARROW_CONFIG, gs=0),
+                                                config=NARROW_CONFIG, gs=0, int8_version=4)}
 
     @classmethod
     def tearDownClass(cls):
@@ -1831,6 +1837,57 @@ class RankTests(unittest.TestCase):
         # two KV heads do not split over eight ranks
         self.refused('2x4x2', 'fp32', 'token', 'n_kv_heads=2 is not divisible by 8 ranks', fixture='shared')
         self.refused('1x4x2', 'fp32', 'token', 'n_kv_heads=2 is not divisible by 4 ranks', fixture='shared')
+
+    def test_shard_refusals_name_the_layout_knobs(self):
+        """A model that does not split over the ranks of a domain layout is refused with the layout's knobs: the
+        LLAMA_DOMAINS_PER_SOCKET that gives a rank count it splits over, and LLAMA_TP_UNIT=socket. Two sockets of one
+        domain each are the two sockets they always were, and the message is the one it always was."""
+        for layout, fits in (('2x4x2', '1 for 2 ranks'), ('2x2x2', '1 for 2 ranks'), ('1x4x2', '2 for 2 ranks')):
+            with self.subTest(layout=layout):
+                self.refused(layout, 'fp32', 'token', f'memory domains: set LLAMA_DOMAINS_PER_SOCKET={fits}, or '
+                             'LLAMA_TP_UNIT=socket for one rank per socket', fixture='shared')
+        self.refused('2x4x2', 'fp32', 'token', 'no other LLAMA_DOMAINS_PER_SOCKET these sockets allow, nor '
+                     'LLAMA_TP_UNIT=socket, gives a rank count the model splits over: LLAMA_SOCKETS=1 runs one rank',
+                     fixture='one-kv')
+        result = self.run_probe('2x1x2', 'fp32', 'token', fixture='one-kv')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('\n[ERROR] n_kv_heads=1 is not divisible by 2 sockets: whole KV heads cannot be owned by a socket\n',
+                      '\n' + result.stderr.decode())
+        self.assertNotIn('LLAMA_DOMAINS_PER_SOCKET', result.stderr.decode())
+        # the planned path on the Flat/SNC4 sysfs fixture refuses the same way
+        result, _ = self.snc4_plan('shared', LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('n_kv_heads=2 is not divisible by 8 ranks', result.stderr)
+        self.assertIn('set LLAMA_DOMAINS_PER_SOCKET=1 for 2 ranks, or LLAMA_TP_UNIT=socket', result.stderr)
+        self.assertNotIn('hbm-only plan', result.stderr)
+
+    def test_amx_int8_rank_width_fallback_is_logged(self):
+        """AMX-INT8 with group size 32 or per-channel groups needs dim and hidden_dim to be multiples of 64 per rank:
+        on eight ranks of the narrow fixture it is not used, and an INFO line says why and which knobs give fewer ranks.
+        Four ranks and the two Quadrant sockets keep it and print nothing."""
+        line = b'[INFO] W8A8 batched prefill on 8 ranks: AMX-INT8 with %s needs dim and hidden_dim to be multiples of ' \
+               b'512 (64 x 8 ranks; dim 256, hidden 512), so it is not used; fewer ranks keep it ' \
+               b'(LLAMA_DOMAINS_PER_SOCKET, LLAMA_TP_UNIT=socket)\n'
+        for fixture, groups in (('narrow', b'group size 32'), ('narrow-pc', b'per-channel groups')):
+            for layout in ('2x4x2', '2x2x2', '2x1x2'):
+                with self.subTest(fixture=fixture, layout=layout):
+                    self.logits(layout, 'amx-int8', 'batch', fixture=fixture, tokens=RANK_TOKENS[:4])
+                    self.assertEqual(line % groups in self.stderr, layout == '2x4x2', self.stderr)
+                    self.assertNotIn(b'AMX-INT8 needs a group size', self.stderr)
+
+    def snc4_plan(self, fixture, **knobs):
+        """runq --plan-only on the Flat/SNC4 sysfs fixture (made once): (result, parsed report or None)."""
+        import sysfs_fixtures
+        sysfs = Path(self.temp.name)/'sysfs-snc4-plan'
+        if not sysfs.exists():
+            sysfs_fixtures.snc4_flat(sysfs)
+        report = Path(self.temp.name)/'snc4-plan.json'
+        report.unlink(missing_ok=True)
+        env = {k: v for k, v in os.environ.items() if not k.startswith('LLAMA_')}
+        result = subprocess.run([str(BUILD/'runq'), str(self.fixtures[fixture]/'int8.bin'), '--plan-only', '--json',
+                                 str(report), '--log-level', 'info'], capture_output=True, text=True, timeout=60,
+                                env={**env, 'LLAMA_SYSFS_ROOT': str(sysfs), **knobs})
+        return result, (json.loads(report.read_text()) if report.exists() else None)
 
     def test_unit_socket_runs_a_simulated_plan(self):
         """hbm-only and strict ddr on a virtual topology are simulated plans with portable regions: socket ranks run
