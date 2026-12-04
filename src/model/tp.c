@@ -342,8 +342,9 @@ void tp_check_placement(const TpLayout *layout, const char *placement, const cha
     const TpRankLayout *rank = &layout->rank[r];
     if (rank->domain < 0)
       fail("placement %s binds each rank to one node, but rank %d is socket %d, which has %d memory domains (%s): set "
-           "LLAMA_TP_UNIT=domain (a rank per domain) or LLAMA_PLACEMENT=file",
-           mode, r, rank->socket, topology->socket[rank->socket].ndomains, numa_clustering_name(topology->clustering));
+           "%s (a rank per domain) or LLAMA_PLACEMENT=file",
+           mode, r, rank->socket, topology->socket[rank->socket].ndomains, numa_clustering_name(topology->clustering),
+           layout->unit_domain ? "LLAMA_SOCKETS=2 or LLAMA_DOMAINS_PER_SOCKET" : "LLAMA_TP_UNIT=domain");
     if (numa_check_domain_placement(topology, rank->domain, placement, err, sizeof(err)))
       fail("rank %d (socket %d): %s", r, rank->socket, err);
   }
