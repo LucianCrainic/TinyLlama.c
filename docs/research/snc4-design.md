@@ -1,0 +1,280 @@
+# Quadrant and SNC4: design of the memory-domain engine
+
+**Design, accepted** · 4 December 2026 · `develop` at `b227bf5`
+
+Status: design, written before any SNC4 node was available to the project. The CRESCO8 HBM nodes are being reconfigured
+from Flat/Quadrant to Flat/SNC4. Everything stated about SNC4 below comes from vendor and published measurements, not
+from this repository; every such fact is marked *(literature)* and is checked against the first capture of the real
+node (section 8). The Quadrant facts come from this repository's own results. Section 3 records what a reading of the
+code at `b227bf5` added to or corrected in the first draft; section 5 records the configuration decisions.
+
+## 1. The two clustering modes on a Xeon Max 9480 node
+
+Clustering is a BIOS setting that is independent of the memory mode (Flat, Cache, HBM-only). It decides how the four
+compute tiles of a socket, their memory controllers and the four HBM stacks are presented to the OS.
+
+| | Flat/Quadrant (today) | Flat/SNC4 (new) |
+| --- | --- | --- |
+| NUMA nodes on the dual-socket node | 4: DDR 0/1 with 56 cores each, HBM 2/3 without CPUs | 16: DDR 0-7 with CPUs, HBM 8-15 without CPUs *(literature: Intel tuning guide section 5.2.1; OSC Cardinal)* |
+| Cores per CPU-bearing node | 56 | 14, one compute tile *(literature: EPFL Xeon Max study)* |
+| HBM per node | 64 GB | 16 GiB (`numactl -H` shows 16384 MB per HBM node) *(literature: Intel community, Xeon Max SNC4 node)* |
+| DDR per node | the whole socket's DIMMs | one quarter of the socket's DIMMs (two channels per tile) |
+| Single-socket STREAM Triad, HBM | 680 GB/s | 840 GB/s for the whole socket, 210 GB/s for one quadrant *(literature: Aurora, Ibeid et al. Table I)* |
+| Single-socket STREAM Triad, DDR | 235 GB/s | 245 GB/s socket, 60 GB/s quadrant *(same)* |
+| Idle latency HBM / DDR | 134.9 / 112.9 ns | 121.1 / 96.3 ns *(same, Table II)* |
+| Measured here | about 552 GB/s local HBM read per socket, 1.1 TB/s both sockets ([hbm-roofline.md](hbm-roofline.md)) | nothing yet |
+
+What the numbers mean for this engine:
+
+- **SNC4 is faster only for NUMA-aware software.** The bandwidth and latency gains (+24% HBM Triad per socket, about
+  10% lower latency) come from every core reading the HBM stack of its own tile. Intel describes a single SNC4 socket as
+  analogous to a four-socket system and recommends at least one MPI rank per NUMA node; Lenovo reports more than 25%
+  more bandwidth than Quadrant *with proper CPU and memory binding*. Software that ignores the domains reads three
+  quarters of its data from other tiles.
+- **The unit of locality moves from the socket (56 cores, 64 GB HBM) to the tile (14 cores, 16 GiB HBM).** Everything
+  the engine does today to never read across UPI must now be done to never read across a tile.
+- **Capacity per domain is a quarter.** Admission is bounded by the smallest node a rank uses, not by the 128 GB the
+  node has in aggregate. A two-socket shard of 70B Q8 (about 37 GB) fits no single SNC4 HBM node.
+- **The Aurora paper also notes SNC4's drawbacks**: decomposition imbalance and one quarter of the capacity and
+  bandwidth per quadrant. Those are exactly the constraints the design below has to respect.
+
+The SNC4 latency and bandwidth between tiles of one socket (cross-tile, over EMIB) are not in the sources read for this
+document; they are measured on day one (section 8).
+
+## 2. What happens on an SNC4 node today
+
+| Where | What happens in SNC4 |
+| --- | --- |
+| `read_packages` (`src/system/numa.c`) | Fails with "package 0 has more than one CPU-bearing node (0 and 1): sub-NUMA clustering is not supported". It walks every online node, not only the job's allowed ones, so `numactl --cpunodebind=0` does not avoid it |
+| Defaults with no knob set | The engine **starts**, degraded and without an error: `kernels_backend_init` ignores the discovery failure, `tp_hbm_pair` returns 0, so `LLAMA_SOCKETS` resolves to 1 and `LLAMA_PLACEMENT` to `file`: one team over every allowed CPU of both sockets, weights read from the file mapping, `topology: null` and a `topology_error` in the report (checked on the synthetic SNC4 tree). `LLAMA_SOCKETS=2`, `LLAMA_PLACEMENT=hbm` and any explicit map fail |
+| `classify_numaperf` | One HBM node per socket. With HMAT data, the four HBM nodes of a package are four candidates: "more than one candidate HBM node: ambiguous" |
+| `classify_explicit` | `explicit:C/H/D` accepts at most two triples, one per package |
+| `Topology`, `SocketTopo` (`numa.h`) | `socket[2]`, one DDR and one HBM node per socket |
+| Regions | One region is bound to one node. A socket's shards on one SNC4 HBM node would make 42 of its 56 cores read another tile's HBM and cap the socket at one stack's bandwidth (about 210 GB/s *(literature)* against 840); a 70B socket shard does not even fit 16 GiB |
+| Budgets | Three places check HBM: the one-socket loader (`budget_claim` in `loader.c`, a flat `LLAMA_HBM_BUDGET_GIB`), the default two-socket `hbm` path (`check_budget` in `tp.c`, the same flat value per socket) and the planner of `hbm-only`, `hybrid` and strict `ddr` (`placement_plan`, the smaller of the budget and the node's MemTotal). The default of 56 GiB per socket assumes a 64 GB node |
+| Execution | `PoolConfig` holds at most two teams; `Exchange` is a two-party protocol (`ready[2]`, `consumed[2]`, the flag and block forms); one coordinator thread for socket 1; `ShardSet.region_bytes[2]`, `shards_bind(..., socket_base[2])`; the sequence-parallel residual splits rows in two. `kernels_pool_config` (`src/kernels/kernels_simd.c`) maps the topology's sockets to teams |
+| `tp_sockets_requested`, `tp_hbm_pair` | Defaults decided per socket. A non-`auto` `LLAMA_TOPOLOGY` suppresses the two-socket default, so a job that sets the explicit map must also set `LLAMA_SOCKETS` |
+| Scripts | `check_flat_mode` asserts exactly nodes 0-3 with 60-70 GB HBM; `cresco8.sbatch` hard-codes `explicit:0/2/0,1/3/1`; the `hw` test tier runs under `numactl --cpunodebind=0 --membind=0`, which in SNC4 is 14 cores |
+| Tests | `test_numa.py` asserts that SNC is rejected (the same test also checks that more than two packages are rejected, which stays); `sysfs_fixtures.snc4` has four CPU nodes per package but no HBM nodes |
+| Report and tools | Topology is reported per socket; `tools/check_placement.py` expects one node per socket and tier |
+
+## 3. Facts from the code that shape the design
+
+1. **Three construction paths.** `tp_create_local` (one rank, the loader's placement), `tp_create` (the default
+   multi-rank `file|ddr|hbm` path) and `tp_create_planned` (`hbm-only`, `hybrid`, strict `ddr`). Ranks, budgets and
+   the `socket` unit are implemented in all three.
+2. **`--plan-only` is a planner feature.** It refuses the default `hbm` placement (`engine.c`). Planning checks without
+   the node therefore run with `hbm-only` (the planner's equivalent of `hbm`, which also places an untied input
+   embedding in HBM) and `hybrid`.
+3. **Packed copies in DDR exist only in the planner.** `hybrid` places them in DDR by default (`LLAMA_HYBRID_PACKED`);
+   the `hbm` path puts them next to the weights.
+4. **The existing reduction forms are flat.** The barrier form, the per-row flag form (decode) and the block form (the
+   interleaved batched W8A8 reduction) each read every peer's whole partial. A two-level reduction is a new protocol,
+   not a generalization of these.
+5. **The split residual falls back, it does not refuse.** For one socket, FP32, the barrier reduction and row-split
+   Wo/W2 it logs an INFO line and keeps the full residual (`residual_setup`).
+6. **Team fan-out.** With the default `LLAMA_TEAM_FANOUT=8` a team of more than nine members uses relay groups: a
+   14-member team has one (worker 8 relays to 9-13). The fan-out is re-checked on SNC4 (`0` against `8`).
+7. **Synthetic checkpoints.** `tests/support/fixtures.py` writes every weight value; planning checks with the real 1B,
+   8B and 70B shapes need a checkpoint whose header is real and whose tensor bytes are a sparse hole.
+
+## 4. The design: memory domains
+
+### 4.1 The domain
+
+A **domain** is one CPU-bearing NUMA node together with its allowed physical cores, its DDR (the node itself) and its
+nearest HBM node, and the package it belongs to.
+
+- Flat/Quadrant: 2 domains, one per socket. A domain is exactly today's `SocketTopo`.
+- Flat/SNC4: 8 domains, 4 per package.
+- Cache mode or no HBM (Quadrant or SNC4): 2 or 8 DDR-only domains.
+- SNC2 falls out of the same model (4 domains); it is not a target and is not tested on hardware.
+
+`Topology` keeps its per-socket view (package, cores, the socket's domains) for reports and for the socket unit of 4.3,
+and adds `domain[]` (up to 16) plus the clustering, derived as CPU-bearing nodes per package: `quadrant` (1), `snc2`,
+`snc4`.
+
+### 4.2 Discovery and pairing
+
+The repository's rule stays: a node is never classified as HBM merely because it has no CPUs; that takes numaperf
+(HMAT) data or an explicit map.
+
+1. **Explicit map.** The existing triple syntax, with one triple per domain and several per package:
+   `explicit:0/8/0,0/9/1,0/10/2,0/11/3,1/12/4,1/13/5,1/14/6,1/15/7` (package/HBM node/DDR node). Two triples on a Quadrant
+   node mean what they mean today. Each triple's DDR node must be CPU-bearing and in that package; each HBM node CPU-less,
+   used once, and nearer (SLIT) to its own DDR node than to any other domain's DDR node.
+2. **numaperf.** A CPU-less node whose access0 initiators are exactly one CPU-bearing node and whose read bandwidth exceeds
+   that node's is that domain's HBM. Initiators spanning several domains of one package (a firmware that publishes
+   socket-level HMAT in SNC4) are paired by SLIT distance within the package; a tie is an error that asks for the
+   explicit map. Initiators in two packages stay an error.
+3. **Never assume `HBM = DDR + 8`.** The 0-7/8-15 numbering is what the literature shows; the pairing is still derived,
+   and a fixture with a permuted numbering proves it.
+
+The allowed sets keep their meaning: a job confined to some nodes (`numactl`, Slurm) sees only the domains whose cores it
+may use; a domain whose HBM node is not in the allowed memory set has no HBM for this job.
+
+### 4.3 Execution: the tensor-parallel rank becomes a domain
+
+Today one shard engine runs on S ranks, S = 1 or 2, and a rank is a socket. The design makes S any divisor-compatible
+count up to the number of domains, and makes the rank a domain by default:
+
+| TP unit | Ranks on Quadrant | Ranks on SNC4 | Locality |
+| --- | --- | --- | --- |
+| `domain` (default) | 1 or 2, identical to today | 1, 2, 4 or 8; each rank = 14 cores + its own 16 GiB HBM + its DDR | every weight, K/V and activation read is tile-local |
+| `socket` (control) | 1 or 2, identical to today | 1 or 2; each rank's regions interleaved over its socket's allowed HBM (or DDR) nodes | three quarters of reads cross a tile; the "Quadrant-style software on an SNC4 node" baseline |
+
+Domain TP is what Intel recommends for SNC4 (a rank per NUMA node): cores bound to their local HBM, tensor parallelism
+across the sub-nodes. It reuses the whole shard engine; the work is to lift the hard two-party limits.
+
+The `socket` unit binds each region with an interleave policy over the socket's allowed nodes of the tier, checks every
+page against that node set (and records the pages per node), and budgets the sum of those nodes' per-rank budgets. It
+is the only same-node control for what domain TP gains, since a `develop` build refuses SNC4 with an explicit map or
+`hbm`. It is the last item of the placement work and can be dropped without blocking the rest.
+
+Shard divisibility at S = 8 for the supported models (n_kv_heads = 8 in all of them):
+
+| Model | Q heads / rank | KV heads / rank | hidden / rank | dim / rank (Wo, W2 column shards) | gs 64 and gs 32 |
+| --- | --- | --- | --- | --- | --- |
+| 3.2-1B (dim 2048, hidden 8192, 32 heads) | 4 | 1 | 1024 | 256 | divide |
+| 3.2-3B (dim 3072, hidden 8192, 24 heads) | 3 | 1 | 1024 | 384 | divide |
+| 3.1-8B (dim 4096, hidden 14336, 32 heads) | 4 | 1 | 1792 | 512 | divide |
+| 3.1-70B (dim 8192, hidden 28672, 64 heads) | 8 | 1 | 3584 | 1024 | divide |
+
+The planner already rejects what does not divide; S = 8 is the largest count these models allow (one KV head per rank).
+The classifier's vocabulary rows split N ways as they split two ways today (the last rank takes a remainder; 128256
+rows divide by 8).
+
+### 4.4 The N-rank reduction
+
+Both residual copies are bitwise identical today because both sockets compute `residual += p0 + p1` in the same order.
+With N ranks every rank must add the N partials in one fixed order. Two volumes decide the protocol (arithmetic, 8B,
+FP32 partials):
+
+| | Decode (one row) | Prefill microbatch (M = 1024 rows) |
+| --- | --- | --- |
+| One partial | 16 KiB | 16 MiB |
+| Today, 2 sockets: UPI traffic per reduction | 32 KiB | 32 MiB |
+| 8 ranks, flat all-to-all add (each rank reads 7 partials, 4 across UPI) | 512 KiB | 512 MiB (64 reductions per microbatch: 32 GiB) |
+| 8 ranks, two-level: reduce-scatter in the socket, exchange slice sums across UPI, all-gather in the socket | 32 KiB | 32 MiB, as today |
+
+**The order.** Ranks are numbered socket-major (rank = socket x D + domain). Each socket's partials are added left to
+right, then the socket sums:
+
+    s_k = ((p_k,0 + p_k,1) + p_k,2) + p_k,3        residual += s_0 + s_1
+
+with as many terms as the configuration has. For two ranks this is today's `residual += p0 + p1` bit for bit, whether
+the two ranks are two sockets of one domain (Quadrant) or one socket of two domains. Every form of the reduction uses
+this one order, so a later change of protocol moves data differently but never changes a bit.
+
+**The protocol, in two steps.**
+
+1. The three existing forms (barrier, per-row flags, blocks) generalize to N ranks, flat: each rank waits for the rows
+   or blocks of every rank and adds them in the order above. Decode is latency-bound and tiny, so the flat flag form is
+   the right protocol there.
+2. The batched path then gets the two-level reduction (reduce-scatter of the socket sums inside each socket, exchange of
+   the slice sums across UPI, all-gather inside the socket), with the same order. The flat batched reduction at S = 8
+   moves 16 times today's cross-socket volume and would eat a large part of the prefill time; if the two-level form is
+   not merged by the first SNC4 job, prefill at S = 8 is measured flat and labelled so.
+
+The sequence-parallel residual (`LLAMA_TP_RESIDUAL=split`) stays restricted to S = 2. Asked for with S > 2 it is refused
+with a message; the existing fallbacks (one socket, FP32, the barrier reduction, row-split Wo/W2) are unchanged.
+
+### 4.5 Threads
+
+N teams (14 workers each on SNC4) and N - 1 coordinator threads, each pinned to its team's first core
+(`team_adopt_leader`); the command broadcast that today starts the socket-1 coordinator reaches all of them. A team of
+14 uses one relay group of the dispatch tree (section 3).
+
+### 4.6 Placement and budgets
+
+- Each rank's regions bind to its own domain's HBM or DDR node, verified page by page as today.
+- `hybrid` with `LLAMA_HYBRID_SPLIT=rows`: a rank's DDR rows go to its own domain's DDR node; `LLAMA_HYBRID_DDR_CORES`
+  scales to the 14-member team as it already scales.
+- **Budgets are per rank**, in all three construction paths. The default is 56 GiB when the rank's HBM node has a
+  MemTotal of at least 60 GB (the bound `check_flat_mode` already asserts for a Quadrant HBM node), so every Quadrant
+  plan is bitwise today's; on a smaller node it is 7/8 of the node's MemTotal (about 14 GiB of 16). An explicit
+  `LLAMA_HBM_BUDGET_GIB` is per rank.
+- **70B Q8 gs64 at S = 8**: about 8.7 GiB of weights per rank fit; the AMX-INT8 packed copy (another 8.7 GiB) does not fit
+  beside them. The default `hbm` path keeps packed copies beside the weights, so it refuses this configuration with a
+  message that names `LLAMA_PLACEMENT=hybrid`; under `hybrid` the packed copies go to the rank's DDR (its existing
+  default). There is no new automatic placement. 8B fits whole (about 1 GiB of weights and 1 GiB of packs per rank).
+
+## 5. Configuration
+
+| Knob | Decision |
+| --- | --- |
+| `LLAMA_TP_UNIT=domain\|socket` | new; default `domain`. Identical on Quadrant |
+| `LLAMA_SOCKETS=1\|2` | unchanged meaning: sockets used. Ranks = sockets x domains per socket (unit `domain`) or = sockets (unit `socket`) |
+| `LLAMA_DOMAINS_PER_SOCKET=1\|2\|4` | new; default all of the socket's allowed domains; the first D allowed domains of each socket in node order; for scaling studies (1 = one tile per socket) |
+| Defaults on SNC4 Flat | 2 sockets x 4 domains = 8 ranks, `hbm`, when every domain has an allowed HBM node; on Quadrant exactly today's rule |
+| `LLAMA_HBM_BUDGET_GIB` | per rank; default 56 when the HBM node's MemTotal is at least 60 GB, 7/8 of MemTotal otherwise |
+| `LLAMA_TOPOLOGY=virtual:PxDxT` | new form for tests: P packages x D domains x T threads, unpinned, portable regions. `virtual:SxT` keeps its meaning (D = 1) |
+| Report | additive fields: `topology.clustering`, `topology.domains[]`, `ranks`, per-rank team, budget and region records; `sockets` keeps meaning sockets (on Quadrant it equals today's value); `schema_version` stays 2 |
+
+## 6. Invariants
+
+1. **Quadrant is untouched.** On the Quadrant fixture and with `virtual:SxT`, the branch produces the same logits
+   (bitwise), the same `--plan-only` JSON (apart from added fields) and the same region plan as `develop`. Existing
+   tests pass unmodified, except the test that asserts SNC is rejected, which is replaced (its more-than-two-packages
+   half stays).
+2. **Every faster path keeps its gate** (architecture.md section 9): S = 4 and S = 8 against S = 1 under the FP32 gate
+   (1e-3, argmax 100%) and the W8A8 statistical gate; `LLAMA_TP_CHECK=1` finds every rank's residual identical.
+3. **No silent fallback.** A missing pairing, a budget that does not fit or an unknown clustering fails with a message
+   that names the explicit map or the knob to set.
+
+## 7. What can be verified before the node is back
+
+| Check | How, without the cluster |
+| --- | --- |
+| Discovery, pairing, allowed sets, defaults | synthetic sysfs trees (`tests/support/sysfs_fixtures.py`) through `numa_probe`: SNC4 Flat with numaperf, without numaperf, with socket-level initiators, with a permuted HBM numbering, with SMT, a job confined to one socket and to one node, SNC4 Cache mode |
+| Planning and budgets | `LLAMA_SYSFS_ROOT=<fixture> run --plan-only` with `hbm-only` and `hybrid` on sparse checkpoints with the 1B, 8B and 70B shapes |
+| The N-rank execution and reduction | `LLAMA_TOPOLOGY=virtual:2x4x2` and `virtual:1x4x2` on macOS and Linux; gates against S = 1; ThreadSanitizer on the exchange |
+| Quadrant invariance | the same runs against a `develop` build |
+| Scripts | `DRY_RUN=1` of the bring-up job |
+
+Binding (`mbind`) and page verification on more than one real node, pinning, bandwidth and every performance claim need
+the node.
+
+## 8. Day one on the SNC4 node
+
+1. **Capture.** Snapshot `/sys/devices/system/node` (cpulist, meminfo, distance, access0 and access1, memory-side caches)
+   and the CPU topology files, plus `numactl -H` and `lscpu`, into the job's output; convert it into a committed fixture
+   (no host names). Run `numa_probe` on the live machine and on the captured tree; both must agree with the modelled
+   fixture, or the fixture and this document are corrected first.
+2. **Mode check.** `check_flat_mode` becomes a check that records the clustering (Quadrant or SNC4) and asserts what the
+   job asked for.
+3. **Bandwidth.** Per-domain local HBM and DDR read, cross-tile in one socket, cross-socket, all 8 domains at once: the
+   numbers section 1 lacks.
+4. **Gates.** The hardware test tier; `tools/compare_engines.py` S = 8 and S = 2 (socket unit) against S = 1;
+   `tools/check_placement.py` on per-domain nodes.
+5. **First measurements.** 8B and 70B Q8 decode and prefill at S = 8 (domain) and S = 2 (socket unit) on SNC4, against
+   the Quadrant results of [tensor-parallel.md](../results/tensor-parallel.md) and [hbm-ddr-70b.md](../results/hbm-ddr-70b.md).
+   The Q8 decode GEMV stagger was tuned to the 2 MiB stripe aliasing of Quadrant HBM ([gemv-stagger.md](../results/gemv-stagger.md));
+   it is re-checked on SNC4, as is the team fan-out.
+
+## 9. Open questions
+
+- The real SLIT matrix and whether the firmware publishes HMAT per domain in SNC4.
+- Cross-tile bandwidth and latency within a socket, which decide how much the `socket` unit loses.
+- Whether a Quadrant node stays available for the A/B, or the comparison has to rely on the recorded Quadrant results.
+- Whether SMT was enabled together with SNC4 (the engine takes one CPU per core either way; the SMT study is separate).
+- The real MemTotal of an SNC4 HBM node, which sets the default per-rank budget.
+
+## Sources
+
+- Intel, *Xeon CPU Max Series Configuration and Tuning Guide* (354227, rev. 3): SNC4 is the default clustering, Flat
+  SNC4 enumerates 8 DDR nodes with cores and 8 HBM nodes without, NUMA-aware software is required.
+  https://cdrdv2-public.intel.com/787743/354227-intel-xeon-cpu-max-series-configuration-and-tuning-guide-rev3.pdf
+- H. Ibeid et al., *Performance Analysis of HPC applications on the Aurora Supercomputer: Exploring the Impact of
+  HBM-Enabled Intel Xeon Max CPUs*, arXiv:2504.03632, Tables I and II. https://arxiv.org/abs/2504.03632
+- Intel, *Enabling High Bandwidth Memory for HPC and AI Applications* (SNC4 as a four-socket system, one rank per NUMA
+  node). https://community.intel.com/t5/Blogs/Products-and-Solutions/HPC/Enabling-High-Bandwidth-Memory-for-HPC-and-AI-Applications-for/post/1335100
+- Lenovo Press LP1738, *Implementing High Bandwidth Memory and Intel Xeon Processors Max Series*.
+  https://lenovopress.lenovo.com/lp1738-implementing-intel-high-bandwidth-memory
+- Ohio Supercomputer Center, *High Bandwidth Memory* (Cardinal, Flat SNC4: nodes 0-7 DDR, 8-15 HBM, 16 GB each).
+  https://osc.edu/node/6376
+- Intel community, *Advisor Roofline for HBM* (a Xeon Max SNC4 `numactl -H`: HBM nodes of 16384 MB).
+  https://community.intel.com/t5/Analyzers/Advisor-Roofline-for-HBM/m-p/1532161
+- EPFL, *High-Bandwidth Memory, Accelerators, and Native Half-Precision* (Xeon Max SNC-4: 56 cores per socket in four
+  tiles of 14, each with its own HBM node). https://infoscience.epfl.ch/bitstreams/9320397e-3c91-45e6-bb95-54a805549a28/download
+- Linux kernel documentation, *NUMA Locality* (numaperf, access0 initiators). https://docs.kernel.org/admin-guide/mm/numaperf.html
