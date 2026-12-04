@@ -3,6 +3,7 @@
 #include "core/runtime.h"
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -44,6 +45,25 @@ const char *numa_class_name(TopologyClass c) {
   }
   return "?";
 }
+
+const char *numa_clustering_name(Clustering c) {
+  switch (c) {
+  case CLUSTERING_QUADRANT:
+    return "quadrant";
+  case CLUSTERING_SNC2:
+    return "snc2";
+  case CLUSTERING_SNC4:
+    return "snc4";
+  }
+  return "?";
+}
+
+static int clustering_domains(Clustering c) {
+  return c == CLUSTERING_SNC4 ? 4 : c == CLUSTERING_SNC2 ? 2 : 1;
+}
+
+/* What the explicit map looks like with one triple per domain (Flat/SNC4 as the literature numbers it). */
+#define EXPLICIT_DOMAINS_EXAMPLE "explicit:0/8/0,0/9/1,0/10/2,0/11/3,1/12/4,1/13/5,1/14/6,1/15/7"
 
 /* ---- list parsing: "0-3,8,10-11" into a byte-per-id set -------------------------------------------------------- */
 
@@ -129,19 +149,29 @@ typedef struct {
 typedef struct {
   const char *root;
   unsigned char cpu_online[MAX_CPUS], cpu_allowed[MAX_CPUS], cpu_rep[MAX_CPUS];
-  int cpu_pkg[MAX_CPUS];
+  int cpu_pkg[MAX_CPUS], cpu_node[MAX_CPUS]; /* cpu_node: -1 when no online node lists the CPU */
   Node node[MAX_NODES];
   unsigned short dist[MAX_NODES][MAX_NODES];
   unsigned char possible[MAX_NODES], mems[MAX_NODES];
   int max_node;
   int pkgs[2], npkgs;
-  int pkg_ddr[2], pkg_hbm[2]; /* indexed like pkgs */
+  /* The machine's domains, one per CPU-bearing online node, package-major, then by node id; per_pkg of each package
+   * (the clustering), so the domains of package index p are p * per_pkg .. (p + 1) * per_pkg - 1. */
+  int per_pkg, ndom;
+  int dom_ddr[TOPOLOGY_DOMAINS_MAX], dom_hbm[TOPOLOGY_DOMAINS_MAX];
 } Machine;
 
 static int pkg_index(const Machine *m, int package) {
   for (int i = 0; i < m->npkgs; i++)
     if (m->pkgs[i] == package)
       return i;
+  return -1;
+}
+
+static int domain_of(const Machine *m, int node) {
+  for (int k = 0; k < m->ndom; k++)
+    if (m->dom_ddr[k] == node)
+      return k;
   return -1;
 }
 
@@ -210,6 +240,8 @@ static int read_nodes(Machine *m, const char *allowed_mems, char *err, size_t er
   int row[MAX_NODES], count = 0;
   for (int n = 0; n < MAX_NODES; n++)
     count += online[n];
+  for (int c = 0; c < MAX_CPUS; c++)
+    m->cpu_node[c] = -1;
   for (int n = 0; n < MAX_NODES; n++) {
     if (!online[n])
       continue;
@@ -228,6 +260,8 @@ static int read_nodes(Machine *m, const char *allowed_mems, char *err, size_t er
       if (node->package >= 0 && node->package != m->cpu_pkg[c])
         FAIL("node %d spans physical packages %d and %d", n, node->package, m->cpu_pkg[c]);
       node->package = m->cpu_pkg[c];
+      if (m->cpu_node[c] < 0)
+        m->cpu_node[c] = n;
     }
     FILE *f;
     if (path_f(path, sizeof(path), m->root, "/devices/system/node/node%d/meminfo", n) || !(f = fopen(path, "r")))
@@ -265,7 +299,8 @@ static int read_nodes(Machine *m, const char *allowed_mems, char *err, size_t er
   return 0;
 }
 
-/* Group nodes by package; refuse what this engine does not implement. */
+/* Group nodes by package into domains; refuse what this engine does not implement. The clustering counts every online
+ * CPU-bearing node, not only the job's: it is a property of the machine. */
 static int read_packages(Machine *m, char *err, size_t err_size) {
   for (int c = 0; c < MAX_CPUS; c++) {
     if (!m->cpu_online[c] || pkg_index(m, m->cpu_pkg[c]) >= 0)
@@ -281,20 +316,28 @@ static int read_packages(Machine *m, char *err, size_t err_size) {
   }
   if (!m->npkgs)
     FAIL("no online CPUs");
-  for (int i = 0; i < 2; i++)
-    m->pkg_ddr[i] = m->pkg_hbm[i] = -1;
-  for (int n = 0; n < MAX_NODES; n++) {
-    if (!m->node[n].online || !m->node[n].cpu_bearing)
-      continue;
-    int p = pkg_index(m, m->node[n].package);
-    if (m->pkg_ddr[p] >= 0)
-      FAIL("package %d has more than one CPU-bearing node (%d and %d): sub-NUMA clustering is not supported",
-           m->pkgs[p], m->pkg_ddr[p], n);
-    m->pkg_ddr[p] = n;
-  }
-  for (int p = 0; p < m->npkgs; p++)
-    if (m->pkg_ddr[p] < 0)
+  int count[2] = {0, 0};
+  for (int n = 0; n < MAX_NODES; n++)
+    if (m->node[n].online && m->node[n].cpu_bearing)
+      count[pkg_index(m, m->node[n].package)]++;
+  for (int p = 0; p < m->npkgs; p++) {
+    if (!count[p])
       FAIL("package %d has no CPU-bearing NUMA node", m->pkgs[p]);
+    if (count[p] != 1 && count[p] != 2 && count[p] != 4)
+      FAIL("package %d has %d CPU-bearing NUMA nodes: only 1 (Quadrant), 2 (SNC2) or 4 (SNC4) per package are "
+           "supported",
+           m->pkgs[p], count[p]);
+  }
+  if (m->npkgs == 2 && count[0] != count[1])
+    FAIL("package %d has %d CPU-bearing NUMA nodes but package %d has %d: mixed clustering is not supported",
+         m->pkgs[0], count[0], m->pkgs[1], count[1]);
+  m->per_pkg = count[0];
+  for (int p = 0; p < m->npkgs; p++)
+    for (int n = 0; n < MAX_NODES; n++)
+      if (m->node[n].online && m->node[n].cpu_bearing && m->node[n].package == m->pkgs[p]) {
+        m->dom_ddr[m->ndom] = n;
+        m->dom_hbm[m->ndom++] = -1;
+      }
   return 0;
 }
 
@@ -327,7 +370,9 @@ static int initiators(const Machine *m, int node, int *out, int capacity) {
   return count;
 }
 
-/* 0 = classified, 1 = numaperf data missing or incomplete, -1 = error. */
+/* 0 = classified, 1 = numaperf data missing or incomplete, -1 = error. A memory-only node faster than the DDR of its
+ * initiators is the HBM node of the domain it serves: its only initiator, or, when the firmware lists several domains
+ * of one package (socket-level HMAT), the initiator strictly nearest to it by SLIT distance. */
 static int classify_numaperf(Machine *m, char *err, size_t err_size) {
   long bw[MAX_NODES] = {0};
   for (int n = 0; n < MAX_NODES; n++)
@@ -348,67 +393,133 @@ static int classify_numaperf(Machine *m, char *err, size_t err_size) {
         FAIL("memory-only node %d has initiators in more than one socket: ambiguous", n);
       owner = p;
     }
-    if (bw[n] <= bw[m->pkg_ddr[owner]])
+    int faster = 1;
+    for (int i = 0; i < count; i++)
+      faster &= bw[n] > bw[init[i]];
+    if (!faster)
       continue; /* memory-only but not faster than DDR: not HBM */
-    if (m->pkg_hbm[owner] >= 0)
-      FAIL("socket %d has more than one candidate HBM node (%d and %d): ambiguous", owner, m->pkg_hbm[owner], n);
-    m->pkg_hbm[owner] = n;
+    int k = -1, tied = -1;
+    for (int i = 0; i < count; i++) {
+      int candidate = domain_of(m, init[i]);
+      if (k < 0 || m->dist[init[i]][n] < m->dist[m->dom_ddr[k]][n]) {
+        k = candidate;
+        tied = -1;
+      } else if (m->dist[init[i]][n] == m->dist[m->dom_ddr[k]][n])
+        tied = candidate;
+    }
+    if (tied >= 0)
+      FAIL("memory-only node %d is equally near (SLIT distance %d) to CPU-bearing nodes %d and %d of package %d: its "
+           "domain is ambiguous; set LLAMA_TOPOLOGY=explicit:... with one triple package/HBM node/DDR node per domain, "
+           "e.g. " EXPLICIT_DOMAINS_EXAMPLE,
+           n, m->dist[m->dom_ddr[k]][n], m->dom_ddr[k], m->dom_ddr[tied], m->pkgs[owner]);
+    if (m->dom_hbm[k] >= 0 && m->per_pkg == 1)
+      FAIL("socket %d has more than one candidate HBM node (%d and %d): ambiguous", owner, m->dom_hbm[k], n);
+    if (m->dom_hbm[k] >= 0)
+      FAIL("the domain of node %d (package %d) has more than one candidate HBM node (%d and %d): ambiguous",
+           m->dom_ddr[k], m->pkgs[owner], m->dom_hbm[k], n);
+    m->dom_hbm[k] = n;
   }
   return 0;
 }
 
+/* One triple package/HBM node/DDR node per domain. On a Quadrant machine (one domain per package) the triples and every
+ * message are those of the per-socket map. */
 static int classify_explicit(Machine *m, const char *list, char *err, size_t err_size) {
-  int c[2], h[2], d[2], count = 0, used;
+  enum { CAP = TOPOLOGY_DOMAINS_MAX };
+  int quadrant = m->per_pkg == 1, limit = quadrant ? 2 : CAP;
+  int c[CAP], h[CAP], d[CAP], count = 0, used;
   const char *s = list;
   while (*s) {
-    if (count == 2)
+    if (count == limit && quadrant)
       FAIL("explicit topology lists more than two sockets: '%s'", list);
-    if (sscanf(s, "%d/%d/%d%n", &c[count], &h[count], &d[count], &used) != 3)
-      FAIL("invalid explicit topology '%s': expected explicit:C0/H0/D0,C1/H1/D1 (package/hbm node/ddr node)", list);
+    if (count == limit)
+      FAIL("explicit topology lists more than %d triples: '%s'", limit, list);
+    if (sscanf(s, "%d/%d/%d%n", &c[count], &h[count], &d[count], &used) != 3) {
+      if (quadrant)
+        FAIL("invalid explicit topology '%s': expected explicit:C0/H0/D0,C1/H1/D1 (package/hbm node/ddr node)", list);
+      FAIL("invalid explicit topology '%s': expected one triple package/hbm node/ddr node per domain, "
+           "e.g. " EXPLICIT_DOMAINS_EXAMPLE,
+           list);
+    }
     s += used;
     count++;
     if (*s == ',')
       s++;
     else if (*s)
-      FAIL("invalid explicit topology '%s': expected a comma between sockets", list);
+      FAIL("invalid explicit topology '%s': expected a comma between %s", list, quadrant ? "sockets" : "triples");
   }
-  if (count != m->npkgs)
+  if (count != m->ndom && quadrant)
     FAIL("explicit topology describes %d socket(s) but the machine has %d package(s)", count, m->npkgs);
+  if (count != m->ndom)
+    FAIL("explicit topology describes %d domain(s) but the machine has %d CPU-bearing node(s): give one triple "
+         "package/HBM node/DDR node per domain, e.g. " EXPLICIT_DOMAINS_EXAMPLE,
+         count, m->ndom);
   for (int i = 0; i < count; i++) {
-    int p = pkg_index(m, c[i]);
-    if (p < 0)
+    if (pkg_index(m, c[i]) < 0)
       FAIL("explicit topology: package %d does not exist", c[i]);
     if (d[i] < 0 || d[i] >= MAX_NODES || !m->node[d[i]].online || !m->node[d[i]].cpu_bearing ||
         m->node[d[i]].package != c[i])
-      FAIL("explicit topology: node %d is not the CPU-bearing DDR node of package %d", d[i], c[i]);
+      FAIL("explicit topology: node %d is not %s CPU-bearing DDR node of package %d", d[i], quadrant ? "the" : "a",
+           c[i]);
     if (h[i] < 0 || h[i] >= MAX_NODES || !m->node[h[i]].online || m->node[h[i]].cpu_bearing)
       FAIL("explicit topology: node %d is not an online CPU-less memory node", h[i]);
-    m->pkg_ddr[p] = d[i];
-    m->pkg_hbm[p] = h[i];
   }
-  if (count == 2 && (m->pkg_hbm[0] == m->pkg_hbm[1] || m->pkg_ddr[0] == m->pkg_ddr[1]))
-    FAIL("explicit topology: the two sockets share a node");
-  /* Each socket's DDR must be nearer to its own HBM than to the other socket's. */
-  for (int p = 0; p < count && count == 2; p++)
-    if (m->dist[m->pkg_ddr[p]][m->pkg_hbm[p]] >= m->dist[m->pkg_ddr[p]][m->pkg_hbm[1 - p]])
-      FAIL("explicit topology: node %d is not nearer to HBM node %d than to node %d", m->pkg_ddr[p], m->pkg_hbm[p],
-           m->pkg_hbm[1 - p]);
+  for (int i = 0; i < count; i++)
+    for (int j = 0; j < i; j++) {
+      if ((h[i] == h[j] || d[i] == d[j]) && quadrant && count == 2)
+        FAIL("explicit topology: the two sockets share a node");
+      if (h[i] == h[j] || d[i] == d[j])
+        FAIL("explicit topology: node %d is in two triples", h[i] == h[j] ? h[i] : d[i]);
+    }
+  for (int i = 0; i < count; i++)
+    m->dom_hbm[domain_of(m, d[i])] = h[i];
+  /* Each domain's DDR must be nearer to its own HBM than to any other domain's. */
+  for (int k = 0; k < m->ndom; k++)
+    for (int j = 0; j < m->ndom; j++)
+      if (j != k && m->dist[m->dom_ddr[k]][m->dom_hbm[k]] >= m->dist[m->dom_ddr[k]][m->dom_hbm[j]])
+        FAIL("explicit topology: node %d is not nearer to HBM node %d than to node %d", m->dom_ddr[k], m->dom_hbm[k],
+             m->dom_hbm[j]);
   return 0;
 }
 
 /* ---- discovery ------------------------------------------------------------------------------------------------ */
 
+/* virtual:SxT is virtual:Sx1xT: S packages of one domain of T threads each. */
 static int discover_virtual(Topology *t, const char *shape, char *err, size_t err_size) {
-  int sockets, threads, used = 0;
-  if (sscanf(shape, "%dx%d%n", &sockets, &threads, &used) != 2 || shape[used] || sockets < 1 || sockets > 2 ||
-      threads < 1)
-    FAIL("invalid virtual topology 'virtual:%s': expected virtual:SxT with S in 1..2 and T >= 1", shape);
+  int packages, domains = 1, threads, used = 0;
+  if (sscanf(shape, "%dx%dx%d%n", &packages, &domains, &threads, &used) != 3 || shape[used]) {
+    domains = 1;
+    used = 0;
+    if (sscanf(shape, "%dx%d%n", &packages, &threads, &used) != 2 || shape[used])
+      used = -1;
+  }
+  if (used < 0 || packages < 1 || packages > 2 || (domains != 1 && domains != 2 && domains != 4) || threads < 1 ||
+      threads > INT_MAX / domains)
+    FAIL("invalid virtual topology 'virtual:%s': expected virtual:SxT with S in 1..2 and T >= 1, or virtual:PxDxT with "
+         "P in 1..2 packages, D in 1, 2 or 4 domains per package and T >= 1 threads per domain",
+         shape);
   t->classification = CLASS_VIRTUAL;
+  t->clustering = domains == 4 ? CLUSTERING_SNC4 : domains == 2 ? CLUSTERING_SNC2 : CLUSTERING_QUADRANT;
   t->max_node = -1;
-  t->nsockets = sockets;
-  for (int s = 0; s < sockets; s++)
-    t->socket[s] = (SocketTopo){
-        .package = -1, .ncpus = threads, .ddr_node = -1, .hbm_node = -1, .ddr_allowed = 1, .hbm_allowed = 1};
+  t->nsockets = packages;
+  for (int s = 0; s < packages; s++) {
+    t->socket[s] = (SocketTopo){.package = -1,
+                                .ncpus = domains * threads,
+                                .ddr_node = -1,
+                                .hbm_node = -1,
+                                .ddr_allowed = 1,
+                                .hbm_allowed = 1,
+                                .ndomains = domains,
+                                .first_domain = t->ndomains};
+    for (int k = 0; k < domains; k++)
+      t->domain[t->ndomains++] = (DomainTopo){.package = -1,
+                                              .socket = s,
+                                              .ddr_node = -1,
+                                              .hbm_node = -1,
+                                              .ncpus = threads,
+                                              .ddr_allowed = 1,
+                                              .hbm_allowed = 1};
+  }
   return 0;
 }
 
@@ -440,13 +551,19 @@ int numa_discover(Topology *t, const NumaInputs *in, char *err, size_t err_size)
     } else {
       int result = classify_numaperf(m, err, err_size);
       status = result;
-      if (result == 1) {
+      if (result == 1 && m->per_pkg == 1)
         snprintf(err, err_size,
                  "cannot classify memory-only NUMA nodes: no numaperf bandwidth data in sysfs; set "
                  "LLAMA_TOPOLOGY=explicit:C0/H0/D0,C1/H1/D1 (package/HBM node/DDR node per socket, e.g. "
                  "explicit:0/2/0,1/3/1)");
+      else if (result == 1)
+        snprintf(err, err_size,
+                 "cannot classify memory-only NUMA nodes: no numaperf bandwidth data in sysfs; set "
+                 "LLAMA_TOPOLOGY=explicit:C0/H0/D0,C1/H1/D1,... with one triple package/HBM node/DDR node per domain "
+                 "(%d on this machine), e.g. " EXPLICIT_DOMAINS_EXAMPLE,
+                 m->ndom);
+      if (result == 1)
         status = -1;
-      }
       t->classification = CLASS_NUMAPERF;
     }
   }
@@ -469,14 +586,17 @@ int numa_discover(Topology *t, const NumaInputs *in, char *err, size_t err_size)
       t->mems_allowed[n / (8 * sizeof(unsigned long))] |= 1ul << (n % (8 * sizeof(unsigned long)));
   format_list(m->mems, MAX_NODES, t->mems_allowed_list, sizeof(t->mems_allowed_list));
 
+  t->clustering = m->per_pkg == 4 ? CLUSTERING_SNC4 : m->per_pkg == 2 ? CLUSTERING_SNC2 : CLUSTERING_QUADRANT;
   for (int p = 0; p < m->npkgs; p++) {
     int count = 0;
     for (int c = 0; c < MAX_CPUS; c++)
       count += m->cpu_online[c] && m->cpu_rep[c] && m->cpu_pkg[c] == m->pkgs[p];
     if (!count)
       continue; /* this job has no CPU in this socket */
-    SocketTopo *s = &t->socket[t->nsockets++];
-    int d = m->pkg_ddr[p], h = m->pkg_hbm[p];
+    int index = t->nsockets++;
+    SocketTopo *s = &t->socket[index];
+    /* A socket has its own DDR and HBM node only when its package is one domain (Quadrant). */
+    int single = m->per_pkg == 1, d = single ? m->dom_ddr[p] : -1, h = single ? m->dom_hbm[p] : -1;
     *s = (SocketTopo){.package = m->pkgs[p],
                       .ncpus = count,
                       .cpus = calloc((size_t)count, sizeof(int)),
@@ -485,10 +605,33 @@ int numa_discover(Topology *t, const NumaInputs *in, char *err, size_t err_size)
                       .ddr_allowed = d < 0 || m->mems[d],
                       .hbm_allowed = h < 0 || m->mems[h],
                       .ddr_bytes = d >= 0 ? m->node[d].mem_total : 0,
-                      .hbm_bytes = h >= 0 ? m->node[h].mem_total : 0};
+                      .hbm_bytes = h >= 0 ? m->node[h].mem_total : 0,
+                      .first_domain = t->ndomains};
     for (int c = 0, i = 0; c < MAX_CPUS; c++)
       if (m->cpu_online[c] && m->cpu_rep[c] && m->cpu_pkg[c] == m->pkgs[p])
         s->cpus[i++] = c;
+    for (int k = p * m->per_pkg; k < (p + 1) * m->per_pkg; k++) {
+      int node = m->dom_ddr[k], hbm = m->dom_hbm[k], cores = 0;
+      for (int c = 0; c < MAX_CPUS; c++)
+        cores += m->cpu_online[c] && m->cpu_rep[c] && m->cpu_node[c] == node;
+      if (!cores)
+        continue; /* this job has no CPU in this domain */
+      DomainTopo *domain = &t->domain[t->ndomains++];
+      s->ndomains++;
+      *domain = (DomainTopo){.package = m->pkgs[p],
+                             .socket = index,
+                             .ddr_node = node,
+                             .hbm_node = hbm,
+                             .ncpus = cores,
+                             .cpus = calloc((size_t)cores, sizeof(int)),
+                             .ddr_allowed = m->mems[node],
+                             .hbm_allowed = hbm < 0 || m->mems[hbm],
+                             .ddr_bytes = m->node[node].mem_total,
+                             .hbm_bytes = hbm >= 0 ? m->node[hbm].mem_total : 0};
+      for (int c = 0, i = 0; c < MAX_CPUS; c++)
+        if (m->cpu_online[c] && m->cpu_rep[c] && m->cpu_node[c] == node)
+          domain->cpus[i++] = c;
+    }
   }
   free(m);
   if (!t->nsockets) {
@@ -501,6 +644,8 @@ int numa_discover(Topology *t, const NumaInputs *in, char *err, size_t err_size)
 void numa_topology_free(Topology *t) {
   for (int s = 0; s < 2; s++)
     free(t->socket[s].cpus);
+  for (int k = 0; k < TOPOLOGY_DOMAINS_MAX; k++)
+    free(t->domain[k].cpus);
   free(t->mems_allowed);
   memset(t, 0, sizeof(*t));
 }
@@ -522,6 +667,11 @@ int numa_check_placement(const Topology *t, int sockets, const char *placement, 
     int node = hbm ? k->hbm_node : k->ddr_node, allowed = hbm ? k->hbm_allowed : k->ddr_allowed;
     if (t->classification == CLASS_VIRTUAL)
       FAIL("placement %s needs real NUMA nodes, but the topology is virtual", placement);
+    if (t->clustering != CLUSTERING_QUADRANT)
+      FAIL("placement %s requested but socket %d (package %d) has %d memory domains (sub-NUMA clustering, %s): "
+           "there is no %s node per socket, placement is per domain",
+           placement, s, k->package, clustering_domains(t->clustering), numa_clustering_name(t->clustering),
+           hbm ? "HBM" : "DDR");
     if (node < 0)
       FAIL("placement %s requested but socket %d (package %d) has no %s node (classification: %s)", placement, s,
            k->package, hbm ? "HBM" : "DDR", numa_class_name(t->classification));
@@ -529,6 +679,29 @@ int numa_check_placement(const Topology *t, int sockets, const char *placement, 
       FAIL("placement %s requested but node %d (socket %d %s) is not in this job's allowed memory nodes (%s)",
            placement, node, s, hbm ? "HBM" : "DDR", t->mems_allowed_list);
   }
+  return 0;
+}
+
+int numa_check_domain_placement(const Topology *t, int domain, const char *placement, char *err, size_t err_size) {
+  if (!placement || !*placement)
+    placement = "file";
+  if (strcmp(placement, "file") && strcmp(placement, "ddr") && strcmp(placement, "hbm"))
+    FAIL("invalid placement '%s': expected file, ddr or hbm", placement);
+  if (domain < 0 || domain >= t->ndomains)
+    FAIL("invalid domain %d: this job has allowed CPUs in %d domain(s)", domain, t->ndomains);
+  if (!strcmp(placement, "file"))
+    return 0;
+  int hbm = !strcmp(placement, "hbm");
+  const DomainTopo *k = &t->domain[domain];
+  int node = hbm ? k->hbm_node : k->ddr_node, allowed = hbm ? k->hbm_allowed : k->ddr_allowed;
+  if (t->classification == CLASS_VIRTUAL)
+    FAIL("placement %s needs real NUMA nodes, but the topology is virtual", placement);
+  if (node < 0)
+    FAIL("placement %s requested but domain %d (node %d, package %d) has no %s node (classification: %s)", placement,
+         domain, k->ddr_node, k->package, hbm ? "HBM" : "DDR", numa_class_name(t->classification));
+  if (!allowed)
+    FAIL("placement %s requested but node %d (domain %d %s) is not in this job's allowed memory nodes (%s)", placement,
+         node, domain, hbm ? "HBM" : "DDR", t->mems_allowed_list);
   return 0;
 }
 

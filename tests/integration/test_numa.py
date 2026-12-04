@@ -63,8 +63,9 @@ class TopologyTests(unittest.TestCase):
         message = self.probe(self.cache, '--placement', 'hbm', success=False)
         self.assertIn('no HBM node', message)
 
-    def test_snc_and_more_than_two_sockets_are_rejected(self):
-        self.assertIn('sub-NUMA', self.probe(self.snc, success=False))
+    def test_snc_is_accepted_and_more_than_two_sockets_are_rejected(self):
+        t = self.probe(self.snc)
+        self.assertEqual((t['clustering'], t['nsockets'], t['ndomains']), ('snc4', 2, 8))
         self.assertIn('more than two sockets', self.probe(fx.build(Path(self.temp.name)/'four', packages=4, cores=2,
                                                                   hbm=()), success=False))
 
@@ -148,6 +149,224 @@ class TopologyTests(unittest.TestCase):
         (broken/'devices/system/node/node1/distance').unlink()
         self.assertIn('cannot read', self.probe(broken, success=False))
         self.assertIn('cannot read', self.probe(Path(self.temp.name)/'absent', success=False))
+
+    def test_quadrant_domains_are_the_sockets(self):
+        for sysfs, args in [(self.flat, ()), (self.cache, ()), (self.flat, ('--cpus', '60-70')),
+                            (self.flat, ('--mems', '0,1,2'))]:
+            with self.subTest(sysfs=sysfs.name, args=args):
+                t = self.probe(sysfs, *args)
+                self.assertEqual((t['clustering'], t['ndomains']), ('quadrant', t['nsockets']))
+                for index, (socket, domain) in enumerate(zip(t['sockets'], t['domains'])):
+                    self.assertEqual((socket['ndomains'], socket['first_domain'], domain['socket']), (1, index, index))
+                    for key in ('package', 'ncpus', 'cpus', 'ddr_node', 'hbm_node', 'ddr_allowed', 'hbm_allowed',
+                                'ddr_bytes', 'hbm_bytes'):
+                        self.assertEqual(domain[key], socket[key], key)
+
+
+class SncTests(unittest.TestCase):
+    """Flat/SNC4 and SNC4 Cache mode on the modelled trees of sysfs_fixtures.snc4_flat; the expectations come from
+    fx.SNC4_DOMAINS, so a captured tree and its table can replace the model."""
+    PERMUTATION = (3, 1, 0, 2, 7, 4, 6, 5)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        root = Path(cls.temp.name)
+        cls.flat = fx.snc4_flat(root / 'flat')
+        cls.no_numaperf = fx.snc4_flat(root / 'no-numaperf', numaperf=False)
+        cls.socket_hmat = fx.snc4_flat(root / 'socket-hmat', initiators='socket')
+        cls.tie = fx.snc4_flat(root / 'tie', initiators='socket', hbm_local=14)
+        cls.permuted = fx.snc4_flat(root / 'permuted', hbm_order=cls.PERMUTATION)
+        cls.permuted_socket = fx.snc4_flat(root / 'permuted-socket', hbm_order=cls.PERMUTATION, initiators='socket')
+        cls.permuted_no_numaperf = fx.snc4_flat(root / 'permuted-no-numaperf', hbm_order=cls.PERMUTATION,
+                                                numaperf=False)
+        cls.smt = fx.snc4_flat(root / 'smt', smt=2)
+        cls.cache = fx.snc4_cache(root / 'cache')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    probe = TopologyTests.probe
+
+    @staticmethod
+    def expected(hbm_order=None):
+        """(package, ddr_node, hbm_node, cpus) per domain from the table, with the HBM numbering permuted."""
+        out = []
+        for package, ddr, hbm, first, cores in fx.SNC4_DOMAINS:
+            if hbm_order is not None:
+                hbm = 8 + hbm_order[ddr]
+            out.append((package, ddr, hbm, list(range(first, first + cores))))
+        return out
+
+    @staticmethod
+    def explicit(pairs):
+        return 'explicit:' + ','.join(f'{package}/{hbm}/{ddr}' for package, ddr, hbm, _ in pairs)
+
+    def domains(self, t):
+        return [(d['package'], d['ddr_node'], d['hbm_node'], d['cpus']) for d in t['domains']]
+
+    def test_flat_numaperf_pairs_every_domain_with_its_hbm_node(self):
+        t = self.probe(self.flat)
+        self.assertEqual((t['classification'], t['clustering']), ('numaperf', 'snc4'))
+        self.assertEqual((t['nsockets'], t['ndomains'], t['max_node']), (2, 8, 15))
+        self.assertEqual(self.domains(t), self.expected())
+        self.assertEqual([d['socket'] for d in t['domains']], [0] * 4 + [1] * 4)
+        gib = fx.GIB * 1024
+        for d in t['domains']:
+            self.assertEqual((d['ddr_bytes'], d['hbm_bytes']), (fx.SNC4_GIB['ddr'] * gib, fx.SNC4_GIB['hbm'] * gib))
+            self.assertTrue(d['ddr_allowed'] and d['hbm_allowed'])
+        # The socket view has no node of its own: a socket spans four domains.
+        for index, s in enumerate(t['sockets']):
+            self.assertEqual(s['cpus'], list(range(56 * index, 56 * index + 56)))
+            self.assertEqual((s['ddr_node'], s['hbm_node'], s['ndomains'], s['first_domain']), (-1, -1, 4, 4 * index))
+        for placement in ('hbm', 'ddr'):
+            with self.subTest(placement=placement):
+                message = self.probe(self.flat, '--sockets', 2, '--placement', placement, success=False)
+                self.assertIn('4 memory domains (sub-NUMA clustering, snc4)', message)
+                self.assertIn('placement is per domain', message)
+        self.probe(self.flat, '--sockets', 2, '--placement', 'file')
+        for domain in range(8):
+            self.probe(self.flat, '--domain', domain, '--placement', 'hbm')
+            self.probe(self.flat, '--domain', domain, '--placement', 'ddr')
+        self.assertIn('invalid domain 8', self.probe(self.flat, '--domain', 8, '--placement', 'hbm', success=False))
+
+    def test_missing_numaperf_needs_the_explicit_map(self):
+        message = self.probe(self.no_numaperf, success=False)
+        self.assertIn('explicit:C0/H0/D0,C1/H1/D1', message)
+        self.assertIn('one triple package/HBM node/DDR node per domain (8 on this machine)', message)
+        t = self.probe(self.no_numaperf, '--topology', self.explicit(self.expected()))
+        self.assertEqual((t['classification'], t['clustering']), ('explicit', 'snc4'))
+        self.assertEqual(self.domains(t), self.expected())
+        self.probe(self.no_numaperf, '--topology', self.explicit(self.expected()), '--domain', 7, '--placement', 'hbm')
+
+    def test_explicit_map_is_checked_against_the_machine(self):
+        good = self.expected()
+
+        def spec(**change):
+            pairs = [list(p) for p in good]
+            for index, (package, ddr, hbm) in change.items():
+                pairs[int(index[1:])][:3] = [package, ddr, hbm]
+            return self.explicit(pairs)
+
+        for topology, text in [(spec(d0=(0, 4, 8)), 'node 4 is not a CPU-bearing DDR node of package 0'),
+                               (spec(d0=(1, 0, 8)), 'node 0 is not a CPU-bearing DDR node of package 1'),
+                               (spec(d1=(0, 0, 9)), 'node 0 is in two triples'),
+                               (spec(d1=(0, 1, 8)), 'node 8 is in two triples'),
+                               (spec(d0=(0, 0, 1)), 'node 1 is not an online CPU-less'),
+                               (spec(d0=(0, 0, 9), d1=(0, 1, 8)), 'node 0 is not nearer to HBM node 9 than to node 8'),
+                               (spec(d0=(0, 0, 12), d4=(1, 4, 8)), 'not nearer'),
+                               ('explicit:0/8/0,1/12/4', 'describes 2 domain(s) but the machine has 8'),
+                               ('explicit:0/8/0;0/9/1', 'expected a comma between triples'),
+                               ('explicit:nonsense', 'invalid explicit topology'),
+                               (spec(d0=(5, 0, 8)), 'package 5 does not exist')]:
+            with self.subTest(topology=topology):
+                self.assertIn(text, self.probe(self.no_numaperf, '--topology', topology, success=False))
+        message = self.probe(self.no_numaperf, '--topology', 'explicit:nonsense', success=False)
+        self.assertIn('one triple package/hbm node/ddr node per domain', message)
+        self.assertIn('more than 16 triples', self.probe(self.no_numaperf, '--topology',
+                                                         'explicit:' + ','.join(['0/8/0'] * 17), success=False))
+
+    def test_socket_level_initiators_are_paired_by_distance(self):
+        t = self.probe(self.socket_hmat)
+        self.assertEqual(t['classification'], 'numaperf')
+        self.assertEqual(self.domains(t), self.expected())
+        message = self.probe(self.tie, success=False)
+        self.assertIn('equally near (SLIT distance 14)', message)
+        self.assertIn('LLAMA_TOPOLOGY=explicit:', message)
+        self.assertIn('one triple package/HBM node/DDR node per domain', message)
+
+    def test_permuted_hbm_numbering_follows_the_machine_not_the_ids(self):
+        expected = self.expected(self.PERMUTATION)
+        self.assertNotEqual(expected, self.expected())
+        for sysfs in (self.permuted, self.permuted_socket):
+            with self.subTest(sysfs=sysfs.name):
+                self.assertEqual(self.domains(self.probe(sysfs)), expected)
+        t = self.probe(self.permuted_no_numaperf, '--topology', self.explicit(expected))
+        self.assertEqual(self.domains(t), expected)
+        # HBM = DDR + 8 is wrong on this machine, and the distances say so.
+        self.assertIn('not nearer', self.probe(self.permuted_no_numaperf, '--topology', self.explicit(self.expected()),
+                                               success=False))
+
+    def test_smt_keeps_one_cpu_per_core(self):
+        t = self.probe(self.smt)
+        self.assertEqual(self.domains(t), self.expected())
+        self.assertEqual([d['ncpus'] for d in t['domains']], [14] * 8)
+        t = self.probe(self.smt, '--cpus', '112-125')                  # the siblings of domain 0's cores
+        self.assertEqual((t['ndomains'], t['domains'][0]['ddr_node'], t['domains'][0]['cpus']),
+                         (1, 0, list(range(112, 126))))
+
+    def test_cache_mode_has_ddr_only_domains(self):
+        t = self.probe(self.cache)
+        self.assertEqual((t['classification'], t['clustering'], t['ndomains']), ('ddr-only', 'snc4', 8))
+        self.assertEqual([(d['package'], d['ddr_node'], d['hbm_node'], d['ncpus']) for d in t['domains']],
+                         [(i // 4, i, -1, 14) for i in range(8)])
+        self.probe(self.cache, '--domain', 3, '--placement', 'ddr')
+        self.assertIn('domain 3 (node 3, package 0) has no HBM node',
+                      self.probe(self.cache, '--domain', 3, '--placement', 'hbm', success=False))
+
+    def test_job_confined_to_a_socket_or_a_node(self):
+        t = self.probe(self.flat, '--cpus', '0-55')
+        self.assertEqual((t['nsockets'], t['ndomains'], t['clustering']), (1, 4, 'snc4'))
+        self.assertEqual((t['sockets'][0]['ndomains'], t['sockets'][0]['first_domain']), (4, 0))
+        self.assertEqual(self.domains(t), self.expected()[:4])
+        t = self.probe(self.flat, '--cpus', '0-13', '--mems', '0,8')
+        self.assertEqual((t['nsockets'], t['ndomains'], t['clustering']), (1, 1, 'snc4'))
+        self.assertEqual(self.domains(t), self.expected()[:1])
+        self.probe(self.flat, '--cpus', '0-13', '--mems', '0,8', '--domain', 0, '--placement', 'hbm')
+        t = self.probe(self.flat, '--cpus', '60-70')                   # two domains of the second socket only
+        self.assertEqual([(d['socket'], d['ddr_node'], d['cpus']) for d in t['domains']],
+                         [(0, 4, list(range(60, 70))), (0, 5, [70])])
+        self.assertEqual((t['sockets'][0]['package'], t['sockets'][0]['ndomains']), (1, 2))
+
+    def test_hbm_node_outside_the_allowed_memory_nodes(self):
+        t = self.probe(self.flat, '--mems', '0-7,8-14')
+        self.assertEqual([d['hbm_allowed'] for d in t['domains']], [True] * 7 + [False])
+        self.assertEqual(t['domains'][7]['hbm_node'], 15)
+        message = self.probe(self.flat, '--mems', '0-7,8-14', '--domain', 7, '--placement', 'hbm', success=False)
+        self.assertIn('node 15 (domain 7 HBM)', message)
+        self.assertIn('allowed memory nodes (0-14)', message)
+        self.probe(self.flat, '--mems', '0-7,8-14', '--domain', 7, '--placement', 'ddr')
+        self.probe(self.flat, '--mems', '0-7,8-14', '--domain', 6, '--placement', 'hbm')
+
+    def test_virtual_domains(self):
+        for shape, sockets, clustering in [('2x4x2', 2, 'snc4'), ('1x4x2', 1, 'snc4'), ('2x2x3', 2, 'snc2'),
+                                           ('2x1x3', 2, 'quadrant')]:
+            with self.subTest(shape=shape):
+                per, threads = int(shape.split('x')[1]), int(shape.split('x')[2])
+                t = self.probe(self.flat, '--topology', 'virtual:' + shape)
+                self.assertEqual((t['classification'], t['clustering']), ('virtual', clustering))
+                self.assertEqual((t['nsockets'], t['ndomains']), (sockets, sockets * per))
+                self.assertEqual([(s['ncpus'], s['ndomains'], s['first_domain'], s['ddr_node']) for s in t['sockets']],
+                                 [(per * threads, per, per * i, -1) for i in range(sockets)])
+                self.assertEqual([(d['socket'], d['ncpus'], d['cpus'], d['ddr_node'], d['hbm_node'])
+                                  for d in t['domains']],
+                                 [(i // per, threads, None, -1, -1) for i in range(sockets * per)])
+        t = self.probe(self.flat, '--topology', 'virtual:2x3')
+        self.assertEqual((t['clustering'], t['ndomains'], [d['ncpus'] for d in t['domains']]), ('quadrant', 2, [3, 3]))
+        self.assertIn('needs real NUMA nodes', self.probe(self.flat, '--topology', 'virtual:2x4x2', '--domain', 0,
+                                                          '--placement', 'hbm', success=False))
+        for bad in ('virtual:2x3x2', 'virtual:3x4x2', 'virtual:0x4x2', 'virtual:2x4x0', 'virtual:2x0x2',
+                    'virtual:2x4x2x', 'virtual:2x4x', 'virtual:x4x2', 'virtual:2x4x600000000'):
+            with self.subTest(bad=bad):
+                message = self.probe(self.flat, '--topology', bad, success=False)
+                self.assertIn('invalid virtual topology', message)
+                self.assertIn('virtual:SxT', message)
+                self.assertIn('virtual:PxDxT', message)
+
+    def test_unsupported_clustering_is_refused(self):
+        root = Path(self.temp.name)
+        three = shutil.copytree(self.cache, root / 'three')        # package 0: nodes 0, 1 and 3 (node 2 loses its CPUs)
+        (three/'devices/system/node/node2/cpulist').write_text('\n')
+        (three/'devices/system/node/node3/cpulist').write_text('28-55\n')
+        self.assertIn('package 0 has 3 CPU-bearing NUMA nodes', self.probe(three, success=False))
+        mixed = shutil.copytree(self.cache, root / 'mixed')        # package 0: one node; package 1: four
+        (mixed/'devices/system/node/node0/cpulist').write_text('0-55\n')
+        for n in (1, 2, 3):
+            (mixed/f'devices/system/node/node{n}/cpulist').write_text('\n')
+        message = self.probe(mixed, success=False)
+        self.assertIn('package 0 has 1 CPU-bearing NUMA nodes but package 1 has 4', message)
+        self.assertIn('mixed clustering', message)
 
 
 class RegionTests(unittest.TestCase):
@@ -261,6 +480,7 @@ class DefaultTests(unittest.TestCase):
         cls.cache = fx.cache(root / 'cache')
         cls.no_numaperf = fx.flat(root / 'no-numaperf', numaperf=False)
         cls.one = fx.build(root / 'one', packages=1, hbm=(1,))
+        cls.snc4 = fx.snc4_flat(root / 'snc4')
 
     @classmethod
     def tearDownClass(cls):
@@ -288,6 +508,11 @@ class DefaultTests(unittest.TestCase):
                               ({'LLAMA_TOPOLOGY': 'virtual:2x2'}, (1, 'file'))):
             with self.subTest(env=env):
                 self.assertEqual(self.defaults(self.flat, **env), expected)
+
+    def test_snc4_runs_one_socket_from_the_file(self):
+        # Placement is per domain on SNC4, so no socket has an HBM node: the defaults keep today's one-socket run.
+        self.assertEqual(self.defaults(self.snc4), (1, 'file'))
+        self.assertEqual(self.defaults(self.snc4, LLAMA_TOPOLOGY='virtual:2x4x2'), (1, 'file'))
 
 
 class RealMachineTests(unittest.TestCase):

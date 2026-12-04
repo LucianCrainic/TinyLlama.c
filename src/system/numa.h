@@ -9,23 +9,48 @@
  * memory-only: that needs numaperf data or an explicit map. */
 typedef enum {
   CLASS_NUMAPERF, /* HBM nodes identified from /sys/.../access0/initiators bandwidth */
-  CLASS_EXPLICIT, /* LLAMA_TOPOLOGY=explicit:C0/H0/D0,C1/H1/D1 */
-  CLASS_VIRTUAL,  /* LLAMA_TOPOLOGY=virtual:SxT: fake unpinned sockets, no nodes */
+  CLASS_EXPLICIT, /* LLAMA_TOPOLOGY=explicit:C0/H0/D0,C1/H1/D1, one triple per domain */
+  CLASS_VIRTUAL,  /* LLAMA_TOPOLOGY=virtual:SxT or virtual:PxDxT: fake unpinned sockets and domains, no nodes */
   CLASS_DDR_ONLY  /* no CPU-less memory node exists, so there is nothing to classify */
 } TopologyClass;
+
+/* CPU-bearing NUMA nodes per package, a property of the whole machine (BIOS clustering). */
+typedef enum {
+  CLUSTERING_QUADRANT, /* one CPU-bearing node per package (also Hemisphere and All2All) */
+  CLUSTERING_SNC2,     /* two */
+  CLUSTERING_SNC4      /* four */
+} Clustering;
+
+enum { TOPOLOGY_DOMAINS_MAX = 16 };
+
+/* A memory domain: one CPU-bearing node with this job's cores in it, its DDR (the node itself) and its nearest HBM
+ * node. On a Quadrant machine a domain is its socket; SNC4 has four per package. */
+typedef struct {
+  int package;            /* physical_package_id; -1 for virtual domains */
+  int socket;             /* index of its socket in Topology.socket[] */
+  int ddr_node, hbm_node; /* the CPU-bearing node and its HBM node; -1 when absent (and when virtual) */
+  int ncpus;
+  int *cpus;                    /* allowed physical cores, one CPU per core, ascending; NULL when virtual */
+  int ddr_allowed, hbm_allowed; /* node is in this job's allowed memory set (1 when virtual or absent) */
+  size_t ddr_bytes, hbm_bytes;  /* node MemTotal, informational */
+} DomainTopo;
 
 typedef struct {
   int package; /* physical_package_id; -1 for virtual sockets */
   int ncpus;
-  int *cpus;                    /* allowed physical cores, one CPU per core, ascending; NULL when virtual */
-  int ddr_node, hbm_node;       /* -1 when absent */
+  int *cpus;              /* allowed physical cores, one CPU per core, ascending; NULL when virtual */
+  int ddr_node, hbm_node; /* -1 when absent, and when the package has more than one domain (placement is per domain) */
   int ddr_allowed, hbm_allowed; /* node is in this job's allowed memory set (1 when virtual or absent) */
   size_t ddr_bytes, hbm_bytes;  /* node MemTotal, informational */
+  int ndomains, first_domain;   /* this socket's domains are domain[first_domain .. first_domain + ndomains) */
 } SocketTopo;
 
 typedef struct {
   int nsockets; /* sockets that own at least one allowed CPU */
   SocketTopo socket[2];
+  int ndomains; /* domains that own at least one allowed CPU, socket-major, then by node id */
+  DomainTopo domain[TOPOLOGY_DOMAINS_MAX];
+  Clustering clustering;
   int max_node; /* highest possible node id, for mbind masks; -1 when virtual */
   size_t mems_words;
   unsigned long *mems_allowed;      /* bitmask of allowed nodes, mems_words words sized from the possible nodes */
@@ -38,7 +63,8 @@ typedef struct {
  * every online node. Tests substitute fixtures here. */
 typedef struct {
   const char *sysfs_root;   /* replaces "/sys" */
-  const char *spec;         /* LLAMA_TOPOLOGY: auto | virtual:SxT | explicit:C0/H0/D0,C1/H1/D1 (C = package id) */
+  const char *spec;         /* LLAMA_TOPOLOGY: auto | virtual:SxT | virtual:PxDxT | explicit:C0/H0/D0,C1/H1/D1,...
+                             * (C = package id, one triple per domain) */
   const char *allowed_cpus; /* cpu list, e.g. "0-55" */
   const char *allowed_mems; /* node list, e.g. "0,2" */
 } NumaInputs;
@@ -46,9 +72,13 @@ typedef struct {
 /* Returns 0, or -1 with a message in `err`. */
 int numa_discover(Topology *t, const NumaInputs *in, char *err, size_t err_size);
 void numa_topology_free(Topology *t);
-/* Whether `sockets` (1 or 2) sockets can run with `placement` (file|ddr|hbm; NULL = file). */
+/* Whether `sockets` (1 or 2) sockets can run with `placement` (file|ddr|hbm; NULL = file). With more than one domain
+ * per package there is no per-socket node, so ddr and hbm fail: placement is per domain. */
 int numa_check_placement(const Topology *t, int sockets, const char *placement, char *err, size_t err_size);
+/* The same checks for one domain (an index into Topology.domain[]). */
+int numa_check_domain_placement(const Topology *t, int domain, const char *placement, char *err, size_t err_size);
 const char *numa_class_name(TopologyClass c);
+const char *numa_clustering_name(Clustering c);
 
 /* Discovered once, before any pinning, from LLAMA_TOPOLOGY and the job's real affinity
  * and allowed memory nodes; fails the process on error. Call before threads are created. */
