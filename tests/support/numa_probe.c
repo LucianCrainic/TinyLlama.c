@@ -1,7 +1,8 @@
 /* Dump the discovered topology as JSON; used by tests (sysfs fixtures) and by the cluster check (real machine).
  *   numa_probe                          real /sys, real affinity and allowed nodes, LLAMA_TOPOLOGY
  *   numa_probe --sysfs ROOT [--topology SPEC] [--cpus LIST] [--mems LIST]
- *   either form: [--sockets N] [--placement file|ddr|hbm] checks that the layout can run
+ *   either form: [--sockets N] [--placement file|ddr|hbm] checks that the layout can run;
+ *                [--domain N] --placement P checks domain N (an index into "domains") instead
  *   numa_probe --defaults 1             the engine's socket count and placement for this environment (LLAMA_SYSFS_ROOT
  *                                       stands in for /sys), as {"sockets": N, "placement": "..."} */
 #include "model/loader.h"
@@ -39,9 +40,23 @@ static void print_topology(const Topology *t) {
     else
       printf("null");
     printf(", \"ddr_node\": %d, \"hbm_node\": %d, \"ddr_allowed\": %s, \"hbm_allowed\": %s, \"ddr_bytes\": %zu, "
-           "\"hbm_bytes\": %zu}%s\n",
+           "\"hbm_bytes\": %zu, \"ndomains\": %d, \"first_domain\": %d}%s\n",
            k->ddr_node, k->hbm_node, k->ddr_allowed ? "true" : "false", k->hbm_allowed ? "true" : "false", k->ddr_bytes,
-           k->hbm_bytes, s + 1 < t->nsockets ? "," : "");
+           k->hbm_bytes, k->ndomains, k->first_domain, s + 1 < t->nsockets ? "," : "");
+  }
+  printf("  ],\n  \"clustering\": \"%s\",\n  \"ndomains\": %d,\n  \"domains\": [\n",
+         numa_clustering_name(t->clustering), t->ndomains);
+  for (int d = 0; d < t->ndomains; d++) {
+    const DomainTopo *k = &t->domain[d];
+    printf("    {\"package\": %d, \"socket\": %d, \"ddr_node\": %d, \"hbm_node\": %d, \"ncpus\": %d, \"cpus\": ",
+           k->package, k->socket, k->ddr_node, k->hbm_node, k->ncpus);
+    if (k->cpus)
+      print_list(k->cpus, k->ncpus);
+    else
+      printf("null");
+    printf(", \"ddr_allowed\": %s, \"hbm_allowed\": %s, \"ddr_bytes\": %zu, \"hbm_bytes\": %zu}%s\n",
+           k->ddr_allowed ? "true" : "false", k->hbm_allowed ? "true" : "false", k->ddr_bytes, k->hbm_bytes,
+           d + 1 < t->ndomains ? "," : "");
   }
   printf("  ]\n}\n");
 }
@@ -49,11 +64,11 @@ static void print_topology(const Topology *t) {
 int main(int argc, char **argv) {
   NumaInputs in = {0};
   const char *placement = NULL;
-  int sockets = 0, defaults = 0;
+  int sockets = 0, defaults = 0, domain = -1;
   for (int i = 1; i < argc; i += 2) {
     if (i + 1 >= argc) {
       fprintf(stderr, "usage: numa_probe [--sysfs ROOT] [--topology SPEC] [--cpus LIST] [--mems LIST] [--sockets N] "
-                      "[--placement P]\n");
+                      "[--placement P] [--domain N]\n");
       return 2;
     }
     if (!strcmp(argv[i], "--sysfs"))
@@ -68,6 +83,8 @@ int main(int argc, char **argv) {
       sockets = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "--placement"))
       placement = argv[i + 1];
+    else if (!strcmp(argv[i], "--domain"))
+      domain = atoi(argv[i + 1]);
     else if (!strcmp(argv[i], "--defaults"))
       defaults = atoi(argv[i + 1]);
     else {
@@ -98,7 +115,12 @@ int main(int argc, char **argv) {
   }
   print_topology(t);
   int status = 0;
-  if ((sockets || placement) && numa_check_placement(t, sockets ? sockets : 1, placement, err, sizeof(err))) {
+  int refused = 0;
+  if (domain >= 0)
+    refused = numa_check_domain_placement(t, domain, placement, err, sizeof(err));
+  else if (sockets || placement)
+    refused = numa_check_placement(t, sockets ? sockets : 1, placement, err, sizeof(err));
+  if (refused) {
     fprintf(stderr, "[ERROR] %s\n", err);
     status = 1;
   }

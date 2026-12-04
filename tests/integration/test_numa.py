@@ -65,7 +65,7 @@ class TopologyTests(unittest.TestCase):
 
     def test_snc_is_accepted_and_more_than_two_sockets_are_rejected(self):
         t = self.probe(self.snc)
-        self.assertEqual([(s['ddr_node'], s['hbm_node']) for s in t['sockets']], [(-1, -1)] * 2)
+        self.assertEqual((t['clustering'], t['nsockets'], t['ndomains']), ('snc4', 2, 8))
         self.assertIn('more than two sockets', self.probe(fx.build(Path(self.temp.name)/'four', packages=4, cores=2,
                                                                   hbm=()), success=False))
 
