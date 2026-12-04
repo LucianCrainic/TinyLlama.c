@@ -1974,6 +1974,9 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
   int kvl = p->head_dim * p->n_kv_heads / S;
   tp->kv_dim_local = kvl;
   size_t kv_bytes = checked_mul(checked_mul((size_t)p->n_layers, (size_t)p->seq_len), (size_t)kvl * sizeof(float));
+  /* Every rank's budget is checked before any region is reserved. */
+  for (int s = 0; s < S; s++)
+    check_budget(tp, s, &layout->rank[s], mode, kv_bytes, pack == TP_PACK_NONE ? 0 : packed_region_bytes(tp, s));
   NumaRegion *exchange_regions[RANKS];
   for (int s = 0; s < S; s++) {
     TpRank *sk = &tp->s[s];
@@ -1987,7 +1990,6 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
     region_reserve(&sk->kv_k, kv_bytes, socket, node, ROLE_KV_K, thp);
     region_reserve(&sk->kv_v, kv_bytes, socket, node, ROLE_KV_V, thp);
     size_t packed_bytes = pack == TP_PACK_NONE ? 0 : packed_region_bytes(tp, s);
-    check_budget(tp, s, &layout->rank[s], mode, kv_bytes, packed_bytes);
     if (packed_bytes) {
       region_reserve(&sk->packed, packed_bytes, socket, node, ROLE_PACKED, thp);
       sk->packed_data = sk->packed.data;
