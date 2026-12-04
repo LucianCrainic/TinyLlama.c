@@ -91,8 +91,10 @@ The engine runs one rank per memory domain on `feat/snc4-domains`, verified off 
   measured against `interleaved` and `barrier` (`LLAMA_TP_BATCH_REDUCE`).
 - **First measurements:** 8B and 70B Q8 decode and prefill at 8 domain ranks against the Quadrant results of
   [tensor-parallel.md](results/tensor-parallel.md) and [hbm-ddr-70b.md](results/hbm-ddr-70b.md).
-- **The socket unit on SNC4** (`LLAMA_TP_UNIT=socket` with `hbm`, `ddr`, `hybrid` and `hbm-only`: the control for what
-  domain ranks gain). In progress on another branch, not in this tree. <!-- socket-unit: update when merged -->
+- **The socket unit on SNC4** (`LLAMA_TP_UNIT=socket` with `hbm`, `ddr`, `hybrid` and `hbm-only`, each rank's regions
+  interleaved over its socket's nodes of the tier: the control for what domain ranks gain). Implemented and checked on
+  the fixtures; its gates, its page placement on real nodes, and its decode and prefill against 8 domain ranks need the
+  node.
 - **70B at 8 ranks** runs only with `LLAMA_PLACEMENT=hybrid` (the default path refuses it); how much that costs against
   hybrid on Quadrant is a measurement for the node.
 - **The split residual at more than two ranks** (`LLAMA_TP_RESIDUAL=split`) is refused; the design keeps it a two-rank
