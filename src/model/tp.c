@@ -2445,6 +2445,28 @@ void tp_placement_report(FILE *f) {
   fputs("]}", f);
 }
 
+int tp_placement_rank_nodes(int rank, int *nodes, int capacity) {
+  const PlacementPlan *plan = &placement_summary;
+  if (!plan->mode || rank < 0 || rank >= plan->ranks)
+    return -1;
+  int count = 0;
+  for (int i = 0; i < A_COUNT; i++) {
+    const ArenaPlan *a = &plan->arena[rank][i];
+    int seen = 0;
+    for (int j = 0; j < count; j++)
+      seen |= nodes[j] == a->node;
+    if (a->bytes && a->node >= 0 && !seen && count < capacity)
+      nodes[count++] = a->node;
+  }
+  for (int i = 1; i < count; i++)
+    for (int j = i; j > 0 && nodes[j - 1] > nodes[j]; j--) {
+      int swap = nodes[j];
+      nodes[j] = nodes[j - 1];
+      nodes[j - 1] = swap;
+    }
+  return count;
+}
+
 static void placement_reserve(Tp *tp) {
   for (int s = 0; s < tp->ranks; s++)
     for (int i = 0; i < A_COUNT; i++) {
