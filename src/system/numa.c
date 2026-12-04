@@ -520,8 +520,12 @@ static int discover_virtual(Topology *t, const char *shape, char *err, size_t er
     if (sscanf(shape, "%dx%d%n", &packages, &threads, &used) != 2 || shape[used])
       used = -1;
   }
-  if (used < 0 || packages < 1 || packages > 2 || (domains != 1 && domains != 2 && domains != 4) || threads < 1 ||
-      threads > INT_MAX / domains)
+  int invalid = used < 0 || packages < 1 || packages > 2 || (domains != 1 && domains != 2 && domains != 4) ||
+                threads < 1 || threads > INT_MAX / domains;
+  const char *second = strchr(shape, 'x');
+  if (invalid && !(second && strchr(second + 1, 'x'))) /* not of the PxDxT form: the message of the SxT form alone */
+    FAIL("invalid virtual topology 'virtual:%s': expected virtual:SxT with S in 1..2 and T >= 1", shape);
+  if (invalid)
     FAIL("invalid virtual topology 'virtual:%s': expected virtual:SxT with S in 1..2 and T >= 1, or virtual:PxDxT with "
          "P in 1..2 packages, D in 1, 2 or 4 domains per package and T >= 1 threads per domain",
          shape);
