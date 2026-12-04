@@ -14,6 +14,7 @@ from fixtures import sparse_checkpoint  # noqa: E402
 import sysfs_fixtures  # noqa: E402
 
 BUILD = Path(sys.argv.pop(1)).resolve()
+ROOT = Path(__file__).resolve().parents[2]
 GIB = 1 << 30
 RANKS = 8
 SNC4_HBM = sysfs_fixtures.SNC4_GIB['hbm'] * GIB
@@ -203,6 +204,214 @@ class SparsePlanTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f'LLAMA_HBM_BUDGET_GIB leaves {56 * GIB} of {56 * GIB} (rank 0, node 2)', result.stderr)
         self.assertEqual(report['regions'], [])
+
+
+    # ---- the socket unit: each rank interleaves over the nodes of its socket's four domains -------------------------
+
+    def assert_socket_sets(self, plan, budget=4 * SNC4_BUDGET):
+        """Two ranks, rank r on socket r with HBM nodes 8 + 4r .. 11 + 4r and DDR nodes 4r .. 3 + 4r; `node` is the
+        first node of the set; every arena carries its rank's set of its tier; every rank's HBM budget is `budget`."""
+        sets = {(r, t): [4 * r + i + (8 if t == 'hbm' else 0) for i in range(4)]
+                for r in range(2) for t in ('hbm', 'ddr')}
+        nodes = plan['nodes']
+        self.assertEqual(sorted((n['rank'], n['socket'], n['tier'], n['node'], tuple(n['nodes'])) for n in nodes),
+                         sorted((r, r, t, s[0], tuple(s)) for (r, t), s in sets.items()))
+        self.assertEqual({n['budget_bytes'] for n in nodes if n['tier'] == 'hbm'}, {budget})
+        self.assertTrue(plan['arenas'])
+        for arena in plan['arenas']:
+            own = sets[arena['rank'], arena['tier']]
+            self.assertEqual((arena['node'], arena['nodes'], arena['socket']), (own[0], own, arena['rank']), arena)
+
+    def socket_plan(self, shape, precision, placement, **knobs):
+        return self.plan(shape, precision, placement, LLAMA_TP_UNIT='socket', **knobs)
+
+    def test_socket_unit_plans_8b_over_the_nodes_of_each_socket(self):
+        for precision in ('fp32', 'gs64', 'gs32'):
+            for placement in ('hbm-only', 'hybrid'):
+                with self.subTest(precision=precision, placement=placement):
+                    result, report = self.socket_plan('8b', precision, placement)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn('2 ranks: 2 socket(s) x 1', result.stderr)
+                    plan = report['placement_plan']
+                    self.assertTrue(plan['admitted'])
+                    self.assertEqual(report['regions'], [])
+                    self.assert_socket_sets(plan)
+                    self.assertEqual((plan['weights_hbm_layers'], plan['kv_hbm_layers']), (32, 32))
+                    self.assertEqual({a['tier'] for a in self.packed(plan)},
+                                     {'hbm' if placement == 'hbm-only' else 'ddr'})
+
+    def test_socket_unit_plans_70b_q8_under_hybrid_and_refuses_hbm_only(self):
+        for precision in ('gs64', 'gs32'):
+            with self.subTest(precision=precision):
+                result, report = self.socket_plan('70b', precision, 'hybrid')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                plan = report['placement_plan']
+                self.assertTrue(plan['admitted'])
+                self.assert_socket_sets(plan)
+                self.assertEqual((plan['weights_hbm_layers'], plan['kv_hbm_layers']), (80, 80))
+                self.assertEqual({a['tier'] for a in self.packed(plan)}, {'ddr'})
+                for node in plan['nodes']:
+                    self.assertLessEqual(node['charged_bytes'], node['budget_bytes'], node)
+                result, report = self.socket_plan('70b', precision, 'hbm-only')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('rank 0 (socket 0) nodes 8,9,10,11 needs', result.stderr)
+                self.assertIn(f'over its {4 * SNC4_BUDGET}-byte budget: the sum of its nodes\' budgets', result.stderr)
+                self.assertIn('LLAMA_PLACEMENT=hybrid', result.stderr)
+                self.assertIn('the rank\'s DDR nodes', result.stderr)
+                self.assertFalse(report['placement_plan']['admitted'])
+                self.assertEqual(report['regions'], [])
+
+    def test_socket_unit_row_split_and_its_ddr_cores(self):
+        """LLAMA_HYBRID_SPLIT=rows under the socket unit: both weight arenas of a rank on its own sets, and
+        LLAMA_HYBRID_DDR_CORES bounded by the 56 members of a socket's team."""
+        result, report = self.socket_plan('70b', 'gs64', 'hybrid', LLAMA_HYBRID_SPLIT='rows')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = report['placement_plan']
+        self.assertEqual(plan['split'], 'rows')
+        self.assert_socket_sets(plan)
+        weights = {(a['rank'], a['tier']) for a in plan['arenas'] if a['role'] == 'weights'}
+        self.assertEqual(weights, {(r, t) for r in range(2) for t in ('hbm', 'ddr')})
+        result, report = self.socket_plan('70b', 'gs64', 'hybrid', LLAMA_HYBRID_SPLIT='rows',
+                                          LLAMA_HYBRID_DDR_CORES='55')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(report['placement_plan']['ddr_cores'], 55)
+        result, _ = self.socket_plan('70b', 'gs64', 'hybrid', LLAMA_HYBRID_SPLIT='rows', LLAMA_HYBRID_DDR_CORES='56')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('between 1 and 55 (one fewer than the threads of a socket)', result.stderr)
+
+    def test_socket_unit_explicit_budget_is_per_rank(self):
+        """LLAMA_HBM_BUDGET_GIB is the budget of the rank, not of each of its nodes; the MemTotal of the rank's nodes
+        together still bounds it."""
+        result, report = self.socket_plan('8b', 'gs64', 'hbm-only', LLAMA_HBM_BUDGET_GIB='20')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_socket_sets(report['placement_plan'], budget=20 * GIB)
+        result, report = self.socket_plan('8b', 'gs64', 'hbm-only', LLAMA_HBM_BUDGET_GIB='100')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_socket_sets(report['placement_plan'], budget=4 * SNC4_HBM)
+        result, _ = self.socket_plan('8b', 'gs64', 'hbm-only', LLAMA_HBM_BUDGET_GIB='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f'rank 0 (socket 0) nodes 8,9,10,11 needs', result.stderr)
+        self.assertIn(f'over its {GIB}-byte budget: LLAMA_HBM_BUDGET_GIB', result.stderr)
+
+    def assert_reached_reservation(self, result, report):
+        """Past every layout and budget check: the run stops at the first region it reserves, on its own nodes (on
+        macOS there is no binding at all; on Linux LLAMA_NUMA_FAULT fails the call or the fixture's nodes do not
+        exist on the host)."""
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(result.stderr, r'cannot (bind|interleave) .*NUMA nodes? \d|is not a possible node|'
+                                        r'would exceed node')
+        self.assertNotIn('LLAMA_PLACEMENT=hybrid', result.stderr)
+        self.assertEqual(report['regions'], [])
+
+    def test_socket_unit_default_hbm_path_reaches_its_reservation(self):
+        result, report = self.run_engine('8b', 'gs64', self.snc4, '-n', '1', '-i', 'hi', LLAMA_SOCKETS='2',
+                                         LLAMA_TP_UNIT='socket', LLAMA_PLACEMENT='hbm', LLAMA_NUMA_FAULT='EPERM')
+        self.assertIn('2 ranks: 2 socket(s) x 1', result.stderr)
+        self.assert_reached_reservation(result, report)
+        if sys.platform != 'linux':
+            self.assertIn('cannot interleave memory over NUMA nodes 8,9,10,11', result.stderr)
+        # 70B Q8 does not fit a socket's 56 GiB beside its packed copies: refused before reserving, naming hybrid
+        result, report = self.run_engine('70b', 'gs64', self.snc4, '-n', '1', '-i', 'hi', LLAMA_SOCKETS='2',
+                                         LLAMA_TP_UNIT='socket', LLAMA_PLACEMENT='hbm')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('rank 0 (socket 0) needs', result.stderr)
+        self.assertIn('interleaved over nodes 8,9,10,11', result.stderr)
+        self.assertIn('LLAMA_PLACEMENT=hybrid', result.stderr)
+        self.assertIn('DDR nodes 0,1,2,3', result.stderr)
+        self.assertEqual(report['regions'], [])
+
+    def test_one_rank_on_a_whole_snc4_socket_interleaves(self):
+        """One rank on all of socket 0 (no LLAMA_DOMAINS_PER_SOCKET) interleaves over its four HBM nodes and has
+        their summed budget."""
+        result, report = self.run_engine('70b', 'gs64', self.snc4, '-n', '1', '-i', 'hi', LLAMA_SOCKETS='1',
+                                         LLAMA_PLACEMENT='hbm')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f'the budget of rank 0 interleaved over nodes 8,9,10,11, the sum of its nodes\' budgets',
+                      result.stderr)
+        self.assertIn(f'leaves {4 * SNC4_BUDGET} of {4 * SNC4_BUDGET}', result.stderr)
+        self.assertEqual(report['regions'], [])
+        result, report = self.run_engine('8b', 'gs64', self.snc4, '-n', '1', '-i', 'hi', LLAMA_SOCKETS='1',
+                                         LLAMA_PLACEMENT='hbm', LLAMA_NUMA_FAULT='EPERM')
+        self.assert_reached_reservation(result, report)
+
+    # ---- the engine configurations of scripts/snc4-bringup.sbatch ---------------------------------------------------
+
+    def bringup_configurations(self):
+        """Every distinct engine configuration of the bring-up job's DRY_RUN matrix (STAGE=all): its RUN cells and
+        both sides of its compare gates, as (shape, precision, context or None, sorted knobs)."""
+        with tempfile.TemporaryDirectory() as out:
+            env = {'PATH': os.environ['PATH'], 'SLURM_JOB_ID': '1', 'ROOT': str(ROOT), 'OUT': str(Path(out)/'job'),
+                   'PYTHON': sys.executable, 'MODELS': '8b:/models/8b:/hf/8b 70b:/models/70b:/hf/70b',
+                   'DRY_RUN': '1', 'STAGE': 'all'}
+            result = subprocess.run(['bash', str(ROOT/'scripts'/'snc4-bringup.sbatch')], capture_output=True,
+                                    text=True, env=env, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        configurations = set()
+        for line in result.stdout.splitlines():
+            words = line.split()
+            if line.startswith('RUN '):
+                shape, precision = words[1].split('-')[:2]
+                context = next(w[4:] for w in words if w.startswith('ctx='))
+                knobs = line.split(' env=', 1)[1].split()
+                configurations.add((shape, precision, context, tuple(sorted(knobs))))
+            elif line.startswith('EXPECT compare-'):
+                shape, precision = Path(words[words.index('--checkpoint') + 1]).name.split('-')[:2]
+                for side in ('--env-a', '--env-b'):
+                    knobs = [words[i + 1] for i, w in enumerate(words) if w == side]
+                    configurations.add((shape, precision, None, tuple(sorted(knobs))))
+        return configurations
+
+    def test_every_bringup_configuration_is_accepted(self):
+        """Planned cells plan and are admitted (--plan-only); hbm cells pass every layout and budget check and stop at
+        their first reservation (LLAMA_NUMA_FAULT); file cells (one rank, no binding) have a layout numa_probe
+        accepts. 8B and 70B are the real shapes; int8 is Q8_0 gs 64 with the int8 packed copies of LLAMA_KERNELS=amx."""
+        configurations = self.bringup_configurations()
+        seen = set()
+        for shape, precision, context, knobs in sorted(configurations, key=str):
+            knobs = dict(k.split('=', 1) for k in knobs)
+            placement = knobs.get('LLAMA_PLACEMENT')
+            seen.add((shape, placement, knobs.get('LLAMA_TP_UNIT', 'one')))
+            with self.subTest(shape=shape, precision=precision, context=context, **knobs):
+                if placement == 'file':
+                    self.assertEqual(knobs['LLAMA_SOCKETS'], '1')
+                    result = subprocess.run([str(BUILD/'numa_probe'), '--sysfs', str(self.snc4), '--sockets', '1',
+                                             '--placement', 'file'], capture_output=True, text=True, timeout=60)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertLessEqual(int(knobs['LLAMA_THREADS']), json.loads(result.stdout)['sockets'][0]['ncpus'])
+                    continue
+                args = ['--context-length', context] if context else []
+                model = 'fp32' if precision == 'fp32' else 'gs64'
+                binary = 'run-amx-emul' if precision == 'fp32' else 'runq-amx-emul'
+                report = Path(self.temp.name)/'report.json'
+                report.unlink(missing_ok=True)
+                env = {k: v for k, v in os.environ.items() if not k.startswith('LLAMA_')}
+                env.update(knobs, LLAMA_SYSFS_ROOT=str(self.snc4))
+                if precision != 'fp32':  # the job's FP32 runs keep FP32 execution (no packed BF16 copies)
+                    env['LLAMA_KERNELS'] = 'amx'
+                if placement == 'hbm':
+                    env['LLAMA_NUMA_FAULT'] = 'EPERM'
+                    args += ['-n', '1', '-i', 'hi']
+                else:
+                    args += ['--plan-only']
+                result = subprocess.run([str(BUILD/binary), str(self.models[shape, model]), *args, '--json',
+                                         str(report)], capture_output=True, text=True, timeout=120, env=env)
+                parsed = json.loads(report.read_text())
+                if placement == 'hbm':
+                    self.assert_reached_reservation(result, parsed)
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                plan = parsed['placement_plan']
+                self.assertTrue(plan['admitted'])
+                ranks = 8 if knobs['LLAMA_TP_UNIT'] == 'domain' else 2
+                self.assertEqual({n['rank'] for n in plan['nodes']}, set(range(ranks)))
+                if knobs['LLAMA_TP_UNIT'] == 'socket':
+                    self.assert_socket_sets(plan)
+                else:
+                    self.assert_own_nodes(plan)
+        # the cells the bring-up job exists for are all in the matrix
+        for cell in (('8b', 'hbm', 'socket'), ('8b', 'hbm-only', 'socket'), ('8b', 'hbm-only', 'domain'),
+                     ('70b', 'hybrid', 'socket'), ('70b', 'hybrid', 'domain'), ('8b', 'file', 'one')):
+            self.assertIn(cell, seen)
 
 
 if __name__ == '__main__':
