@@ -770,12 +770,12 @@ static void forward_q8(Tp *tp, int s) {
  * exchange adds to every rank's residual once. K/V rows go straight into the rank's own cache, and attention reads only
  * that cache, so no cross-rank barrier is needed besides the two reductions per layer.
  *
- * LLAMA_TP_RESIDUAL=split (the sequence-parallel residual, two-rank W8A8 with the interleaved reduction): each socket
+ * LLAMA_TP_RESIDUAL=split (the sequence-parallel residual, two-rank W8A8 with the interleaved reduction): each rank
  * holds only its own rows of the residual (split_rows). It embeds them, normalizes and quantizes them before QKV and
  * W1/W3, then takes the peer's quantized rows (an all-gather of int8 rows and their scales, norm_quantize_split), so
- * both GEMMs see the full M-row input as before. Wo and W2 still produce full M x dim partials; each socket adds only
+ * both GEMMs see the full M-row input as before. Wo and W2 still produce full M x dim partials; each rank adds only
  * its own rows of them (a reduce-scatter, project_interleaved). Every row gets exactly the arithmetic of the full
- * residual, on one socket instead of two, so the logits are bitwise the same. The classifier's rows are shared at the
+ * residual, on one rank instead of two, so the logits are bitwise the same. The classifier's rows are shared at the
  * end (share_final_rows). */
 typedef struct {
   const Tp *tp;
@@ -804,7 +804,7 @@ static void embed_chunks(const void *p, int segment, int first, int last) {
   }
 }
 
-/* Rows [r0, r1) of the batch: all of them, or with LLAMA_TP_RESIDUAL=split this socket's own. */
+/* Rows [r0, r1) of the batch: all of them, or with LLAMA_TP_RESIDUAL=split this rank's own. */
 static void embed_rows(const Tp *tp, TpRank *sk, int r0, int r1) {
   EmbedJob job = {tp, sk, r0};
   int rows = r1 - r0;
@@ -829,7 +829,7 @@ static void rmsnorm_rows(const Tp *tp, float *out, const float *x, const float *
   k_rmsnorm_rows(out, x, weight, rows, tp->c.dim, tp->c.norm_eps);
 }
 
-/* The packed copy of matrix `index` (PACK_ROLES order) of layer l on this socket, or NULL. */
+/* The packed copy of matrix `index` (PACK_ROLES order) of layer l on this rank, or NULL. */
 static void *packed_copy(const TpRank *sk, int layer, int index) {
   return sk->packed_at ? sk->packed_at[(size_t)layer * 7 + (size_t)index] : NULL;
 }
@@ -883,7 +883,7 @@ static void gemm_q8_rows(const Tp *tp, const int8_t *xq, const float *xs, int k,
 }
 
 /* One product on FP32 activations: the FP32 GEMM, or in BF16 mode the same segments on the packed copies (the
- * activations are converted to BF16 into the socket's panel, as in the one-socket C5 path). */
+ * activations are converted to BF16 into the rank's panel, as in the one-rank C5 path). */
 static void gemm_f32_or_bf16(const Tp *tp, TpRank *sk, const float *a, int lda, int k, const GemmSegment *seg,
                              int count, void *const *packed, void *const *packed3) {
   if (tp->pack != TP_PACK_BF16) {
@@ -922,7 +922,7 @@ const char *tp_batch_reduce_name(void) {
   return names[batch_reduce_mode()];
 }
 
-/* LLAMA_TP_RESIDUAL: 0 full (both sockets hold every residual row), 1 split (each socket holds its own rows). */
+/* LLAMA_TP_RESIDUAL: 0 full (both ranks hold every residual row), 1 split (each rank holds its own rows). */
 static int residual_mode(void) {
   static int mode = -1;
   if (mode < 0) {
@@ -948,7 +948,7 @@ const char *tp_residual_name(void) {
 static void residual_setup(Tp *tp) {
   if (residual_mode() && tp->ranks > 2)
     fail("LLAMA_TP_RESIDUAL=split runs on two ranks, this model runs on %d: set LLAMA_TP_RESIDUAL=full", tp->ranks);
-  const char *why = tp->ranks != 2                           ? "one socket"
+  const char *why = tp->ranks != 2                           ? "one rank"
                     : !tp->quantized || tp->fp32_activations ? "it needs W8A8"
                     : !batch_reduce_mode()                   ? "LLAMA_TP_BATCH_REDUCE=barrier"
                                                              : NULL;
@@ -961,14 +961,14 @@ static void residual_setup(Tp *tp) {
     LOG(LOG_INFO, "LLAMA_TP_RESIDUAL=split: the batched forward keeps the full residual (%s)", why);
 }
 
-/* LLAMA_TP_RESIDUAL=split: socket 0 owns rows [0, cut) of an m-row batch and socket 1 rows [cut, m). The cut is the
- * multiple of 32 nearest m / 2 (ties up), so each socket owns whole 32-row blocks: the row blocks of the GEMM and of
- * the tile-order activations. It is at most m: below 32 rows socket 1 owns the whole batch, and at m = 32 socket 0
- * owns the whole batch and socket 1 none. */
-static void split_rows(int m, int socket, int *r0, int *r1) {
+/* LLAMA_TP_RESIDUAL=split: rank 0 owns rows [0, cut) of an m-row batch and rank 1 rows [cut, m). The cut is the
+ * multiple of 32 nearest m / 2 (ties up), so each rank owns whole 32-row blocks: the row blocks of the GEMM and of
+ * the tile-order activations. It is at most m: below 32 rows rank 1 owns the whole batch, and at m = 32 rank 0
+ * owns the whole batch and rank 1 none. */
+static void split_rows(int m, int rank, int *r0, int *r1) {
   int cut = (m + 32) / 64 * 32;
-  *r0 = socket ? cut : 0;
-  *r1 = socket ? m : cut;
+  *r0 = rank ? cut : 0;
+  *r1 = rank ? m : cut;
 }
 
 /* LLAMA_TP_BATCH_REDUCE=interleaved: the reduction of a W8A8 Wo/W2 partial runs inside the projection's team job. Every
@@ -1229,8 +1229,8 @@ static void copy_spans(const void *p, int worker, int workers) {
   }
 }
 
-/* RMSNorm and quantization of this socket's own rows, which the same team job also writes into the peer's xq/xs (an
- * all-gather by push), so QKV and W1/W3 run on the full M-row input on both sockets. Each worker writes the int8 values
+/* RMSNorm and quantization of this rank's own rows, which the same team job also writes into the peer's xq/xs (an
+ * all-gather by push), so QKV and W1/W3 run on the full M-row input on both ranks. Each worker writes the int8 values
  * and scales it just produced, still in its caches, with non-temporal stores, and fences them before it leaves the job
  * (k_rmsnorm_quantize_rows_tiled_mirror, k_quantize_rows_mirror). Pulling the rows after the job measured about
  * 14 GB/s: the lines are dirty in the owner's caches, and the copy was one more team job per gather. Rows start on a
@@ -1238,7 +1238,7 @@ static void copy_spans(const void *p, int worker, int workers) {
  * the padding rows of a partial last block are never stored by the GEMM. Each row's values come from its owner's
  * k_rmsnorm and k_quantize of the same residual row, the arithmetic of the full residual: xq/xs are bitwise equal.
  *
- * Order (gather g): this socket writes into the peer's buffers only once the peer published consumed >= g - 1, that is
+ * Order (gather g): this rank writes into the peer's buffers only once the peer published consumed >= g - 1, that is
  * once the peer's GEMM that read gather g - 1 (QKV or W1/W3) has joined; after the job it publishes published = g, and
  * its own GEMM starts once the peer published g. The team join orders the workers' fenced stores before the leader's
  * release. Returns 0 on abort. */
@@ -1277,14 +1277,14 @@ static int norm_quantize_split(Tp *tp, TpRank *sk, int s, const float *weight) {
   return !workers_aborted();
 }
 
-/* LLAMA_TP_RESIDUAL=split: the GEMM that read this socket's xq/xs of its latest gather (QKV or W1/W3) has joined, so
+/* LLAMA_TP_RESIDUAL=split: the GEMM that read this rank's xq/xs of its latest gather (QKV or W1/W3) has joined, so
  * the peer may write its rows of the next gather. */
 static void split_consumed(Tp *tp, TpRank *sk, int s) {
   if (tp->bsplit)
     atomic_store_explicit(&tp->consumed[s].value, sk->gathers, memory_order_release);
 }
 
-/* Before the classifier: each socket's vocabulary shard needs the final residual of the rows it classifies (the last
+/* Before the classifier: each rank's vocabulary shard needs the final residual of the rows it classifies (the last
  * row, or every row for LOGITS_ALL), some of which only the peer holds. Each socket writes the rows it owns that the
  * peer needs into the peer's residual, whose copy of those rows is dead, then publishes; the classifier reads the
  * peer's rows once the peer published. Pushing keeps the owner from waiting before its in-place final RMSNorm: its own
@@ -1315,9 +1315,9 @@ static uint64_t hash_bytes(uint64_t h, const void *p, size_t n) {
   return h;
 }
 
-/* LLAMA_TP_CHECK under LLAMA_TP_RESIDUAL=split: each residual row lives on one socket, so the sockets compare the
+/* LLAMA_TP_CHECK under LLAMA_TP_RESIDUAL=split: each residual row lives on one rank, so the ranks compare the
  * gathered input of W1/W3 instead (the m quantized rows, without the padding rows of the tile order, and their scales),
- * which must be the same bytes on both. Taken before the socket publishes that W1/W3 consumed it. */
+ * which must be the same bytes on both. Taken before the rank publishes that W1/W3 consumed it. */
 static uint64_t hash_gathered(const Tp *tp, const TpRank *sk) {
   int m = tp->bcount, dim = tp->c.dim, groups = dim / tp_group(tp, dim);
   uint64_t h = 1469598103934665603ull;
@@ -1446,7 +1446,7 @@ static void forward_batch(Tp *tp, int s) {
     if (!ok)
       return;
   }
-  /* The classifier is per row, exactly as the single-socket batch does it: only the last row for LOGITS_LAST. */
+  /* The classifier is per row, exactly as the one-rank batch does it: only the last row for LOGITS_LAST. */
   const Shard *cls = shards_find(&tp->set, T_WCLS, -1, s);
   const float *final_norm = norm_weight(tp, T_RMS_FINAL, -1, s);
   if (tp->bwant == LOGITS_ALL && tp->pack == TP_PACK_BF16) {

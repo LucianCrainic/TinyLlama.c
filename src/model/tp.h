@@ -69,11 +69,11 @@ void tp_check_placement(const TpLayout *layout, const char *placement, const cha
  * multi-rank batched W8A8 Wo and W2 partials into the residual while the projection still runs, "barrier" reduces after
  * the whole projection (the way back). Bitwise the same residual in both modes. */
 const char *tp_batch_reduce_name(void);
-/* LLAMA_TP_RESIDUAL validated, resolved once per process: "full" (the default) keeps every residual row on both sockets
- * of the batched forward; "split" (the sequence-parallel residual, two-socket W8A8 with the interleaved reduction)
- * keeps each row on one socket, all-gathers the quantized rows before QKV and W1/W3 and reduce-scatters Wo and W2.
- * Bitwise the same logits in both modes; configurations that cannot split (one socket, FP32, the barrier reduction,
- * row-split Wo/W2) keep the full residual. */
+/* LLAMA_TP_RESIDUAL validated, resolved once per process: "full" (the default) keeps every residual row on every rank
+ * of the batched forward; "split" (the sequence-parallel residual, two-rank W8A8 with the interleaved reduction)
+ * keeps each row on one rank, all-gathers the quantized rows before QKV and W1/W3 and reduce-scatters Wo and W2.
+ * Bitwise the same logits in both modes; configurations that cannot split (one rank, FP32, the barrier reduction,
+ * row-split Wo/W2) keep the full residual, and more than two ranks are refused. */
 const char *tp_residual_name(void);
 
 /* Plans the shards, reserves and loads the regions, and starts the coordinators of ranks 1 .. S - 1. The pool must
