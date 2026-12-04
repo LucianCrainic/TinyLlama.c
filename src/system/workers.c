@@ -329,21 +329,24 @@ const TeamSummary *pool_summary(int index) {
 
 /* ---- Reduction across ranks (B4) -------------------------------------------------------------------------------- */
 
-/* Per rank: the two counters the other ranks wait on, each on a line of its own, then the rank's own state. */
+/* Per rank: the counters the other ranks wait on, each on a line of its own, then the rank's own state. */
 typedef struct {
   Counter ready;    /* ready = g: the rank finished writing partial g */
-  Counter consumed; /* consumed = g: the rank finished reading every rank's partial g */
+  Counter consumed; /* consumed = g: the rank finished reading every rank's partial g (two-level: and residual) */
+  Counter summed;   /* two-level: summed = g: the rank's slice of its partial g holds its group's sum */
+  Counter updated;  /* two-level: updated = g: the rank's slice of its residual holds the reduction g */
   union {
     struct {
       unsigned issued; /* generation handed out by exchange_partial; written by the coordinator, read by its workers */
       /* Leader only: wait for the team's last partial write (barrier 1), wait for the other ranks' partials, the add,
        * the closing barrier, and the wait for a free partial buffer in exchange_partial. */
       double phase_seconds[5];
+      float *residual; /* two-level: the residual its group peers copy slices from (step 1 sets it) */
     };
     char line[64];
   };
 } RankState;
-_Static_assert(sizeof(RankState) == 3 * 64, "every RankState line is a cache line of its own");
+_Static_assert(sizeof(RankState) == 5 * 64, "every RankState line is a cache line of its own");
 
 struct Exchange {
   int elements_max, ranks, group;
@@ -530,6 +533,157 @@ void exchange_reduce_add(Exchange *e, int rank, int worker, int workers, float *
     phase[1] += t1 - tb;
     phase[2] += t2 - t1;
     phase[3] += monotonic_seconds() - t2;
+  }
+}
+
+/* Element range [*i0, *i1) of slice j of `elements` split `slices` ways: boundaries on cache lines (16 floats) of the
+ * cache-line aligned buffers, the last slice to the end; a slice may be empty. */
+static void slice_bounds(int elements, int slices, int j, size_t *i0, size_t *i1) {
+  size_t line = 64 / sizeof(float);
+  size_t a = (size_t)((long long)elements * j / slices) / line * line;
+  size_t b = j + 1 == slices ? (size_t)elements : (size_t)((long long)elements * (j + 1) / slices) / line * line;
+  *i0 = a;
+  *i1 = b;
+}
+
+/* s[0..n) = the sum of the partials p[first .. first + group) at [c0, c0 + n), left to right: s_k of the fixed order */
+static void group_sum(const float *const *p, int first, int group, float *s, size_t c0, size_t n) {
+  const float *q = p[first] + c0;
+  for (size_t j = 0; j < n; j++)
+    s[j] = q[j];
+  for (int r = first + 1; r < first + group; r++) {
+    q = p[r] + c0;
+    for (size_t j = 0; j < n; j++)
+      s[j] += q[j];
+  }
+}
+
+/* Waits for counter `which` (an offset into RankState) of the ranks first, first + step, ... (count of them) other than
+ * `rank` to reach g; 0 on abort. */
+static int wait_ranks(const Exchange *e, size_t which, int rank, int first, int step, int count, unsigned g) {
+  for (int i = 0; i < count; i++) {
+    int q = first + i * step;
+    if (q != rank && !wait_at_least((const Counter *)((const char *)&e->rank[q] + which), g))
+      return 0;
+  }
+  return 1;
+}
+
+/* LLAMA_PROFILE: adds the time since *t to *sum and restarts the lap; leader only. */
+static void lap(int timed, double *t, double *sum) {
+  if (timed) {
+    double now = monotonic_seconds();
+    *sum += now - *t;
+    *t = now;
+  }
+}
+
+void exchange_reduce_two_level(Exchange *e, int rank, int worker, int workers, float *residual, int elements) {
+  check_reduction(e, rank, worker, workers, elements);
+  if (workers_aborted())
+    return;
+  RankState *own = &e->rank[rank];
+  Team *team = e->team[rank];
+  const unsigned g = own->issued;
+  const int group = e->group, groups = e->ranks / group, k = rank / group, j = rank % group;
+  float *const *p = e->buffer[g & 1];
+  int timed = worker == 0 && atomic_load_explicit(&e->timing, memory_order_relaxed);
+  double t = timed ? monotonic_seconds() : 0.0, straggler = 0.0, wait = 0.0, work = 0.0, close = 0.0;
+  team_barrier(team); /* every worker finished writing the local partial */
+  lap(timed, &t, &straggler);
+  if (worker == 0)
+    atomic_store_explicit(&own->ready.value, g, memory_order_release);
+  size_t lo, hi;
+  slice_bounds(elements, group, j, &lo, &hi);
+  size_t w0 = lo + (hi - lo) * (size_t)worker / (size_t)workers;
+  size_t w1 = lo + (hi - lo) * (size_t)(worker + 1) / (size_t)workers;
+  enum { CHUNK = 64 };
+  float sum[CHUNK];
+  /* 1. Reduce-scatter in the group: s_k over this rank's slice, from the partials of its group only. A group peer that
+   * is ready for g has finished reduction g - 1, including its copies of this rank's residual, so the residual (and the
+   * pointer the peers copy it from) may change from here on. With one group s_k goes straight into the residual; with
+   * one rank per group s_k is the rank's own partial. */
+  if (!wait_ranks(e, offsetof(RankState, ready), rank, k * group, 1, group, g))
+    return;
+  if (worker == 0 && own->residual != residual)
+    own->residual = residual;
+  lap(timed, &t, &wait);
+  if (groups == 1 || group > 1)
+    for (size_t c0 = w0; c0 < w1; c0 += CHUNK) {
+      size_t n = w1 - c0 < CHUNK ? w1 - c0 : CHUNK;
+      group_sum((const float *const *)p, k * group, group, sum, c0, n);
+      if (groups == 1) {
+        float *x = residual + c0;
+        for (size_t i = 0; i < n; i++)
+          x[i] += sum[i];
+      } else {
+        memcpy(p[rank] + c0, sum, n * sizeof(float)); /* in place: no other rank of the group reads this slice */
+      }
+    }
+  lap(timed, &t, &work);
+  /* 2. Across the groups: the sums s_0, s_1, ... of this slice, left to right, into the residual: one remote read per
+   * element from each other group. */
+  if (groups > 1) {
+    size_t which = offsetof(RankState, ready);
+    if (group > 1) {
+      team_barrier(team);
+      if (worker == 0)
+        atomic_store_explicit(&own->summed.value, g, memory_order_release);
+      which = offsetof(RankState, summed);
+      lap(timed, &t, &close);
+    }
+    if (!wait_ranks(e, which, rank, j, group, groups, g))
+      return;
+    lap(timed, &t, &wait);
+    float total[CHUNK];
+    for (size_t c0 = w0; c0 < w1; c0 += CHUNK) {
+      size_t n = w1 - c0 < CHUNK ? w1 - c0 : CHUNK;
+      const float *q = p[j] + c0;
+      for (size_t i = 0; i < n; i++)
+        total[i] = q[i];
+      for (int m = 1; m < groups; m++) {
+        q = p[m * group + j] + c0;
+        for (size_t i = 0; i < n; i++)
+          total[i] += q[i];
+      }
+      float *x = residual + c0;
+      for (size_t i = 0; i < n; i++)
+        x[i] += total[i];
+    }
+    lap(timed, &t, &work);
+  }
+  /* 3. All-gather in the group: the other slices of the residual, copied from the ranks that computed them. */
+  if (group > 1) {
+    team_barrier(team);
+    if (worker == 0)
+      atomic_store_explicit(&own->updated.value, g, memory_order_release);
+    lap(timed, &t, &close);
+    for (int m = 0; m < group; m++) {
+      const RankState *peer = &e->rank[k * group + m];
+      if (m == j || !wait_at_least(&peer->updated, g))
+        continue;
+      lap(timed, &t, &wait);
+      size_t a, b;
+      slice_bounds(elements, group, m, &a, &b);
+      size_t c0 = a + (b - a) * (size_t)worker / (size_t)workers;
+      size_t c1 = a + (b - a) * (size_t)(worker + 1) / (size_t)workers;
+      if (c1 > c0)
+        memcpy(residual + c0, peer->residual + c0, (c1 - c0) * sizeof(float));
+      lap(timed, &t, &work);
+    }
+    if (workers_aborted())
+      return;
+  }
+  team_barrier(team); /* every worker of this rank finished reading the peers' partials and residuals */
+  if (worker == 0)
+    atomic_store_explicit(&own->consumed.value, g, memory_order_release);
+  lap(timed, &t, &close);
+  if (timed) {
+    double *phase = own->phase_seconds;
+    phase[0] += straggler;
+    phase[1] += wait;
+    phase[2] += work;
+    phase[3] += close;
   }
 }
 

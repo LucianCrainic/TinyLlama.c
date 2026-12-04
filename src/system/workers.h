@@ -59,8 +59,9 @@ int team_affinity_verified(const Team *team);
  *   s_k = ((p_{k,0}[i] + p_{k,1}[i]) + p_{k,2}[i]) + ...      left to right over the ranks of group k
  *   residual_r[i] += ((s_0 + s_1) + s_2) + ...                left to right over the groups
  * so the residual copies of all ranks stay bitwise identical. For two ranks this is residual[i] += p_0[i] + p_1[i],
- * whether they form one group or two; one rank adds its own partial. Every form is flat: each rank reads every rank's
- * whole partial.
+ * whether they form one group or two; one rank adds its own partial. The barrier, flag and block forms are flat: each
+ * rank reads every rank's whole partial. The two-level form (below) reads a slice of the group's partials and one
+ * slice sum per other group.
  * Per reduction (generation g, counted per exchange from 1), barrier form:
  *   1. the coordinator of rank r calls exchange_partial: it waits until every other rank has consumed the buffer's
  *      previous occupant (generation g - 2), then returns partial_r[g & 1] for the local projection to write;
@@ -116,10 +117,28 @@ int exchange_block_wait(const Exchange *exchange, int rank, int b);
 void exchange_add_span(const Exchange *exchange, int rank, float *residual, size_t at, int count);
 void exchange_buffers_all(const Exchange *exchange, int rank, const float **p);
 void exchange_buffers(const Exchange *exchange, int rank, const float **p0, const float **p1);
+/* Two-level form (the batched Wo/W2 after the projection, design 4.4 step 2): the same operand order, so the residual
+ * is bitwise that of the flat forms, but each rank reads the whole partial of no other rank. Group k's elements are
+ * split into `group` slices on cache-line boundaries; rank (k, j) = k * group + j owns slice j.
+ *   1. reduce-scatter in the group: rank (k, j) adds the slice of the group's partials, s_k, left to right, and stores
+ *      it in place over the same slice of its own partial (only it reads that slice of its partial in the group);
+ *   2. across the groups: it reads the slice sums of rank (m, j) of every other group m (the only cross-socket read,
+ *      one per element) and adds residual += (s_0 + s_1) + ... over its slice; with one group step 1 adds s_0 to the
+ *      residual directly, with one rank per group s_k is the rank's partial itself;
+ *   3. all-gather in the group: it copies the other slices of the residual from the residuals of its group's ranks.
+ * Called by every worker of `rank` inside a TeamFn, as exchange_reduce_add (and in its place). Every rank's `residual`
+ * must be bitwise the same before the reduction; its group peers read it after step 2, until their closing barrier.
+ * The rank may write its residual again only through a later reduction, which waits for its group peers' next partial
+ * before it writes, or after every rank finished this one (a join of all ranks, as tp.c's commands end). A partial is
+ * read by its group (step 1) and by the ranks of its slice in the other groups (step 2), both before their `consumed`,
+ * so the reuse rule of exchange_partial covers the in-place sums. A no-op after an abort. */
+void exchange_reduce_two_level(Exchange *exchange, int rank, int worker, int workers, float *residual, int elements);
 /* With timing on (LLAMA_PROFILE), the leader of each rank accumulates where its reductions spend time:
  * seconds[0] waiting for the team's last partial write (the slowest member of the rank),
  * [1] waiting for every other rank's partial, [2] adding, [3] the closing barrier, [4] waiting for a free partial
- * buffer in exchange_partial. Leader only. Read it only while no reduction is running. */
+ * buffer in exchange_partial. In the two-level form [1] holds every wait for another rank (partials, slice sums,
+ * residual slices), [2] the adds and the copies of step 3, [3] the barriers between the steps and the closing one.
+ * Leader only. Read it only while no reduction is running. */
 void exchange_set_timing(Exchange *exchange, int on);
 void exchange_timing_detail(const Exchange *exchange, int rank, double seconds[5]);
 
