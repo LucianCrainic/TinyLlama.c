@@ -89,6 +89,10 @@ const char *tp_residual_name(void);
 Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int quantized, int gs, int fp32_activations,
                       TpPack pack, int plan_only);
 void tp_placement_report(FILE *f);
+/* The HBM budget of `rank`, for the report: the plan's effective one (placement_plan.nodes[].budget_bytes, bounded by
+ * the nodes' MemTotal) when a plan exists, else placement_rank_hbm_budget as the engine recorded it at creation. -1 when
+ * neither is known. */
+int tp_rank_hbm_budget(int rank, size_t *bytes);
 /* The distinct nodes the placement plan gives the arenas of `rank`, ascending, at most `capacity`; their count, or -1
  * without a plan or for a rank it does not have. */
 int tp_placement_rank_nodes(int rank, int *nodes, int capacity);

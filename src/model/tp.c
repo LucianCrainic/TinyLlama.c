@@ -123,6 +123,15 @@ typedef struct {
 
 /* The report outlives the model. Keep only the size and placement metadata. */
 static PlacementPlan placement_summary;
+/* Without a plan, each rank's HBM budget as the engine was created with it (the report must not parse a knob again). */
+static size_t recorded_budget[RANKS];
+static int recorded_ranks;
+
+static void record_budgets(int ranks) {
+  for (int s = 0; s < ranks; s++)
+    recorded_budget[s] = placement_rank_hbm_budget(s);
+  recorded_ranks = ranks;
+}
 
 struct Tp {
   Config c;
@@ -1964,6 +1973,7 @@ Tp *tp_create_local(const Config *p, const TensorManifest *m, const WeightStore 
   kv_table_legacy(tp, sk, runmem_cache(&tp->mem, 0), runmem_cache(&tp->mem, 1));
   setup_rank(tp, 0);
   metrics.ranks = 1;
+  record_budgets(1);
   tp->logits = memory_alloc((size_t)p->vocab_size, sizeof(float), MEM_ACTIVATION);
   if (pack == TP_PACK_BF16)
     aligned_buffer_alloc(&sk->panel, k_gemm_bf16_panel_bytes(tp->rows, p->dim > p->hidden_dim ? p->dim : p->hidden_dim),
@@ -2024,6 +2034,7 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
   tp->kv_dim_local = kvl;
   size_t kv_bytes = checked_mul(checked_mul((size_t)p->n_layers, (size_t)p->seq_len), (size_t)kvl * sizeof(float));
   /* Every rank's budget is checked before any region is reserved. */
+  record_budgets(S);
   for (int s = 0; s < S; s++)
     check_budget(tp, s, &layout->rank[s], mode, kv_bytes, pack == TP_PACK_NONE ? 0 : packed_region_bytes(tp, s));
   NumaRegion *exchange_regions[RANKS];
@@ -2555,6 +2566,18 @@ void tp_placement_report(FILE *f) {
       fputc('}', f);
     }
   fputs("]}", f);
+}
+
+int tp_rank_hbm_budget(int rank, size_t *bytes) {
+  const PlacementPlan *plan = &placement_summary;
+  if (plan->mode && rank >= 0 && rank < plan->ranks) {
+    *bytes = plan->budget[rank][HBM];
+    return 0;
+  }
+  if (rank < 0 || rank >= recorded_ranks)
+    return -1;
+  *bytes = recorded_budget[rank];
+  return 0;
 }
 
 int tp_placement_rank_nodes(int rank, int *nodes, int capacity) {

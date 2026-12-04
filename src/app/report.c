@@ -152,14 +152,16 @@ static void kv_object(FILE *f) {
 
 static int region_node_bound(int node) {
   for (int i = 0; i < region_history_count(); i++)
-    if (region_history_at(i)->node == node)
+    if (region_history_at(i)->node == node || numa_node_set_has(&region_history_at(i)->interleave, node))
       return 1;
   return 0;
 }
 
 /* One record per tensor-parallel rank (tp_layout): its socket, its memory domain (an index into topology.domains, null
- * when the rank is a whole socket), its team, and the nodes its regions were bound to. Null until the layout exists
- * (metrics.ranks is set when the shard engine is created). Further per-rank fields are added to the record. */
+ * when the rank is a whole socket), its team, the nodes its regions were bound to, and its HBM budget (the plan's,
+ * bounded by the node's MemTotal, when a plan exists; else placement_rank_hbm_budget). A socket rank of a sub-NUMA node
+ * also lists the DDR and HBM nodes its regions interleave over. Null until the layout exists (metrics.ranks is set
+ * when the shard engine is created). Further per-rank fields are added to the record. */
 static void ranks_report(FILE *f) {
   if (metrics.ranks <= 0) {
     fputs("null", f);
@@ -199,14 +201,23 @@ static void ranks_report(FILE *f) {
       fprintf(f, "%d", rank->hbm_node);
     else
       fputs("null", f);
-    /* The rank's own nodes that at least one of its regions was bound to, ascending. */
+    /* The rank's own nodes that at least one of its regions was bound to (or interleaved over), ascending. */
     fputs(", \"bound_nodes\": [", f);
-    int own[2] = {rank->ddr_node, rank->hbm_node}, first = 1;
-    if (own[0] > own[1]) {
-      own[0] = rank->hbm_node;
-      own[1] = rank->ddr_node;
+    int own[2 * NODESET_MAX] = {rank->ddr_node, rank->hbm_node}, owned = 2, first = 1;
+    if (rank->interleave) {
+      owned = 0;
+      for (int i = 0; i < rank->ddr_set.count; i++)
+        own[owned++] = rank->ddr_set.node[i];
+      for (int i = 0; i < rank->hbm_set.count; i++)
+        own[owned++] = rank->hbm_set.node[i];
     }
-    for (int i = 0; i < 2; i++)
+    for (int i = 1; i < owned; i++)
+      for (int j = i; j > 0 && own[j - 1] > own[j]; j--) {
+        int swap = own[j];
+        own[j] = own[j - 1];
+        own[j - 1] = swap;
+      }
+    for (int i = 0; i < owned; i++)
       if (own[i] >= 0 && region_node_bound(own[i])) {
         fprintf(f, "%s%d", first ? "" : ", ", own[i]);
         first = 0;
@@ -217,6 +228,18 @@ static void ranks_report(FILE *f) {
       fputs("null", f);
     else
       int_list(f, planned, count);
+    size_t budget;
+    fputs(", \"hbm_budget_bytes\": ", f);
+    if (tp_rank_hbm_budget(r, &budget) == 0)
+      fprintf(f, "%zu", budget);
+    else
+      fputs("null", f);
+    if (rank->interleave) {
+      fputs(", \"ddr_nodes\": ", f);
+      int_list(f, rank->ddr_set.node, rank->ddr_set.count);
+      fputs(", \"hbm_nodes\": ", f);
+      int_list(f, rank->hbm_set.node, rank->hbm_set.count);
+    }
     fputc('}', f);
   }
   fputs("\n  ]", f);
@@ -328,13 +351,24 @@ static void write_v2_sections(FILE *f) {
       fprintf(f, "%d", r->node);
     else
       fputs("null", f);
+    if (r->interleave.count > 1) { /* interleaved: node is the first of its nodes */
+      fputs(", \"nodes\": ", f);
+      int_list(f, r->interleave.node, r->interleave.count);
+    }
     fprintf(f, ", \"bytes\": %zu, \"thp_requested\": %s, ", r->bytes, r->thp_requested ? "true" : "false");
-    if (r->checked)
+    if (r->checked) {
       fprintf(f,
               "\"thp_bytes\": %zu, \"verified\": \"%s\", \"pages_queried\": %zu, \"pages_mismatched\": %zu, "
-              "\"pages_missing\": %zu}",
+              "\"pages_missing\": %zu",
               r->thp_bytes, r->full ? "full" : "sampled", r->pages_queried, r->pages_mismatched, r->pages_missing);
-    else
+      if (r->interleave.count > 1) { /* the queried pages found on each of its nodes */
+        fputs(", \"node_pages\": {", f);
+        for (int k = 0; k < r->interleave.count; k++)
+          fprintf(f, "%s\"%d\": %zu", k ? ", " : "", r->interleave.node[k], r->node_pages[k]);
+        fputc('}', f);
+      }
+      fputc('}', f);
+    } else
       fputs("\"thp_bytes\": null, \"verified\": \"unverified\", \"pages_queried\": null, \"pages_mismatched\": "
             "null, \"pages_missing\": null}",
             f);
