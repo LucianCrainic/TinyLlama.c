@@ -50,16 +50,59 @@ size_t placement_hbm_budget(void) {
   return (size_t)(gib * (double)(1 << 30));
 }
 
-/* HBM bytes this process has claimed against LLAMA_HBM_BUDGET_GIB: weights, KV caches and the work region. */
+int placement_hbm_budget_scaled(size_t node_bytes) {
+  const char *value = getenv("LLAMA_HBM_BUDGET_GIB");
+  return !(value && *value) && node_bytes && node_bytes < PLACEMENT_HBM_LARGE_NODE;
+}
+
+size_t placement_hbm_budget_for(size_t node_bytes) {
+  size_t budget = placement_hbm_budget(); /* parsed even when the node decides, so a bad value never goes unnoticed */
+  return placement_hbm_budget_scaled(node_bytes) ? node_bytes / 8 * 7 : budget;
+}
+
+/* MemTotal of HBM node `node` in the discovered topology; 0 when unknown. */
+static size_t hbm_node_bytes(int node) {
+  const Topology *topology;
+  char err[512];
+  if (node < 0 || numa_topology_try(&topology, err, sizeof(err)))
+    return 0;
+  for (int d = 0; d < topology->ndomains; d++)
+    if (topology->domain[d].hbm_node == node)
+      return topology->domain[d].hbm_bytes;
+  for (int s = 0; s < topology->nsockets; s++)
+    if (topology->socket[s].hbm_node == node)
+      return topology->socket[s].hbm_bytes;
+  return 0;
+}
+
+size_t placement_rank_hbm_budget(int rank) {
+  const TpLayout *layout = tp_layout();
+  if (layout->topology)
+    return placement_hbm_budget_for(layout->rank[rank].hbm_bytes);
+  /* One rank on the process affinity binds socket 0's nodes (choose_nodes). */
+  const Topology *topology;
+  char err[512];
+  return placement_hbm_budget_for(
+      numa_topology_try(&topology, err, sizeof(err)) || rank ? 0 : hbm_node_bytes(topology->socket[0].hbm_node));
+}
+
+/* HBM bytes this process has claimed against the budget of its one rank: weights, KV caches and the work region. */
 static size_t hbm_claimed;
 
 static size_t budget_claim(const char *mode, int node, size_t bytes, const char *what) {
   size_t budget = placement_hbm_budget(); /* parsed even when unused, so a bad value never goes unnoticed */
   if (strcmp(mode, "hbm") || node < 0)
     return 0;
-  if (bytes > budget || hbm_claimed > budget - bytes)
+  size_t node_bytes = hbm_node_bytes(node);
+  budget = placement_hbm_budget_for(node_bytes);
+  if (bytes > budget || hbm_claimed > budget - bytes) {
+    if (placement_hbm_budget_scaled(node_bytes))
+      fail("%s need %zu bytes of HBM but the budget of rank 0 on node %d, 7/8 of the node's %zu bytes, leaves %zu of "
+           "%zu (LLAMA_HBM_BUDGET_GIB sets the budget per rank)",
+           what, bytes, node, node_bytes, budget > hbm_claimed ? budget - hbm_claimed : 0, budget);
     fail("%s need %zu bytes of HBM but LLAMA_HBM_BUDGET_GIB leaves %zu of %zu (rank 0, node %d)", what, bytes,
          budget > hbm_claimed ? budget - hbm_claimed : 0, budget, node);
+  }
   hbm_claimed += bytes;
   return bytes;
 }

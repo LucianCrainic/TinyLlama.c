@@ -46,6 +46,15 @@ void placement_record(const char *mode);
 const char *placement_active(void);
 /* LLAMA_HBM_BUDGET_GIB (default 56) in bytes. */
 size_t placement_hbm_budget(void);
+/* The HBM budget of one rank whose HBM node has a MemTotal of `node_bytes` (0: unknown). LLAMA_HBM_BUDGET_GIB is per
+ * rank and wins; unset, it is 56 GiB on a node of at least PLACEMENT_HBM_LARGE_NODE bytes (a Quadrant HBM node) or of
+ * unknown size, else 7/8 of the node (an SNC4 HBM node of 16 GiB: 14 GiB). */
+#define PLACEMENT_HBM_LARGE_NODE ((size_t)60000000000ull)
+size_t placement_hbm_budget_for(size_t node_bytes);
+/* Whether placement_hbm_budget_for(node_bytes) is the 7/8 default rather than LLAMA_HBM_BUDGET_GIB or 56 GiB. */
+int placement_hbm_budget_scaled(size_t node_bytes);
+/* The HBM budget of rank `rank` of tp_layout, from its HBM node (for the report). */
+size_t placement_rank_hbm_budget(int rank);
 
 /* Fills `ws` for the already validated and mapped checkpoint. In file mode the mapping stays. In an owned mode the
  * socket-0 team preads every tensor straight into its region (or the coordinator does when there is no team), the
