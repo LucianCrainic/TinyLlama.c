@@ -6,6 +6,8 @@
  *   test-workers affinity [N]          pin N workers to allowed CPUs (Linux) and print the read-back as JSON
  *   test-workers bench-barrier [ROUNDS] per-barrier cost for team sizes 2..N (measurement, not a test)
  *   test-workers exchange GENS [T0 T1 E]   cross-socket reduction stress, bitwise against a serial reference
+ *   test-workers exchange GENS T0,T1,... [E [GROUP]]   the same on one rank per listed team (a comma selects this form;
+ *                                      "3," is one team) in groups of GROUP ranks, in all three forms, mixed magnitudes
  *   test-workers bench-exchange [GENS] [T] one reduction's latency (median, p99) for decode and prefill sizes
  *   test-workers exchange-fail-worker      a socket-1 worker calls fail() mid-generation: exit, not hang
  *   test-workers exchange-fail-leader      the socket-0 coordinator calls fail() while socket 1 waits for it */
@@ -902,6 +904,23 @@ static void unit_exchange_batched(int scale) {
 int main(int argc, char **argv) {
   if (argc >= 2 && !strcmp(argv[1], "bench-exchange")) {
     bench_exchange(argc > 2 ? atoi(argv[2]) : 20000, argc > 3 ? atoi(argv[3]) : 4);
+    return 0;
+  }
+  if (argc >= 4 && !strcmp(argv[1], "exchange") && strchr(argv[3], ',')) {
+    ExchangeCase c = {.group = argc > 5 ? atoi(argv[5]) : 1,
+                      .elements = argc > 4 ? atoi(argv[4]) : 4096,
+                      .generations = atoi(argv[2]),
+                      .fail_worker = -1,
+                      .mixed = 1};
+    for (const char *at = argv[3]; *at && c.teams < POOL_TEAMS_MAX; at = strchr(at, ',') ? strchr(at, ',') + 1 : "") {
+      c.threads[c.teams] = atoi(at);
+      c.delay_permille[c.teams] = 50;
+      c.delay_us[c.teams++] = 200;
+    }
+    if (c.teams < 1 || c.group < 1 || c.elements < 1 || c.generations < 1)
+      return 2;
+    for (c.form = FORM_BARRIER; c.form <= FORM_BLOCKS; c.form++)
+      exchange_case(&c);
     return 0;
   }
   if (argc >= 2 && !strcmp(argv[1], "exchange")) {
