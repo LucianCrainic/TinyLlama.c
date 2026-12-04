@@ -78,6 +78,8 @@ tl_test(quick-tp.test_tp TIER quick LANE quick-tp ENV LLAMA_TEST_QUICK=1 NEEDS $
         COMMAND python3 tests/integration/test_tp.py ${TL_B} TensorParallelTests)
 tl_test(quick-tp-ranks.test_tp TIER quick LANE quick-tp-ranks ENV LLAMA_TEST_QUICK=1 NEEDS ${TL_TP_BINS}
         COMMAND python3 tests/integration/test_tp.py ${TL_B} RankTests)
+tl_test(quick-tp-reduce.test_tp TIER quick LANE quick-tp-reduce ENV LLAMA_TEST_QUICK=1 NEEDS ${TL_TP_BINS}
+        COMMAND python3 tests/integration/test_tp.py ${TL_B} TwoLevelReductionTests)
 tl_test(quick-runtime.test_runtime TIER quick LANE quick-runtime NEEDS ${TL_RUNTIME_BINS}
         COMMAND python3 tests/integration/test_runtime.py ${TL_B})
 tl_test(quick-tools.test_tools TIER quick LANE quick-tools ENV BUILD_DIR=${TL_B} NEEDS ${TL_TOOLS_BINS}
