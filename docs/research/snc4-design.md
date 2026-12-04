@@ -11,11 +11,13 @@ synthetic sysfs trees, virtual topologies and a Quadrant comparison against a `d
 node: binding and page verification on more than one real node, pinning, every bandwidth and performance figure, the
 real HMAT, SLIT and node sizes, the Q8 stagger and fan-out re-checks, and the gates of section 8. The design differs from
 the implementation in the places listed under [Deviations from this design](#deviations-from-this-design).
-<!-- socket-unit: update when merged -->
-In progress on another branch, not in this tree: `LLAMA_TP_UNIT=socket` on an SNC4 node with `hbm`, `ddr`, `hybrid` and
-`hbm-only` placement (refused today; implemented as `MPOL_INTERLEAVE` over the socket's nodes of the tier, the rank's
-budget the sum of those nodes' budgets) and an `hbm_budget_bytes` field in the per-rank report records. Sections 4.3 and 5
-describe that control as designed; it is not available yet.
+`LLAMA_TP_UNIT=socket` on an SNC4 node runs with `hbm`, `ddr`, `hybrid` and `hbm-only` placement, as section 4.3
+describes: each of a socket rank's regions is interleaved (`MPOL_INTERLEAVE`) over the allowed nodes of that tier of its
+socket's domains and verified against that node set, the rank's budget is the sum of those nodes' budgets, and the
+per-rank report records carry `hbm_budget_bytes` and the node sets. One rank that is a whole SNC4 socket
+(`LLAMA_SOCKETS=1`, `LLAMA_DOMAINS_PER_SOCKET` unset) interleaves the same way. On an SNC4 node the unit does not change
+the defaults (`LLAMA_SOCKETS` unset is 1, and with two sockets set `LLAMA_PLACEMENT` unset is `file`), so a run of two
+socket ranks sets both.
 
 Original status: design, written before any SNC4 node was available to the project. The CRESCO8 HBM nodes are being reconfigured
 from Flat/Quadrant to Flat/SNC4. Everything stated about SNC4 below comes from vendor and published measurements, not
@@ -195,7 +197,9 @@ this one order, so a later change of protocol moves data differently but never c
    for the comparison.)
 
 The sequence-parallel residual (`LLAMA_TP_RESIDUAL=split`) stays restricted to S = 2. Asked for with S > 2 it is refused
-with a message; the existing fallbacks (one socket, FP32, the barrier reduction, row-split Wo/W2) are unchanged.
+with a message as soon as the engine has its rank layout, before any shard is planned or any region reserved or loaded,
+in the default and the planned path (`--plan-only` included); the existing fallbacks (one socket, FP32, the barrier
+reduction, row-split Wo/W2) are unchanged.
 
 ### 4.5 Threads
 
@@ -302,17 +306,24 @@ Each item is checked against the code of `feat/snc4-domains`.
    peer still copied. It applies to every checkpoint format and to row-split Wo/W2 shards, not only to W8A8: FP32, BF16 and
    row-split projections reduce after the projection in any case. An explicit `two-level` with two ranks, or one rank per
    group, logs an INFO line and runs `interleaved` (same arithmetic).
-5. **Budgets (4.6).** Refusals name the rank on Quadrant too (the one-rank loader says "rank 0"). The two-socket `hbm`
-   path now checks every rank's budget before it reserves any region (same message as before, earlier). A planned
-   plan's budget per rank is the smaller of the rank's budget and its node's MemTotal.
-6. **Plan JSON and the metadata arrays.** `memory_bytes.model_metadata_allocated_peak` grows on Quadrant, because the
-   per-rank arrays are sized for 16 ranks: 24,116 B at `develop` against 139,444 B here, one rank, FP32 synthetic fixture,
-   macOS release build (a run of each build). `placement_plan.nodes[]` and
-   `placement_plan.arenas[]` carry a `rank` key next to `socket`.
+5. **Budgets (4.6).** On a Quadrant layout (Quadrant, one socket, `virtual:SxT`, an explicit map of one triple per
+   socket) every message is `develop`'s, word for word, budget refusals included: the one-rank loader, the planner and
+   the two-socket `hbm` path name sockets as before. The rank, its domain and its node are named only off Quadrant: a
+   domain rank, more than two ranks, or a socket rank of a sub-NUMA node. The two-socket `hbm` path now checks every
+   rank's budget before it reserves any region (on Quadrant with `develop`'s message, before the first reservation
+   instead of at it). A planned plan's budget per rank is the smaller of the rank's budget and its node's MemTotal.
+6. **Plan JSON and the metadata arrays.** On Quadrant, `memory_bytes.model_metadata_allocated_peak` and
+   `memory_bytes.explicit_allocations_peak` are 140,608 B larger than at `develop` with one rank and 141,552 B larger with
+   two, because the per-rank arrays are sized for 16 ranks (one rank: 164,724 B of metadata here against 24,116 B at
+   `develop`). Measured with `--json` on a macOS release build of each tree, `run` and
+   `runq` on two synthetic fixtures (`tests/support/fixtures.py`, dim 16 and dim 512), `LLAMA_SOCKETS=1` and
+   `LLAMA_SOCKETS=2 LLAMA_TOPOLOGY=virtual:2x2`; the difference is the same for both fixtures and both checkpoint
+   formats, and repeated runs give the same bytes. `placement_plan.nodes[]` and `placement_plan.arenas[]` carry a `rank`
+   key next to `socket`.
 7. **Report (5).** The per-rank record has `rank`, `socket`, `domain`, `threads`, `cpus`, `ddr_node`, `hbm_node`,
-   `bound_nodes` and `planned_nodes`. The "budget" it was to carry is the field in progress (`hbm_budget_bytes`), and there
-   is no per-rank region record: `regions[]` keeps its own `socket` and `node`. `topology.sockets[]` has node ids -1 on an
-   SNC4 socket (placement is per domain).
+   `bound_nodes` and `planned_nodes`. The budget it was to carry is `hbm_budget_bytes`; an interleaved rank also has the
+   node sets of its tiers. There is no per-rank region record: `regions[]` keeps its own `socket` and `node`.
+   `topology.sockets[]` has node ids -1 on an SNC4 socket (placement is per domain).
 8. **The bandwidth stage measures decode (8).** The repository has no raw STREAM tool: the bring-up job measures the
    engine's own decode over a checkpoint staged on one node, and derives GB/s from the weight bytes per token (7.97 GB of
    8B Q8_0, from `tools/hybrid_limits.py`), plus the uncore counters where perf is allowed. The clustering check accepts an
@@ -327,9 +338,18 @@ Each item is checked against the code of `feat/snc4-domains`.
 11. **Kernel widths and batch defaults.** AMX-INT8 prefill of a per-channel or gs 32 checkpoint needs dim and hidden_dim to
     be multiples of 64 x max(ranks, 2) (128 on two ranks, as before; 512 at 8). The FP32 default prefill batch is 64 for any
     layout of several ranks (it was 64 on two sockets).
-12. **Not verified.** The `tsan` quick tier on the new exchange (section 7) has no record in this change. The
-    `LLAMA_TP_UNIT=socket` control on SNC4 is not in this tree (status above), so the socket-rank comparisons of the
-    bring-up job's check and bench stages cannot run yet.
+12. **ThreadSanitizer.** The `tsan` preset ran `tests/unit/workers.c` (its default run, which includes the N-rank and
+    two-level exchange units and the barrier stress, and the exchange stress on 8 ranks in groups of 4 and of 2 and on
+    4 ranks in groups of 2) and the two-level reduction integration tests (`TwoLevelReductionTests` of
+    `tests/integration/test_tp.py` against the `tsan` build), on macOS with `virtual` topologies: no report. Not
+    verified: the exchange under ThreadSanitizer with pinned teams on Linux, and what section 7 leaves to the node.
+13. **Refusals name the layout's knobs (5).** When the ranks are memory domains and the model does not split over them,
+    the shard refusal adds the `LLAMA_DOMAINS_PER_SOCKET` (1, 2 or 4, within what both sockets have) that gives a rank
+    count the model splits over, if one does, and `LLAMA_TP_UNIT=socket`; otherwise it says that one rank runs. Two
+    sockets with different domain counts are refused with the largest of 4, 2 and 1 that both have. Above two ranks, an
+    AMX-INT8 prefill that the widths of item 11 rule out is logged at INFO with the knobs that give fewer ranks.
+14. **`--plan-only` reports the reduction form.** The plan-only report's `build.tp_batch_reduce` is the form a run of the
+    same layout takes (`two-level` for the default SNC4 layout), resolved before the plan returns; the draft did not say.
 
 ## Sources
 
