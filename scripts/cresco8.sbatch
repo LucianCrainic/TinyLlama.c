@@ -41,6 +41,7 @@ set -euo pipefail
 # shellcheck source=lib/cresco8-common.sh
 source "$ROOT/scripts/lib/cresco8-common.sh"
 require_env
+[[ $CLUSTERING == quadrant ]] || die "cresco8.sbatch is the Quadrant job (CLUSTERING=$CLUSTERING): use scripts/snc4-bringup.sbatch on an SNC4 node"
 BENCH_SOCKETS=${BENCH_SOCKETS:-"1 2"}
 BENCH_PROMPTS=${BENCH_PROMPTS:-"512 2048 8192"}
 BENCH_CONTEXTS=${BENCH_CONTEXTS:-"512 8192 32768"}
@@ -49,8 +50,10 @@ for value in $BENCH_SOCKETS; do [[ $value == 1 || $value == 2 ]] || die "BENCH_S
 for value in $BENCH_PROMPTS $BENCH_CONTEXTS; do [[ $value =~ ^[1-9][0-9]*$ ]] || die "BENCH_PROMPTS and BENCH_CONTEXTS are token counts, got '$value'"; done
 [[ $BENCH_PROFILE == 0 || $BENCH_PROFILE == 1 ]] || die "BENCH_PROFILE must be 0 or 1, got '$BENCH_PROFILE'"
 job_begin
-# On a Flat node: S0 = cores 0-55, DDR 0, HBM 2; S1 = cores 56-111, DDR 1, HBM 3 (explicit map C/H/D = package/HBM/DDR).
-EXPLICIT='explicit:0/2/0,1/3/1'
+# On a Flat/Quadrant node: S0 = cores 0-55, DDR 0, HBM 2; S1 = cores 56-111, DDR 1, HBM 3 (explicit map C/H/D =
+# package/HBM/DDR). The matrix below is the Quadrant one (56 workers per socket, CPU_BIND=0 for one socket): this job
+# checks CLUSTERING=quadrant, its default; the SNC4 bring-up is scripts/snc4-bringup.sbatch.
+EXPLICIT=$(default_topology "$CLUSTERING")
 # The configuration the gates name explicitly: 56 workers per socket, engine-owned HBM placement. No job-wide CPU or
 # memory binding: each team pins itself and each region binds itself.
 TP_ENV=(LLAMA_BACKEND=teams LLAMA_THREADS=56 "LLAMA_TOPOLOGY=$EXPLICIT" LLAMA_PLACEMENT=hbm)

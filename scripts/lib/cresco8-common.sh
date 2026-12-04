@@ -16,7 +16,9 @@ dry_run() {
 
 # Required: ROOT (tree under test), OUT (must not exist yet), PYTHON. Optional: MODELS (without it every model-based step
 # is skipped and recorded as such), STAGE=check|bench (default check), REPEATS (default 3), PRECISIONS (default
-# "fp32 int8": the checkpoints; the bench stage adds the BF16 prefill of the FP32 checkpoint).
+# "fp32 int8": the checkpoints; the bench stage adds the BF16 prefill of the FP32 checkpoint), CLUSTERING=quadrant|snc4
+# (default quadrant: the BIOS clustering the job asks for; check_clustering asserts that the node has it). A job with other
+# stage names sets STAGES (default "check bench") before require_env.
 require_env() {
   : "${SLURM_JOB_ID:?submit through Slurm}"
   : "${ROOT:?tree under test required}"
@@ -26,10 +28,13 @@ require_env() {
   STAGE=${STAGE:-check}
   REPEATS=${REPEATS:-3}
   PRECISIONS=${PRECISIONS:-"fp32 int8"}
+  CLUSTERING=${CLUSTERING:-quadrant}
   DRY_RUN=${DRY_RUN:-0}
   [[ $DRY_RUN == 0 || $DRY_RUN == 1 ]] || die "DRY_RUN must be 0 or 1, got '$DRY_RUN'"
-  [[ $STAGE == check || $STAGE == bench ]] || die "STAGE must be check or bench, got '$STAGE'"
+  STAGES=${STAGES:-"check bench"}
+  [[ " $STAGES " == *" $STAGE "* ]] || die "STAGE must be ${STAGES// / or }, got '$STAGE'"
   [[ $REPEATS =~ ^[1-9][0-9]*$ ]] || die "REPEATS must be a positive integer, got '$REPEATS'"
+  [[ $CLUSTERING == quadrant || $CLUSTERING == snc4 ]] || die "CLUSTERING must be quadrant or snc4, got '$CLUSTERING'"
   local precision entry
   for precision in $PRECISIONS; do
     [[ $precision == fp32 || $precision == int8 ]] || die "PRECISIONS must list fp32 and/or int8, got '$PRECISIONS'"
@@ -39,7 +44,7 @@ require_env() {
   for entry in $MODELS; do
     [[ $entry =~ ^[^:]+:[^:]+:[^:]+$ ]] || die "MODELS entry '$entry' is not NAME:ARTIFACTS:HF"
   done
-  export STAGE REPEATS PRECISIONS MODELS DRY_RUN
+  export STAGE REPEATS PRECISIONS MODELS DRY_RUN CLUSTERING
 }
 
 # Creates OUT, records the exit status, removes the staging directory, and tees job output into OUT. Engine knobs a
@@ -72,22 +77,69 @@ record_environment() {
     xargs -0 sha256sum) > "$OUT/source-$(basename "$ROOT").sha256"
 }
 
-# Flat Mode evidence: no ACPI memory-side cache and two CPU-less ~64 GiB HBM nodes.
-check_flat_mode() {
-  python3 - << 'PY' > "$OUT/flat-mode.json"
-import glob, json
+# The explicit memory-domain map (package/HBM node/DDR node, one triple per domain) of a clustering on a Flat node: what
+# LLAMA_TOPOLOGY takes where a job must not depend on discovery. Quadrant: one domain per socket. SNC4: four per socket,
+# DDR nodes 0-7 and HBM nodes 8-15 (the numbering the design assumes; check_clustering records what the node shows).
+default_topology() {
+  case ${1:-${CLUSTERING:-quadrant}} in
+    quadrant) printf '%s\n' 'explicit:0/2/0,1/3/1' ;;
+    snc4) printf '%s\n' 'explicit:0/8/0,0/9/1,0/10/2,0/11/3,1/12/4,1/13/5,1/14/6,1/15/7' ;;
+    *) die "no default topology for clustering '${1:-}'" ;;
+  esac
+}
+
+# socket_nodes CLUSTERING SOCKET: the NUMA nodes of a socket's CPUs, as a numactl node list (the DDR nodes: HBM nodes have
+# no CPUs). A job that must run on one whole socket binds CPUs and memory to these.
+socket_nodes() {
+  case $1 in
+    quadrant) printf '%s\n' "$2" ;;
+    snc4) printf '%s\n' "$(($2 * 4))-$(($2 * 4 + 3))" ;;
+    *) die "no socket nodes for clustering '$1'" ;;
+  esac
+}
+
+# Clustering evidence in OUT/flat-mode.json: no ACPI memory-side cache (Flat mode), the nodes of the clustering the job
+# asks for (CLUSTERING; Quadrant: DDR 0-1 and two CPU-less ~64 GiB HBM nodes 2-3; SNC4: eight DDR nodes with equal CPU
+# counts and eight CPU-less HBM nodes 8-15 of about 16 GiB), and the CPU model. The clustering found is recorded either way
+# ("clustering" in the file, FOUND_CLUSTERING in the shell); a node that is not what the job asked for fails the check.
+# SYSFS_ROOT (default /sys) and CPUINFO (default /proc/cpuinfo) point it at a fixture.
+check_clustering() {
+  local want=${CLUSTERING:-quadrant}
+  SYSFS_ROOT=${SYSFS_ROOT:-/sys} CPUINFO=${CPUINFO:-/proc/cpuinfo} WANT_CLUSTERING=$want python3 - << 'PY' > "$OUT/flat-mode.json"
+import glob, json, os
 from pathlib import Path
-assert not glob.glob('/sys/devices/system/node/node*/memory_side_cache/index*/size'), 'memory-side cache present'
+sysfs, want = os.environ['SYSFS_ROOT'], os.environ['WANT_CLUSTERING']
+assert not glob.glob(f'{sysfs}/devices/system/node/node*/memory_side_cache/index*/size'), 'memory-side cache present'
 nodes = {}
-for path in sorted(glob.glob('/sys/devices/system/node/node[0-9]*')):
+for path in sorted(glob.glob(f'{sysfs}/devices/system/node/node[0-9]*'), key=lambda p: int(p.rsplit('node', 1)[1])):
     total = int(Path(path, 'meminfo').read_text().split('MemTotal:')[1].split()[0]) * 1024
     nodes[Path(path).name] = dict(cpus=Path(path, 'cpulist').read_text().strip(), mem_bytes=total)
-assert set(nodes) == {'node0', 'node1', 'node2', 'node3'}, nodes
-assert nodes['node2']['cpus'] == '' and nodes['node3']['cpus'] == '', nodes
-assert all(60e9 < nodes[n]['mem_bytes'] < 70e9 for n in ('node2', 'node3')), nodes
-assert 'Max 9480' in Path('/proc/cpuinfo').read_text(), 'unexpected CPU model'
-print(json.dumps(dict(mode='flat', ddr_nodes=[0, 1], hbm_nodes=[2, 3], nodes=nodes), indent=2))
+def cpu_count(cpulist):
+    return sum(int(b) - int(a) + 1 for a, b in (item.partition('-')[::2] if '-' in item else (item, item)
+                                                  for item in cpulist.split(',')))
+ddr = [int(n[4:]) for n, v in nodes.items() if v['cpus']]
+hbm = [int(n[4:]) for n, v in nodes.items() if not v['cpus']]
+# the clustering follows from the CPU-bearing nodes of the two packages
+found = {2: 'quadrant', 8: 'snc4'}.get(len(ddr), f'unsupported ({len(ddr)} CPU-bearing nodes)')
+assert found == want, f'the node is {found} (CPU-bearing nodes {ddr}, CPU-less {hbm}) but CLUSTERING={want}: {nodes}'
+if want == 'quadrant':
+    assert set(nodes) == {'node0', 'node1', 'node2', 'node3'}, nodes
+    assert ddr == [0, 1] and hbm == [2, 3], nodes
+    assert all(60e9 < nodes[n]['mem_bytes'] < 70e9 for n in ('node2', 'node3')), nodes
+else:
+    assert ddr == list(range(8)) and hbm == list(range(8, 16)), nodes
+    assert len({cpu_count(nodes[f'node{n}']['cpus']) for n in ddr}) == 1, f'unequal CPU counts: {nodes}'
+    assert all(14e9 < nodes[f'node{n}']['mem_bytes'] < 18e9 for n in hbm), nodes
+assert 'Max 9480' in Path(os.environ['CPUINFO']).read_text(), 'unexpected CPU model'
+print(json.dumps(dict(mode='flat', clustering=found, ddr_nodes=ddr, hbm_nodes=hbm, nodes=nodes), indent=2))
 PY
+  FOUND_CLUSTERING=$(sed -n 's/^  "clustering": "\([a-z0-9]*\)".*/\1/p' "$OUT/flat-mode.json")
+  printf 'clustering=%s\n' "$FOUND_CLUSTERING" >> "$OUT/environment.txt"
+}
+
+# The name this check had when it only knew Quadrant.
+check_flat_mode() {
+  check_clustering
 }
 
 # build_tree MODE [targets...]; the log and the build configuration go to OUT. Configures the preset MODE (CC=gcc applies at
@@ -258,24 +310,33 @@ need_shm() {
   fi
 }
 
-# check_stage: environment, Flat-mode check, build, the full and hw ctest tiers (`ctest --preset hw`, with the engine knobs
-# unset, so the tests see the engine's own defaults). SKIP_TEST=1 builds but does not run the tests (recorded as skipped):
+# check_stage: environment, clustering check, build, the full and hw ctest tiers (`ctest --preset hw`, with the engine knobs
+# unset, so the tests see the engine's own defaults) on socket 0: all of its CPU nodes and DDR nodes (node 0 on Quadrant, the
+# four DDR nodes 0-3 on SNC4). SKIP_TEST=1 builds but does not run the tests (recorded as skipped):
 # for a follow-up job on a tree whose full test run already passed on the same hardware.
 check_stage() {
   record_environment
-  check_flat_mode
+  check_clustering
   build_tree release all
-  local status=0
-  if [[ ${SKIP_TEST:-0} == 1 ]]; then
+  run_test_tiers
+  perf_available
+}
+
+# run_test_tiers: the full and hw ctest tiers on socket 0, or a skip note with SKIP_TEST=1.
+run_test_tiers() {
+  local status=0 nodes
+  nodes=$(socket_nodes "$CLUSTERING" 0)
+  if dry_run; then
+    printf 'TEST ctest --preset hw cpu=%s mem=%s\n' "$nodes" "$nodes" | tee -a "$OUT/dry-run.txt"
+  elif [[ ${SKIP_TEST:-0} == 1 ]]; then
     echo 'SKIP_TEST=1: the full and hw test tiers were not run in this job' | tee "$OUT/test-skipped.txt"
   else
     (cd "$ROOT" && env -u LLAMA_ATTN -u LLAMA_ATTN_DECODE -u LLAMA_KV_LAYOUT -u LLAMA_SOCKETS -u LLAMA_PREFILL_BATCH \
       -u LLAMA_KERNELS -u LLAMA_BACKEND -u LLAMA_PRECISION -u LLAMA_PLACEMENT \
-      -u LLAMA_TEST_QUICK -u LLAMA_TEST_TEAMS -u LLAMA_TEST_LARGE numactl --cpunodebind=0 --membind=0 \
-      ctest --preset hw) > "$OUT/test.log" 2>&1 || status=$?
+      -u LLAMA_TEST_QUICK -u LLAMA_TEST_TEAMS -u LLAMA_TEST_LARGE \
+      numactl --cpunodebind="$nodes" --membind="$nodes" ctest --preset hw) > "$OUT/test.log" 2>&1 || status=$?
     if [[ $status -eq 0 ]]; then record_result make-test PASS; else record_result make-test FAIL "exit=$status"; fi
   fi
-  perf_available
 }
 
 # hf_gate NAME ARTIFACTS HF PRECISION LABEL [env...]: tools/validate.py against Hugging Face with the engine under test
