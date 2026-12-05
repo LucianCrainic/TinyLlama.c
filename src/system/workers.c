@@ -601,7 +601,9 @@ void exchange_reduce_two_level(Exchange *e, int rank, int worker, int workers, f
   float *const *p = e->buffer[g & 1];
   int timed = worker == 0 && atomic_load_explicit(&e->timing, memory_order_relaxed);
   double t = timed ? monotonic_seconds() : 0.0, straggler = 0.0, wait = 0.0, work = 0.0, close = 0.0;
-  team_barrier(team); /* every worker finished writing the local partial */
+  /* every worker finished writing the local partial; left early on abort, ready is not published (as above) */
+  if (!team_barrier(team))
+    return;
   lap(timed, &t, &straggler);
   if (worker == 0)
     atomic_store_explicit(&own->ready.value, g, memory_order_release);
@@ -637,7 +639,8 @@ void exchange_reduce_two_level(Exchange *e, int rank, int worker, int workers, f
   if (groups > 1) {
     size_t which = offsetof(RankState, ready);
     if (group > 1) {
-      team_barrier(team);
+      if (!team_barrier(team)) /* left early on abort: a member may still be writing its slice sum */
+        return;
       if (worker == 0)
         atomic_store_explicit(&own->summed.value, g, memory_order_release);
       which = offsetof(RankState, summed);
@@ -665,7 +668,8 @@ void exchange_reduce_two_level(Exchange *e, int rank, int worker, int workers, f
   }
   /* 3. All-gather in the group: the other slices of the residual, copied from the ranks that computed them. */
   if (group > 1) {
-    team_barrier(team);
+    if (!team_barrier(team)) /* left early on abort: a member may still be adding into its residual slice */
+      return;
     if (worker == 0)
       atomic_store_explicit(&own->updated.value, g, memory_order_release);
     lap(timed, &t, &close);
@@ -685,7 +689,10 @@ void exchange_reduce_two_level(Exchange *e, int rank, int worker, int workers, f
     if (workers_aborted())
       return;
   }
-  team_barrier(team); /* every worker of this rank finished reading the peers' partials and residuals */
+  /* every worker of this rank finished reading the peers' partials and residuals; left early on abort, consumed is not
+   * published, because a member may still be reading */
+  if (!team_barrier(team))
+    return;
   if (worker == 0)
     atomic_store_explicit(&own->consumed.value, g, memory_order_release);
   lap(timed, &t, &close);
