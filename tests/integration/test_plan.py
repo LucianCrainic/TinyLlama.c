@@ -38,6 +38,14 @@ class SparsePlanTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.temp.cleanup()
 
+    def skip_if_sanitizer_cannot_map(self, result):
+        """ThreadSanitizer on Linux reserves most of the address space for its shadow memory, so mapping a checkpoint of
+        tens of GB (32 GB for the real 8B in FP32, 75 GB for the 70B in Q8) fails with ENOMEM: skip then, and only
+        then (a ThreadSanitizer build on Linux, the engine's own mapping error). Any other failure stays a failure."""
+        if (sys.platform.startswith('linux') and '-fsanitize=thread' in (BUILD/'config').read_text()
+                and 'cannot map checkpoint' in result.stderr and 'Cannot allocate memory' in result.stderr):
+            self.skipTest("ThreadSanitizer's shadow memory leaves too little address space to map this checkpoint")
+
     def run_engine(self, shape, precision, sysfs, *args, **knobs):
         """The AMX-emulating build with LLAMA_KERNELS=amx, so the plan holds the packed copies of the batched prefill
         (BF16 for FP32 with LLAMA_PRECISION=bf16, int8 for W8A8): (result, parsed report or None)."""
@@ -50,6 +58,7 @@ class SparsePlanTests(unittest.TestCase):
             env['LLAMA_PRECISION'] = 'bf16'
         result = subprocess.run([str(BUILD/binary), str(self.models[shape, precision]), *args, '--json', str(report)],
                                 capture_output=True, text=True, timeout=120, env=env)
+        self.skip_if_sanitizer_cannot_map(result)
         return result, (json.loads(report.read_text()) if report.exists() else None)
 
     def plan(self, shape, precision, placement, sysfs=None, sockets='2', **knobs):
@@ -417,6 +426,7 @@ class SparsePlanTests(unittest.TestCase):
                     args += ['--plan-only']
                 result = subprocess.run([str(BUILD/binary), str(self.models[shape, model]), *args, '--json',
                                          str(report)], capture_output=True, text=True, timeout=120, env=env)
+                self.skip_if_sanitizer_cannot_map(result)
                 parsed = json.loads(report.read_text())
                 if placement == 'hbm':
                     self.assert_reached_reservation(result, parsed)
