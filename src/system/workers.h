@@ -28,8 +28,10 @@ int team_index(const Team *team); /* socket/team id */
 void team_run(Team *team, TeamFn fn, const void *job);
 /* Splits [0, rows) into one contiguous, balanced range per member. */
 void team_parallel_rows(Team *team, int rows, RowFn fn, const void *job);
-/* Barrier among all members; only valid inside a TeamFn. */
-void team_barrier(Team *team);
+/* Barrier among all members; only valid inside a TeamFn. Returns 1 once every member has arrived, or 0 when it left
+ * early because of workers_abort: then members may not have arrived, and nothing they write before the barrier may be
+ * read or published. */
+int team_barrier(Team *team);
 
 /* Pinning evidence. team_worker_cpu is the CPU the worker's affinity mask was read back as (-1 when it is not a
  * single CPU, or unpinned); team_affinity_verified is 1 when every worker was pinned and read back as assigned. */
@@ -60,6 +62,8 @@ int team_affinity_verified(const Team *team);
  *   2. the team meets a local barrier, the leader publishes ready_s = g (release);
  *   3. every worker waits for ready_peer >= g (acquire), then adds its disjoint element range of both partials;
  *   4. after a second local barrier the leader publishes consumed_s = g (release).
+ * A barrier left early on abort (team_barrier returns 0) ends the reduction there: the leader publishes neither ready_s
+ * nor consumed_s, because a member may still be writing the partial or reading the peer's.
  * Each socket writes only its own residual. ready and consumed sit on separate 64-byte lines. The two sockets'
  * coordinators run concurrently (each is worker 0 of its own team, so team 1 needs a thread of its own to call
  * team_run). */
