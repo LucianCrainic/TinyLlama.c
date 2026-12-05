@@ -793,7 +793,8 @@ static void attention_team(const void *p, int worker, int workers) {
   SplitKJob *j = (SplitKJob *)p;
   for (int task; (task = atomic_fetch_add_explicit(&j->next_task, 1, memory_order_relaxed)) < j->tasks;)
     attention_task(j, task);
-  team_barrier(j->team); /* every chunk of every head is in `partial` before any head is merged */
+  if (!team_barrier(j->team)) /* every chunk of every head is in `partial` before any head is merged; 0: aborted */
+    return;
   for (int h = (int)((long long)j->n_heads * worker / workers);
        h < (int)((long long)j->n_heads * (worker + 1) / workers); h++)
     attention_merge(j, h);
@@ -968,7 +969,8 @@ static void batch_team(const void *p, int worker, int workers) {
   BatchJob *j = (BatchJob *)p;
   for (int task; (task = atomic_fetch_add_explicit(&j->next_task, 1, memory_order_relaxed)) < j->tasks;)
     batch_task(j, task);
-  team_barrier(j->team); /* every chunk of every row and head is in `partial` before any is merged */
+  if (!team_barrier(j->team)) /* every chunk of every row and head is in `partial` before any is merged; 0: aborted */
+    return;
   int items = j->rows * j->n_heads;
   for (int item = (int)((long long)items * worker / workers); item < (int)((long long)items * (worker + 1) / workers);
        item++)
@@ -1132,7 +1134,8 @@ static void tiled_team(const void *p, int worker, int workers) {
   TiledJob *j = (TiledJob *)p;
   for (int task; (task = atomic_fetch_add_explicit(&j->next_task, 1, memory_order_relaxed)) < j->tasks;)
     tiled_task(j, &j->order[task]);
-  team_barrier(j->team); /* every chunk of every row and head is in `partial` before any is merged */
+  if (!team_barrier(j->team)) /* every chunk of every row and head is in `partial` before any is merged; 0: aborted */
+    return;
   int items = j->rows * j->n_heads;
   for (int item = (int)((long long)items * worker / workers); item < (int)((long long)items * (worker + 1) / workers);
        item++)
@@ -1434,8 +1437,8 @@ static void amx_attention_team(const void *p, int worker, int workers) {
   int per = j->kblocks - j->pack_from, packs = j->n_kv_heads * per;
   for (int i = (int)((long long)packs * worker / workers); i < (int)((long long)packs * (worker + 1) / workers); i++)
     amx_attention_pack(j, i / per, j->pack_from + i % per);
-  if (j->team)
-    team_barrier(j->team);
+  if (j->team && !team_barrier(j->team)) /* left on abort: another member may still be packing a key block */
+    return;
   for (int task; (task = atomic_fetch_add_explicit(&j->next_task, 1, memory_order_relaxed)) < j->tasks;) {
     int b = j->qblocks - 1 - task / j->n_kv_heads, g = task % j->n_kv_heads;
     amx_attention_task(j, g, b);

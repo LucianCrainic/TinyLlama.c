@@ -500,8 +500,8 @@ static void cols_pack(const void *job_, int worker, int workers) {
                  (size_t)groups * sizeof(float));
       }
     }
-    if (job->team)
-      team_barrier(job->team);
+    if (job->team && !team_barrier(job->team)) /* left on abort: another member may still be copying the scratch */
+      return;
   }
 }
 
