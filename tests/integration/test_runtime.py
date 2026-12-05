@@ -3,6 +3,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -14,6 +15,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'support'))
 from fixtures import CONFIG, create, upgrade_v3  # noqa: E402
 
 BUILD = Path(sys.argv.pop(1)).resolve()
+
+
+def build_mode(build):
+    """The CMake build type of `build`, lower case as the binaries report it ('' without a CMake cache)."""
+    try:
+        cache = (build/'CMakeCache.txt').read_text()
+    except OSError:
+        return ''
+    match = re.search(r'^CMAKE_BUILD_TYPE:\w+=(.*)$', cache, re.M)
+    return match.group(1).strip().lower() if match else ''
+
+
+# Sanitizer builds get 8x the release time limit, the ratio of the quick-lane limits (cmake/TinyLlamaTests.cmake). A
+# test-prefill run measured 0.2 s in release, 13 s under tsan on a 10-core macOS laptop and 200 s under tsan in a 10-CPU
+# Debian arm64 container.
+SANITIZER_SCALE = 8 if build_mode(BUILD) in ('sanitize', 'tsan') else 1
 
 
 class RuntimeTests(unittest.TestCase):
@@ -160,7 +177,7 @@ class RuntimeTests(unittest.TestCase):
                                     (2, 'on'), (3, 'on'), (7, 'on'), (32, 'on')):
                     with self.subTest(shared=shared, binary=binary, activations=activations, batch=batch, gemm=gemm):
                         result = subprocess.run([str(BUILD/binary), str(fixture/filename)],
-                                                capture_output=True, text=True, timeout=120,
+                                                capture_output=True, text=True, timeout=120 * SANITIZER_SCALE,
                                                 env={**os.environ, 'LLAMA_PREFILL_BATCH': str(batch),
                                                      'LLAMA_Q8_ACTIVATIONS': activations, 'LLAMA_PREFILL_GEMM': gemm,
                                                      'LLAMA_KERNELS': 'scalar'})
