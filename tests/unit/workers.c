@@ -424,6 +424,10 @@ static void run_side(Side *side) {
     if (gen_form(side, (unsigned)g) == FORM_FLAGS || gen_form(side, (unsigned)g) == FORM_BLOCKS)
       exchange_reduce_finish(side->exchange, side->socket);
     if (gen_form(side, (unsigned)g) == FORM_TWO_LEVEL) {
+      /* After an abort the leader's closing wait may have let the job join while a group peer still copies this rank's
+       * slice; tp.c then stops (its reductions return !workers_aborted()) and so does this caller. */
+      if (workers_aborted())
+        return;
       /* Once the job has joined the caller may write its residual (tp.c's classifier normalizes it in place): a group
        * peer still copying this rank's slice would see the negated values. Negation is exact, so the second pass
        * restores every bit. */
