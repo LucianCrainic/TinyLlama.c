@@ -29,8 +29,10 @@ int team_index(const Team *team); /* team id: the rank of the tensor-parallel en
 void team_run(Team *team, TeamFn fn, const void *job);
 /* Splits [0, rows) into one contiguous, balanced range per member. */
 void team_parallel_rows(Team *team, int rows, RowFn fn, const void *job);
-/* Barrier among all members; only valid inside a TeamFn. */
-void team_barrier(Team *team);
+/* Barrier among all members; only valid inside a TeamFn. Returns 1 once every member has arrived, or 0 when it left
+ * early because of workers_abort: then members may not have arrived, and nothing they write before the barrier may be
+ * read or published. */
+int team_barrier(Team *team);
 
 /* Pinning evidence. team_worker_cpu is the CPU the worker's affinity mask was read back as (-1 when it is not a
  * single CPU, or unpinned); team_affinity_verified is 1 when every worker was pinned and read back as assigned. */
@@ -69,6 +71,8 @@ int team_affinity_verified(const Team *team);
  *   3. every worker waits for ready_q >= g of every other rank q (acquire), then adds its disjoint element range of all
  *      N partials;
  *   4. after a second local barrier the leader publishes consumed_r = g (release).
+ * A barrier left early on abort (team_barrier returns 0) ends the reduction there: the leader publishes neither ready_r
+ * nor consumed_r, because a member may still be writing the partial or reading another rank's.
  * Each rank writes only its own residual. Every rank's ready and consumed sit on 64-byte lines of their own. The ranks'
  * coordinators run concurrently (each is worker 0 of its own team, so every team but the caller's needs a thread of its
  * own to call team_run). */
