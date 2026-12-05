@@ -524,7 +524,8 @@ class WorkerTests(unittest.TestCase):
 
     def test_fail_during_a_reduction_ends_the_process(self):
         for mode, text in [('exchange-fail-worker', 'exchange worker 1 of socket 1'),
-                           ('exchange-fail-leader', 'coordinator of socket 0')]:
+                           ('exchange-fail-leader', 'coordinator of socket 0'),
+                           ('exchange-fail-two-level', 'exchange worker 1 of socket 1')]:
             with self.subTest(mode=mode):
                 result = self.run_workers(mode, timeout=30)
                 self.assertEqual(result.returncode, 1, result.stderr)

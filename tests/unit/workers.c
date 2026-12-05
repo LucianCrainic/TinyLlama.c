@@ -11,7 +11,8 @@
  *                                      ones and two-level), mixed magnitudes
  *   test-workers bench-exchange [GENS] [T] one reduction's latency (median, p99) for decode and prefill sizes
  *   test-workers exchange-fail-worker      a socket-1 worker calls fail() mid-generation: exit, not hang
- *   test-workers exchange-fail-leader      the socket-0 coordinator calls fail() while socket 1 waits for it */
+ *   test-workers exchange-fail-leader      the socket-0 coordinator calls fail() while socket 1 waits for it
+ *   test-workers exchange-fail-two-level   a rank-1 worker fails mid two-level reduction, 4 ranks in groups of 2 */
 #include "system/workers.h"
 #include "core/runtime.h"
 #include "system/numa.h"
@@ -1022,6 +1023,22 @@ int main(int argc, char **argv) {
     c.fail_worker = !strcmp(argv[1], "exchange-fail-worker") ? 1 : -1;
     c.delay_permille[0] = c.delay_permille[1] = 50;
     c.delay_us[0] = c.delay_us[1] = 100;
+    exchange_case(&c);
+    return 3; /* unreachable: fail() exits */
+  }
+  if (argc == 2 && !strcmp(argv[1], "exchange-fail-two-level")) {
+    ExchangeCase c = {.teams = 4,
+                      .group = 2,
+                      .threads = {3, 3, 3, 3},
+                      .elements = 4096,
+                      .generations = 100,
+                      .fail_at = 17,
+                      .fail_worker = 1,
+                      .form = FORM_TWO_LEVEL};
+    for (int r = 0; r < 4; r++) {
+      c.delay_permille[r] = 50;
+      c.delay_us[r] = 100;
+    }
     exchange_case(&c);
     return 3; /* unreachable: fail() exits */
   }
