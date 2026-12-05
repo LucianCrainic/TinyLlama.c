@@ -287,9 +287,9 @@ void team_parallel_rows(Team *team, int rows, RowFn fn, const void *job) {
   team_run(team, rows_fn, &rows_job);
 }
 
-void team_barrier(Team *team) {
+int team_barrier(Team *team) {
   if (team->size == 1)
-    return;
+    return 1;
   unsigned generation = atomic_load_explicit(&team->barrier_generation.value, memory_order_acquire);
   if (atomic_fetch_add_explicit(&team->barrier_count.value, 1, memory_order_acq_rel) + 1 == (unsigned)team->size) {
     atomic_store_explicit(&team->barrier_count.value, 0, memory_order_relaxed);
@@ -298,13 +298,14 @@ void team_barrier(Team *team) {
     for (unsigned spins = 0; atomic_load_explicit(&team->barrier_generation.value, memory_order_acquire) == generation;
          spins++) {
       if (workers_aborted())
-        return;
+        return 0; /* the others may not have arrived: nothing they wrote before the barrier is ours to read yet */
       if (spins < SPIN_LIMIT)
         relax();
       else
         sched_yield();
     }
   }
+  return 1;
 }
 
 int team_worker_cpu(const Team *team, int worker) {
@@ -436,7 +437,10 @@ void exchange_reduce_add(Exchange *e, int socket, int worker, int workers, float
   unsigned g = e->issued[socket];
   int timed = worker == 0 && atomic_load_explicit(&e->timing, memory_order_relaxed);
   double t0 = timed ? monotonic_seconds() : 0.0;
-  team_barrier(e->team[socket]); /* 1. every worker finished writing the local partial */
+  /* 1. every worker finished writing the local partial. A barrier left early on abort proves nothing: another worker
+   * may still be writing, so the leader must not publish ready (the peer would read the partial) and nobody adds. */
+  if (!team_barrier(e->team[socket]))
+    return;
   double tb = timed ? monotonic_seconds() : 0.0;
   if (worker == 0)
     atomic_store_explicit(&e->ready[socket].value, g, memory_order_release); /* 2 */
@@ -448,7 +452,10 @@ void exchange_reduce_add(Exchange *e, int socket, int worker, int workers, float
   for (int i = i0; i < i1; i++)
     residual[i] += p0[i] + p1[i];
   double t2 = timed ? monotonic_seconds() : 0.0;
-  team_barrier(e->team[socket]); /* 4. every worker of this socket finished reading both partials */
+  /* 4. every worker of this socket finished reading both partials. Left early on abort, another worker may still be
+   * reading the peer's partial, so the leader must not publish consumed (the peer would reuse the buffer). */
+  if (!team_barrier(e->team[socket]))
+    return;
   if (worker == 0)
     atomic_store_explicit(&e->consumed[socket].value, g, memory_order_release);
   if (timed) {
