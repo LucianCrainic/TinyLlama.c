@@ -70,6 +70,20 @@ job_begin() {
 record_environment() {
   {
     date -u +%FT%TZ; hostname; uname -a; lscpu; numactl -H
+    # Platform state that can change across a maintenance (a confound of any before/after comparison).
+    printf 'microcode: %s\n' "$(grep -m1 '^microcode' /proc/cpuinfo | sed 's/.*: //')"
+    printf 'bios: %s %s\n' "$(cat /sys/class/dmi/id/bios_version 2> /dev/null)" "$(cat /sys/class/dmi/id/bios_date 2> /dev/null)"
+    printf 'thp_enabled: %s\nthp_defrag: %s\n' "$(cat /sys/kernel/mm/transparent_hugepage/enabled 2> /dev/null)" \
+      "$(cat /sys/kernel/mm/transparent_hugepage/defrag 2> /dev/null)"
+    printf 'no_turbo: %s\nboost: %s\n' "$(cat /sys/devices/system/cpu/intel_pstate/no_turbo 2> /dev/null)" \
+      "$(cat /sys/devices/system/cpu/cpufreq/boost 2> /dev/null)"
+    printf 'scaling_driver: %s\ngovernor: %s\nepp: %s\n' \
+      "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver 2> /dev/null)" \
+      "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2> /dev/null)" \
+      "$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2> /dev/null)"
+    printf 'smt_control: %s\nnuma_balancing: %s\n' "$(cat /sys/devices/system/cpu/smt/control 2> /dev/null)" \
+      "$(cat /proc/sys/kernel/numa_balancing 2> /dev/null)"
+    printf 'cmdline: %s\n' "$(cat /proc/cmdline)"
     scontrol show job "$SLURM_JOB_ID"
     gcc --version; pkg-config --modversion libpcre2-8
     printf "%s %s\n" "$ROOT" "$(cat "$ROOT/COMMIT" 2> /dev/null || git -C "$ROOT" rev-parse HEAD)"
