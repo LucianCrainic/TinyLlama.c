@@ -124,11 +124,21 @@ print_estimates() {
 }
 
 # ---- capture ----------------------------------------------------------------------------------------------------------
-# probe_agrees LIVE FIXTURE: the live node and its converted capture give the same discovery, byte for byte.
+# probe_agrees LIVE FIXTURE: the live node and its converted capture give the same discovery, field for field, except
+# proc_mems_allowed_list: numa_probe reads it from the process's own /proc/self/status (a diagnostic, not used for
+# discovery), which a sysfs capture does not carry, so on the fixture it is always empty.
 probe_agrees() {
   "$ROOT/build/release/numa_probe" > "$OUT/capture/probe-live.json"
   "$ROOT/build/release/numa_probe" --sysfs "$OUT/capture/fixture" > "$OUT/capture/probe-fixture.json"
-  cmp "$OUT/capture/probe-live.json" "$OUT/capture/probe-fixture.json"
+  "$PYTHON" - "$OUT/capture/probe-live.json" "$OUT/capture/probe-fixture.json" << 'PY'
+import json, sys
+live, fixture = (json.load(open(path)) for path in sys.argv[1:3])
+for probe in (live, fixture):
+    probe.pop('proc_mems_allowed_list', None)
+differing = sorted(key for key in live.keys() | fixture.keys() if live.get(key) != fixture.get(key))
+print('differing fields:', ', '.join(differing) or 'none')
+sys.exit(1 if differing else 0)
+PY
 }
 
 # probe_models_fixture: the live discovery has the domains the modelled fixture (tests/support/sysfs_fixtures.snc4_flat) has.
