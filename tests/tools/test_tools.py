@@ -18,9 +18,9 @@ BUILD = Path(os.environ['BUILD_DIR']).resolve() if os.environ.get('BUILD_DIR') e
 
 # Knobs the job script reads from the environment. A test that runs it starts from the caller's environment without them,
 # so a run inside a cluster job (which exports STAGE, MODELS and so on) sees only what the test sets.
-CAMPAIGN_KNOBS = {'BENCH_CONTEXTS', 'BENCH_PROFILE', 'BENCH_PROMPTS', 'BENCH_SOCKETS', 'CONTEXT', 'CPU_BIND', 'DRY_RUN',
-                  'GENERATION', 'LOG_LEVEL', 'MEM_BIND', 'MODELS', 'OUT', 'PERF', 'PHASE', 'PRECISIONS', 'PYTHON', 'REP',
-                  'REPEATS', 'ROOT', 'SKIP_TEST', 'SLURM_JOB_ID', 'STAGE', 'WARM'}
+CAMPAIGN_KNOBS = {'BENCH_CONTEXTS', 'BENCH_PROFILE', 'BENCH_PROMPTS', 'BENCH_SOCKETS', 'CLUSTERING', 'CONTEXT', 'CPU_BIND',
+                  'CPUINFO', 'DRY_RUN', 'GENERATION', 'LOG_LEVEL', 'MEM_BIND', 'MODELS', 'OUT', 'PERF', 'PHASE', 'PRECISIONS',
+                  'PYTHON', 'REP', 'REPEATS', 'ROOT', 'SKIP_TEST', 'SLURM_JOB_ID', 'STAGE', 'SYSFS_ROOT', 'WARM'}
 
 
 def campaign_env():
