@@ -258,24 +258,25 @@ energy on two of their three measured requests (the third runs without perf), th
 - **Power limit.** Every active package runs at its package power limit in every arm (348.9-349.6 W RAPL in the
   profiled runs, measured; the 350 W limit is the earlier record, not read from the MSRs in this campaign). So energy per
   token follows time per token: the Quadrant / domain energy ratio is within 5% of the decode ratio in all 13 decode
-  cells and within 2% of the prefill ratio in every prefill cell (derived). SNC4 socket ranks cost more energy per output
+  cells (at most 3.5%) and within 2.1% of the prefill ratio in every prefill cell (derived). SNC4 socket ranks cost more energy per output
   token than Quadrant in every decode cell (0.68-0.91).
 - **The idle socket.** On one socket, J/token includes the idle second package (RAPL is summed over both sockets), so
   the absolute value is not the active socket alone. Its draw differs by arm (package power of socket 1 in the decode
   window, derived from measured RAPL; Quadrant from the same reference runs):
 
-| 1S decode cell | Socket 1, W: Q / socket / domain | Q - domain, share of Q's total |
+| 1S decode cell | Socket 1, W: Q / socket / domain | Q - domain, as a share of Q's gross power |
 | --- | --- | --- |
 | 8B hbm-1s 128x512 | 159.2 / 170.5 / 158.5 | +0.7 W, +0.1% |
 | 8B hbm-1s 8192x128 | 165.7 / 168.0 / 163.9 | +1.8 W, +0.3% |
-| 8B ddr-1s 128x512 | 182.3 / 186.8 / 178.1 | +4.2 W, +0.8% |
-| 8B ddr-1s 8192x1024 | 198.7 / 179.1 / 176.3 | +22.4 W, +4.1% |
-| 70B hybrid-1s 128x128 | 168.1 / 168.7 / 162.1 | +6.0 W, +1.2% |
+| 8B ddr-1s 128x512 | 182.3 / 186.8 / 178.1 | +4.2 W, +0.7% |
+| 8B ddr-1s 8192x1024 | 198.7 / 179.1 / 176.3 | +22.4 W, +3.5% |
+| 70B hybrid-1s 128x128 | 168.1 / 168.7 / 162.1 | +6.0 W, +1.0% |
 | 70B ddr-1s 128x128 | 177.0 / 176.9 / 175.3 | +1.7 W, +0.3% |
 
-  Against Quadrant the idle-socket difference is below 1% of the total except in 8B ddr-1s 8192x1024 and 70B hybrid-1s
-  128x128, where it favours the domain arm; against socket ranks it favours the domain arm by up to 2.3% (8B 1S: 171 W
-  against 158 W in the profiled runs, about 2.5% of the 8B 1S total). The cause is not known. Net J/token (minus an idle
+  Gross power is J/token x tok/s of the arm (derived). Against Quadrant the idle-socket difference is below 1% of it
+  except in 8B ddr-1s 8192x1024 (3.5%) and 70B hybrid-1s 128x128 (1.0%), always in the domain arm's favour; against
+  socket ranks it favours the domain arm by up to 2.1% (8B hbm-1s 128x512; in the profiled runs 171 W against 158 W,
+  about 2.5% of the 8B 1S total). The cause is not known. Net J/token (minus an idle
   baseline) is in the campaign's energy table but not used here: the idle baselines come from different campaigns, dates
   and clustering modes.
 
