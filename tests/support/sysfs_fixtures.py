@@ -1,5 +1,7 @@
-"""Synthetic sysfs trees shaped like /sys on CRESCO8 node A (contents are made up)."""
+"""Sysfs trees for the discovery tests: synthetic ones shaped like /sys on the two-socket Xeon Max node (their contents
+are made up), and the Flat/SNC4 tree captured on the node (tests/support/captured)."""
 from pathlib import Path
+import shutil
 
 GIB = 1024 * 1024
 
@@ -110,12 +112,49 @@ def snc4_cache(root, **kw):
 # Flat/SNC4, modelled on the literature (Intel tuning guide, OSC Cardinal; see docs/research/snc4-design.md): two
 # packages of four domains; domain i is CPU-bearing node i with cores 14i..14i+13 (package i // 4), and its HBM node is
 # 8 + i unless snc4_flat(hbm_order=...) permutes the numbering. SNC4_DOMAINS is what discovery must report for that
-# default tree: (package, ddr_node, hbm_node, first core, cores) per domain, socket-major. To replace the model by a
-# capture of a real node, copy its /sys/devices/system/{cpu,node} (cpulist, meminfo, distance, access0, topology files)
-# into a directory, point the tests at it instead of snc4_flat(), and replace SNC4_DOMAINS (and SNC4_GIB) by what the
-# real node shows; the tests read the expectations from these tables only.
+# default tree: (package, ddr_node, hbm_node, first core, cores) per domain, socket-major. The tests read their
+# expectations from these tables only, so the tree captured on the node (snc4_flat_captured(), below) runs the same
+# tests with its own tables; the model keeps the variants the node cannot show (a permuted numbering, socket-level
+# HMAT, SMT, Cache mode).
 SNC4_DOMAINS = [(i // 4, i, 8 + i, 14 * i, 14) for i in range(8)]
 SNC4_GIB = {'ddr': 64, 'hbm': 16}
+
+
+# The Flat/SNC4 node as captured on it in December 2026 (scripts/snc4-bringup.sbatch STAGE=capture, converted by
+# tools/capture_sysfs.py fixture, which keeps only the files src/system/numa.c reads and nothing that names the
+# machine); numa_probe on the live node and on this tree agreed. What the node shows: CPU-bearing nodes 0-7 of 14 cores
+# (no SMT), package i // 4; CPU-less HBM nodes 8-15, node 8 + i the HBM node of domain i; access0 (HMAT) initiators per
+# domain (an HBM node lists only its own domain's node; access1 is the same); the SLIT matrix of snc4_flat(); MemTotal
+# in kB as below (the DDR nodes are not all equal, every HBM node is exactly 16 GiB); access0 read_bandwidth 262100 on
+# a DDR node and 869100 on an HBM node; no memory-side cache.
+CAPTURED = Path(__file__).resolve().parent / 'captured'
+SNC4_CAPTURED_DOMAINS = [(i // 4, i, 8 + i, 14 * i, 14) for i in range(8)]
+SNC4_CAPTURED_MEM_KIB = {0: 131246720, 1: 132116776, 2: 132116772, 3: 132074052, 4: 132116776, 5: 132116776,
+                         6: 132116776, 7: 132109628, **{n: 16 * GIB for n in range(8, 16)}}
+
+
+def captured(name, root, *, numaperf=True):
+    """Copy the committed capture tests/support/captured/<name> to `root` and return it.
+
+    An access0 initiator is a directory in the tool's output (a symlink in /sys) and only its name is read; git keeps no
+    empty directory, so it is committed as an empty file and turned back into a directory here. numaperf=False drops
+    every access0 directory, as a firmware without HMAT would."""
+    root = Path(root)
+    shutil.copytree(CAPTURED / name, root)
+    for node in sorted((root / 'devices/system/node').glob('node[0-9]*')):
+        if not numaperf:
+            shutil.rmtree(node / 'access0', ignore_errors=True)
+            continue
+        for marker in (node / 'access0/initiators').glob('node[0-9]*'):
+            if marker.is_file():
+                marker.unlink()
+                marker.mkdir()
+    return root
+
+
+def snc4_flat_captured(root, *, numaperf=True):
+    """The Flat/SNC4 node as captured: expectations in SNC4_CAPTURED_DOMAINS and SNC4_CAPTURED_MEM_KIB."""
+    return captured('snc4-flat', root, numaperf=numaperf)
 
 
 def snc4_flat(root, *, smt=1, numaperf=True, initiators='domain', hbm_order=None, hbm_local=13,

@@ -184,7 +184,7 @@ class DiscoveryTests(unittest.TestCase):
                  'quadrant-cache': fx.cache, 'snc4': fx.snc4_flat, 'snc4-smt': lambda p: fx.snc4_flat(p, smt=2),
                  'snc4-socket-initiators': lambda p: fx.snc4_flat(p, initiators='socket'),
                  'snc4-permuted': lambda p: fx.snc4_flat(p, hbm_order=[3, 2, 1, 0, 7, 6, 5, 4]),
-                 'snc4-cache': fx.snc4_cache}
+                 'snc4-cache': fx.snc4_cache, 'snc4-captured': fx.snc4_flat_captured}
         explicit = 'explicit:' + ','.join(f'{d // 4}/{8 + d}/{d}' for d in range(8))
         trees['snc4-no-numaperf'] = lambda p: fx.snc4_flat(p, numaperf=False)
         for name, make in trees.items():
