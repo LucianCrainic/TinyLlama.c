@@ -2,15 +2,19 @@
 
 **Design, accepted** · 4 December 2026 · `develop` at `b227bf5`
 
-**Status (4 December 2026): implemented on `feat/snc4-domains`, verified off the node, not yet run on one.** Everything in
+**Status (12 December 2026): implemented on `feat/snc4-domains` and measured on node E, a Flat/SNC4 node (engine
+`3391d46`, 9-10 December 2026); results in [snc4-quadrant.md](../results/snc4-quadrant.md).** On node E the capture agreed
+with the modelled fixture, the gates passed (logits of 8 domain ranks and 2 socket ranks against one rank; pages verified
+on the per-domain and the interleaved node sets), and the comparison with Quadrant ran: at the engine's defaults, domain
+ranks decode 10-18% faster than the pre-maintenance Quadrant reference where the weights are in HBM, prefill does not win,
+and socket ranks on SNC4 decode slower than Quadrant (section 8). Still open from the node work: the Q8 stagger and team
+fan-out re-checks and the questions of section 9 marked open. Everything in
 sections 4 to 6 exists in the tree: discovery of memory domains, the rank layout (`LLAMA_TP_UNIT`,
 `LLAMA_DOMAINS_PER_SOCKET`), up to 16 ranks in the shard engine, the N-rank exchange in four forms, per-rank budgets in the
-three construction paths, the additive report fields, `tools/capture_sysfs.py` and the bring-up job. It was checked on
-synthetic sysfs trees, virtual topologies and a Quadrant comparison against a `develop` build (section 7; tests
-`test_numa.py`, `test_tp.py`, `test_plan.py`, `test_report.py`, `tests/unit/workers.c`, `test_bringup.py`). What needs the
-node: binding and page verification on more than one real node, pinning, every bandwidth and performance figure, the
-real HMAT, SLIT and node sizes, the Q8 stagger and fan-out re-checks, and the gates of section 8. The design differs from
-the implementation in the places listed under [Deviations from this design](#deviations-from-this-design).
+three construction paths, the additive report fields, `tools/capture_sysfs.py` and the bring-up job. Before the node it was
+checked on synthetic sysfs trees, virtual topologies and a Quadrant comparison against a `develop` build (section 7; tests
+`test_numa.py`, `test_tp.py`, `test_plan.py`, `test_report.py`, `tests/unit/workers.c`, `test_bringup.py`). The design
+differs from the implementation in the places listed under [Deviations from this design](#deviations-from-this-design).
 `LLAMA_TP_UNIT=socket` on an SNC4 node runs with `hbm`, `ddr`, `hybrid` and `hbm-only` placement, as section 4.3
 describes: each of a socket rank's regions is interleaved (`MPOL_INTERLEAVE`) over the allowed nodes of that tier of its
 socket's domains and verified against that node set, the rank's budget is the sum of those nodes' budgets, and the
@@ -274,13 +278,53 @@ the node.
    The Q8 decode GEMV stagger was tuned to the 2 MiB stripe aliasing of Quadrant HBM ([gemv-stagger.md](../results/gemv-stagger.md));
    it is re-checked on SNC4, as is the team fan-out.
 
+### 8.1 What day one found on node E (9-10 December 2026)
+
+Steps 1 to 5 ran on node E ([snc4-quadrant.md, Validation record](../results/snc4-quadrant.md#validation-record)): the
+capture (job 6040941, re-run 6040943), the gates (jobs 6041872 and 6041882), the bandwidth stage (job 6042495) and the
+comparison (jobs 6042773 and 6054715 to 6054719). The capture against the design's literature-based expectations
+(measured from sysfs unless stated):
+
+| Item | Expected (section 1, *literature*, and the modelled fixture) | Found on node E |
+| --- | --- | --- |
+| NUMA nodes | 16: DDR 0-7 with CPUs, HBM 8-15 without | as expected: DDR nodes 0-7 with 14 cores each (CPUs 0-13, 14-27, ..., 98-111), CPU-less HBM nodes 8-15, four of each per socket |
+| Numbering and pairing | 0-7 / 8-15, the pairing derived, never assumed (section 4.2) | HBM node 8 + d is the HBM of DDR node d; derived from HMAT by `numa_probe`, and the live discovery equals the modelled fixture's (clustering, classification, all eight domains) |
+| HMAT | unknown whether published per domain | published per domain: the access0 initiator of each HBM node is exactly its own CPU node (8 -> 0, ..., 15 -> 7), so pairing needs no SLIT tie-break. Firmware read bandwidth: 869,100 MB/s per HBM node, 262,100 MB/s for DDR node 0 (firmware values, not measurements) |
+| SLIT | not in the sources | from a CPU node: own DDR 10, other DDR of the socket 12, DDR of the other socket 21; own HBM 13, other HBM of the socket 14, HBM of the other socket 23. HBM to HBM: 14 in the socket, 23 across. Identical to the modelled fixture; the explicit-map check of section 4.2 holds (13 < 14 < 23) |
+| HBM per node | 16 GiB (16384 MB in `numactl -H`) | MemTotal 16,777,216 kB, exactly 16 GiB, on all eight HBM nodes: the default budget per rank is 7/8 of it, 14 GiB |
+| DDR per node | one quarter of the socket's DIMMs (the modelled fixture had 64 GiB) | 134.4-135.3 GB per DDR node (MemTotal 131,246,720-132,116,776 kB, not all equal); the model's 64 GiB was wrong |
+| SMT | unknown | off: one thread per core (SMT control on) |
+| Kernel | not checked for SNC4 | 5.14.0-427.13.1.el9_4, the string the Quadrant nodes ran before the maintenance |
+| Single-socket HBM bandwidth | 840 GB/s Triad per socket, 210 per quadrant *(literature)* | decode-derived, 14 workers, 8B gs64 (modelled: measured tok/s x 7.97 GB): 172-178 GB/s per domain alone, 133-141 per domain with all eight at once (551 per socket); not a STREAM measurement |
+| Cross-tile and cross-socket | not in the sources | the same method: cross-tile HBM 105-134 GB/s (0.61-0.77 of local, differing by tile although the SLIT gives 14 for each), cross-tile DDR equal to local (65 GB/s); cross-socket HBM 34-40 GB/s, DDR 58 GB/s |
+
+The live probe agreed with the captured tree in every field except the `/proc` allowed-memory list, which a captured tree
+cannot have (a script artefact, fixed in `848463b`; the re-run passed 4 of 4). Where the modelled fixture differed
+(DDR MemTotal, HMAT read bandwidth of 60,000 and 200,000 MB/s), it now takes the captured values, and the capture itself
+is committed as a fixture that the SNC4 tests also run on (`tests/support/captured/snc4-flat/`).
+
+The first measurements (step 5) compared domain ranks and socket ranks on node E with the Quadrant reference of the same
+machine before the maintenance, not with the results of tensor-parallel.md and hbm-ddr-70b.md: decode with domain ranks
+gains 10-18% where the weights stream from HBM and little or nothing from DDR; prefill does not win; socket ranks decode
+12-32% slower than Quadrant ([snc4-quadrant.md](../results/snc4-quadrant.md#answer)). The Q8 GEMV stagger and the team
+fan-out were not re-checked.
+
 ## 9. Open questions
 
-- The real SLIT matrix and whether the firmware publishes HMAT per domain in SNC4.
-- Cross-tile bandwidth and latency within a socket, which decide how much the `socket` unit loses.
+- The real SLIT matrix and whether the firmware publishes HMAT per domain in SNC4. **Answered:** the SLIT is
+  10/12/21 to DDR and 13/14/23 to HBM, and HMAT is per domain (section 8.1).
+- Cross-tile bandwidth and latency within a socket, which decide how much the `socket` unit loses. **Bandwidth answered,
+  latency open:** cross-tile HBM 0.61-0.77 of local per domain (modelled, section 8.1); socket ranks decode at 0.68-0.88 of
+  Quadrant, and why is not settled ([snc4-quadrant.md, the socket-rank deficit](../results/snc4-quadrant.md#the-socket-rank-deficit-three-hypotheses)).
+  No latency was measured.
 - Whether a Quadrant node stays available for the A/B, or the comparison has to rely on the recorded Quadrant results.
+  **Answered:** the comparison relies on the recorded Quadrant results of the same machine before the maintenance; no
+  Quadrant node was used, so the two-socket references are class B and the invariance A/B stays open
+  ([snc4-quadrant.md, Confounds](../results/snc4-quadrant.md#confounds)).
 - Whether SMT was enabled together with SNC4 (the engine takes one CPU per core either way; the SMT study is separate).
-- The real MemTotal of an SNC4 HBM node, which sets the default per-rank budget.
+  **Answered:** off, one thread per core.
+- The real MemTotal of an SNC4 HBM node, which sets the default per-rank budget. **Answered:** 16 GiB exactly, so the
+  default budget per rank is 14 GiB.
 
 ## Deviations from this design
 

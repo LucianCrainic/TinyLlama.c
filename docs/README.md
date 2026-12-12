@@ -25,7 +25,7 @@ The engine as it is, how it is built, tested and measured, and how it got here. 
 | [architecture.md](architecture.md) | Features and defaults, source map, execution paths, memory, HBM techniques, batched prefill and AMX, threads, correctness gates, kernels, model formats |
 | [configuration.md](configuration.md) | Command line, every environment knob, retired knobs, planned placement, the `--json` report |
 | [building-and-testing.md](building-and-testing.md) | Requirements, CMake presets and options, binaries, test tiers, sanitizers, conversion, reference comparisons, commands quoted in older documents |
-| [cluster.md](cluster.md) | The job script, the `CLUSTERING` variable, Flat/SNC4 node facts to confirm and the SNC4 bring-up job, node and mode rules, Slurm limits, node facts, storage and the checkpoint manifest, campaign rules, reproducing a finished campaign |
+| [cluster.md](cluster.md) | The job script, the `CLUSTERING` variable, the Flat/SNC4 node (node E) and the SNC4 bring-up job, node and mode rules, Slurm limits, node facts, storage and the checkpoint manifest, campaign rules, reproducing a finished campaign |
 | [roadmap.md](roadmap.md) | Open items, each with its source |
 
 ### History
@@ -67,6 +67,7 @@ their generated summary tables.
 | [results/ttft-70b-diagnosis.md](results/ttft-70b-diagnosis.md) | P5: 70B TTFT diagnosis |
 | [results/concurrent-tiers.md](results/concurrent-tiers.md) | P3: the concurrent row split (`LLAMA_HYBRID_SPLIT=rows`) |
 | [results/hybrid-memory.md](results/hybrid-memory.md) | P4: the hybrid HBM/DDR baseline campaign |
+| [results/snc4-quadrant.md](results/snc4-quadrant.md) | SNC4 domain and socket ranks against Quadrant on node E (9-10 December), with its data table [results/data/snc4-quadrant.tsv](results/data/snc4-quadrant.tsv) |
 
 ### Research
 
@@ -74,7 +75,7 @@ their generated summary tables.
 | --- | --- |
 | [research/numa-tensor-parallel-study.md](research/numa-tensor-parallel-study.md) | Design rationale of NUMA placement and two-socket tensor parallelism (1 November 2026) |
 | [research/hbm-roofline.md](research/hbm-roofline.md) | HBM/DDR roofline and optimization priorities |
-| [research/snc4-design.md](research/snc4-design.md) | Quadrant and SNC4: the memory-domain engine (ranks, reduction, budgets), its status, the deviations of the implementation and the day-one plan for a Flat/SNC4 node |
+| [research/snc4-design.md](research/snc4-design.md) | Quadrant and SNC4: the memory-domain engine (ranks, reduction, budgets), its status, the deviations of the implementation, the day-one plan for a Flat/SNC4 node and what node E found |
 | [research/batched-decode-design.md](research/batched-decode-design.md) | E6: batched decode design, model and gate (decision D-E3 open) |
 | [research/hbm-capacity-study.md](research/hbm-capacity-study.md) | 70B at and beyond 128 GB of HBM (plan, parked) |
 | [research/hbm-ddr-design.md](research/hbm-ddr-design.md) | HBM and DDR placement research design |

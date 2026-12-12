@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="500" viewBox="0 0 1120 500" role="img" style="font-family:-apple-system,'Helvetica Neue',Arial,sans-serif"><title>Achieved memory bandwidth per domain vs the bandwidth gate (counters pass)</title><rect x="0" y="0" width="1120" height="500" fill="#ffffff"/>
+<text x="70.0" y="26.0" font-size="15" fill="#191919" text-anchor="start" font-weight="bold">Achieved bandwidth per domain (active-socket total / 4) against the bandwidth gate</text>
+<text x="70.0" y="44.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">counters pass, mean of 2 repeats, decode window (prefill window for 8B prefill); HBM = CAS x 32 B (unverified factor), DDR = CAS x 64 B; sock arms: per HBM stack served, not per consuming domain</text>
+<text x="70.0" y="68.0" font-size="12" fill="#191919" text-anchor="start" font-weight="bold">HBM read+write, GB/s per domain</text>
+<line x1="70.0" y1="390.0" x2="400.0" y2="390.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="64.0" y="394.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0</text>
+<line x1="70.0" y1="328.0" x2="400.0" y2="328.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="64.0" y="332.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">40</text>
+<line x1="70.0" y1="266.0" x2="400.0" y2="266.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="64.0" y="270.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">80</text>
+<line x1="70.0" y1="204.0" x2="400.0" y2="204.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="64.0" y="208.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">120</text>
+<line x1="70.0" y1="142.0" x2="400.0" y2="142.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="64.0" y="146.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">160</text>
+<line x1="70.0" y1="80.0" x2="400.0" y2="80.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="64.0" y="84.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">200</text>
+<rect x="70.0" y="114.1" width="330.0" height="9.3" fill="#666666" fill-opacity="0.14" rx="0"><title>gate: local HBM per domain, solo 172-178 GB/s</title></rect>
+<rect x="70.0" y="171.5" width="330.0" height="12.4" fill="#666666" fill-opacity="0.14" rx="0"><title>gate: HBM per domain, all 8 domains concurrent 133-141 GB/s</title></rect>
+<rect x="70.0" y="182.3" width="330.0" height="45.0" fill="#666666" fill-opacity="0.14" rx="0"><title>gate: cross-tile HBM per domain, solo 105-134 GB/s</title></rect>
+<rect x="70.0" y="328.5" width="330.0" height="9.1" fill="#666666" fill-opacity="0.14" rx="0"><title>gate: cross-socket HBM per domain, solo 33.8-39.7 GB/s</title></rect>
+<rect x="87.0" y="276.8" width="16.0" height="113.2" fill="#257de0" rx="2"><title>8B hbm decode 128x512, sock-1s: 73.0 GB/s per domain</title></rect>
+<path d="M95.0,261.4 l5,5 l-5,5 l-5,-5 z" fill="#191919"><title>8B hbm decode 128x512, sock-1s: 79.8 GB/s per domain inside the GEMV phases (modelled)</title></path>
+<rect x="106.0" y="200.8" width="16.0" height="189.2" fill="#f47230" rx="2"><title>8B hbm decode 128x512, dom-1s: 122.1 GB/s per domain</title></rect>
+<path d="M114.0,169.0 l5,5 l-5,5 l-5,-5 z" fill="#191919"><title>8B hbm decode 128x512, dom-1s: 139.4 GB/s per domain inside the GEMV phases (modelled)</title></path>
+<line x1="85.0" y1="228.8" x2="124.0" y2="228.8" stroke="#191919" stroke-width="2" stroke-dasharray="4 2"><title>Quadrant 1S reference: 104.0 GB/s HBM read per domain-equivalent (socket / 4; harness monitor, class A)</title></line>
+<rect x="125.0" y="286.8" width="16.0" height="103.2" fill="#00b894" rx="2"><title>8B hbm decode 128x512, sock-2s: 66.6 GB/s per domain</title></rect>
+<path d="M133.0,250.4 l5,5 l-5,5 l-5,-5 z" fill="#191919"><title>8B hbm decode 128x512, sock-2s: 86.8 GB/s per domain inside the GEMV phases (modelled)</title></path>
+<rect x="144.0" y="233.4" width="16.0" height="156.6" fill="#f2a600" rx="2"><title>8B hbm decode 128x512, dom-2s: 101.0 GB/s per domain</title></rect>
+<path d="M152.0,176.9 l5,5 l-5,5 l-5,-5 z" fill="#191919"><title>8B hbm decode 128x512, dom-2s: 134.2 GB/s per domain inside the GEMV phases (modelled)</title></path>
+<line x1="123.0" y1="254.5" x2="162.0" y2="254.5" stroke="#191919" stroke-width="2" stroke-dasharray="4 2"><title>Quadrant 2S reference: 87.4 GB/s HBM read per domain-equivalent (socket / 4; harness monitor, class B)</title></line>
+<text x="125.0" y="406.0" font-size="11" fill="#191919" text-anchor="middle" font-weight="normal">8B decode</text>
+<rect x="197.0" y="381.9" width="16.0" height="8.1" fill="#257de0" rx="2"><title>8B hbm prefill 2048, sock-1s: 5.2 GB/s per domain</title></rect>
+<rect x="216.0" y="371.0" width="16.0" height="19.0" fill="#f47230" rx="2"><title>8B hbm prefill 2048, dom-1s: 12.3 GB/s per domain</title></rect>
+<rect x="235.0" y="380.5" width="16.0" height="9.5" fill="#00b894" rx="2"><title>8B hbm prefill 2048, sock-2s: 6.1 GB/s per domain</title></rect>
+<rect x="254.0" y="366.0" width="16.0" height="24.0" fill="#f2a600" rx="2"><title>8B hbm prefill 2048, dom-2s: 15.5 GB/s per domain</title></rect>
+<text x="235.0" y="406.0" font-size="11" fill="#191919" text-anchor="middle" font-weight="normal">8B prefill</text>
+<rect x="307.0" y="313.3" width="16.0" height="76.7" fill="#257de0" rx="2"><title>70B hybrid decode 128x128, sock-1s: 49.5 GB/s per domain</title></rect>
+<rect x="326.0" y="265.8" width="16.0" height="124.2" fill="#f47230" rx="2"><title>70B hybrid decode 128x128, dom-1s: 80.1 GB/s per domain</title></rect>
+<line x1="305.0" y1="277.1" x2="344.0" y2="277.1" stroke="#191919" stroke-width="2" stroke-dasharray="4 2"><title>Quadrant 1S reference: 72.8 GB/s HBM read per domain-equivalent (socket / 4; harness monitor, class A)</title></line>
+<rect x="345.0" y="271.2" width="16.0" height="118.8" fill="#00b894" rx="2"><title>70B hybrid decode 128x128, sock-2s: 76.6 GB/s per domain</title></rect>
+<rect x="364.0" y="203.3" width="16.0" height="186.7" fill="#f2a600" rx="2"><title>70B hybrid decode 128x128, dom-2s: 120.4 GB/s per domain</title></rect>
+<line x1="343.0" y1="235.8" x2="382.0" y2="235.8" stroke="#191919" stroke-width="2" stroke-dasharray="4 2"><title>Quadrant 2S reference: 99.5 GB/s HBM read per domain-equivalent (socket / 4; harness monitor, class B)</title></line>
+<text x="345.0" y="406.0" font-size="11" fill="#191919" text-anchor="middle" font-weight="normal">70B decode</text>
+<line x1="70.0" y1="390.0" x2="400.0" y2="390.0" stroke="#666666" stroke-width="1"/>
+<text x="406.0" y="121.8" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">local solo 172-178</text>
+<text x="406.0" y="180.6" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">all 8 concurrent 133-141</text>
+<text x="406.0" y="207.8" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">cross-tile solo 105-134</text>
+<text x="406.0" y="336.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">cross-socket solo 33.8-39.7</text>
+<text x="630.0" y="68.0" font-size="12" fill="#191919" text-anchor="start" font-weight="bold">DDR read+write, GB/s per domain</text>
+<line x1="630.0" y1="390.0" x2="960.0" y2="390.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="624.0" y="394.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">0</text>
+<line x1="630.0" y1="328.0" x2="960.0" y2="328.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="624.0" y="332.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">16</text>
+<line x1="630.0" y1="266.0" x2="960.0" y2="266.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="624.0" y="270.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">32</text>
+<line x1="630.0" y1="204.0" x2="960.0" y2="204.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="624.0" y="208.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">48</text>
+<line x1="630.0" y1="142.0" x2="960.0" y2="142.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="624.0" y="146.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">64</text>
+<line x1="630.0" y1="80.0" x2="960.0" y2="80.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="624.0" y="84.0" font-size="10" fill="#666666" text-anchor="end" font-weight="normal">80</text>
+<rect x="630.0" y="138.1" width="330.0" height="3.1" fill="#666666" fill-opacity="0.14" rx="0"><title>gate: local DDR per domain (solo and all 8 concurrent) 64.2-65 GB/s</title></rect>
+<rect x="647.0" y="389.7" width="16.0" height="0.3" fill="#257de0" rx="2"><title>8B hbm decode 128x512, sock-1s: 0.1 GB/s per domain</title></rect>
+<rect x="666.0" y="389.6" width="16.0" height="0.4" fill="#f47230" rx="2"><title>8B hbm decode 128x512, dom-1s: 0.1 GB/s per domain</title></rect>
+<rect x="685.0" y="389.7" width="16.0" height="0.3" fill="#00b894" rx="2"><title>8B hbm decode 128x512, sock-2s: 0.1 GB/s per domain</title></rect>
+<rect x="704.0" y="389.6" width="16.0" height="0.4" fill="#f2a600" rx="2"><title>8B hbm decode 128x512, dom-2s: 0.1 GB/s per domain</title></rect>
+<text x="685.0" y="406.0" font-size="11" fill="#191919" text-anchor="middle" font-weight="normal">8B decode</text>
+<rect x="757.0" y="389.3" width="16.0" height="0.7" fill="#257de0" rx="2"><title>8B hbm prefill 2048, sock-1s: 0.2 GB/s per domain</title></rect>
+<rect x="776.0" y="387.6" width="16.0" height="2.4" fill="#f47230" rx="2"><title>8B hbm prefill 2048, dom-1s: 0.6 GB/s per domain</title></rect>
+<rect x="795.0" y="389.0" width="16.0" height="1.0" fill="#00b894" rx="2"><title>8B hbm prefill 2048, sock-2s: 0.2 GB/s per domain</title></rect>
+<rect x="814.0" y="385.5" width="16.0" height="4.5" fill="#f2a600" rx="2"><title>8B hbm prefill 2048, dom-2s: 1.2 GB/s per domain</title></rect>
+<text x="795.0" y="406.0" font-size="11" fill="#191919" text-anchor="middle" font-weight="normal">8B prefill</text>
+<rect x="867.0" y="330.7" width="16.0" height="59.3" fill="#257de0" rx="2"><title>70B hybrid decode 128x128, sock-1s: 15.3 GB/s per domain</title></rect>
+<rect x="886.0" y="288.5" width="16.0" height="101.5" fill="#f47230" rx="2"><title>70B hybrid decode 128x128, dom-1s: 26.2 GB/s per domain</title></rect>
+<line x1="865.0" y1="303.0" x2="904.0" y2="303.0" stroke="#191919" stroke-width="2" stroke-dasharray="4 2"><title>Quadrant 1S reference: 22.4 GB/s DDR read per domain-equivalent (socket / 4; harness monitor, class A)</title></line>
+<rect x="905.0" y="389.7" width="16.0" height="0.3" fill="#00b894" rx="2"><title>70B hybrid decode 128x128, sock-2s: 0.1 GB/s per domain</title></rect>
+<rect x="924.0" y="389.7" width="16.0" height="0.3" fill="#f2a600" rx="2"><title>70B hybrid decode 128x128, dom-2s: 0.1 GB/s per domain</title></rect>
+<line x1="903.0" y1="389.4" x2="942.0" y2="389.4" stroke="#191919" stroke-width="2" stroke-dasharray="4 2"><title>Quadrant 2S reference: 0.2 GB/s DDR read per domain-equivalent (socket / 4; harness monitor, class B)</title></line>
+<text x="905.0" y="406.0" font-size="11" fill="#191919" text-anchor="middle" font-weight="normal">70B decode</text>
+<line x1="630.0" y1="390.0" x2="960.0" y2="390.0" stroke="#666666" stroke-width="1"/>
+<text x="966.0" y="142.7" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">local DDR 64.2-65</text>
+<rect x="70.0" y="430.0" width="12.0" height="12.0" fill="#257de0" rx="2"></rect>
+<text x="88.0" y="440.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">sock-1s</text>
+<rect x="170.0" y="430.0" width="12.0" height="12.0" fill="#f47230" rx="2"></rect>
+<text x="188.0" y="440.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">dom-1s</text>
+<rect x="270.0" y="430.0" width="12.0" height="12.0" fill="#00b894" rx="2"></rect>
+<text x="288.0" y="440.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">sock-2s</text>
+<rect x="370.0" y="430.0" width="12.0" height="12.0" fill="#f2a600" rx="2"></rect>
+<text x="388.0" y="440.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">dom-2s</text>
+<path d="M490.0,429.0 l5,5 l-5,5 l-5,-5 z" fill="#191919"/>
+<text x="502.0" y="440.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">8B decode: rate inside the GEMV phases (modelled: counters bytes / profile phase time)</text>
+<line x1="70.0" y1="456.0" x2="92.0" y2="456.0" stroke="#191919" stroke-width="2" stroke-dasharray="4 2"/>
+<text x="100.0" y="460.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">Quadrant reference over each 1S / 2S pair: HBM (DDR) read per socket / 4, harness monitor of the Quadrant reference runs (same node, b227bf5); 1S class A, 2S class B; different protocol</text>
+<text x="70.0" y="476.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">Grey bands: the bandwidth gate (G3, modelled from gs64 decode tok/s x 7.97 GB, 14 workers per domain). Overlapping bands are darker.</text>
+</svg>

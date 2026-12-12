@@ -2,7 +2,7 @@
 
 How the measurements in [results/](results/) are taken on the CRESCO8 Flat-mode nodes (2 x Xeon Max 9480, 56 cores and
 64 GB HBM2e per socket, NUMA nodes 0/1 = DDR, 2/3 = HBM; Flat/SNC4 nodes are described under
-[Flat/SNC4 nodes](#flatsnc4-nodes)). Nodes are named by label (node A to D) as in the results
+[Flat/SNC4 nodes](#flatsnc4-nodes)). Nodes are named by label (node A to E) as in the results
 documents. Host names, gateways, accounts, credentials and paths on the cluster file system are not part of the
 repository. The facts below come from the ledger of the hybrid memory campaign
 (`2c91b0c:docs/campaign/hybrid-memory/LEDGER.md`), the plans (`2c91b0c:docs/plans/README.md` section 6.5,
@@ -72,24 +72,30 @@ for socket 0 on SNC4: the `hw` test tier runs under `numactl --cpunodebind` and 
 
 ## Flat/SNC4 nodes
 
-The HBM nodes are being reconfigured by the cluster operators from Flat/Quadrant to Flat/SNC4. No job has run on one yet.
-Every fact below comes from the design ([snc4-design.md](research/snc4-design.md) section 1: Intel and Aurora
-publications for the Xeon Max 9480 in SNC4) or from the checks above, and is **to be confirmed on the node** by the first
-capture (the bring-up job's capture stage):
+The maintenance of 4 December 2026 changed node B from Flat/Quadrant to Flat/SNC4; in Flat/SNC4 it is **node E**. The
+facts below were measured on node E by the bring-up job (capture job 6040941 and its re-run 6040943, bandwidth job 6042495,
+9 December 2026; [snc4-quadrant.md](results/snc4-quadrant.md), [snc4-design.md](research/snc4-design.md) section 8.1).
+The structure (nodes, CPUs, pairing, SLIT, HBM size, SMT) matches the design's literature-based expectations
+([snc4-design.md](research/snc4-design.md) section 1) and the modelled fixture; the modelled DDR sizes and HMAT
+bandwidth values did not, and the model now takes them from the capture.
 
-| Item | Expected, to be confirmed on the node |
+| Item | Node E |
 | --- | --- |
-| NUMA nodes | 16: DDR nodes 0-7 with 14 cores each, CPU-less HBM nodes 8-15; four of each per socket |
-| Pairing | HBM node 8 + d is the HBM of DDR node d. The engine derives the pairing from the HMAT data (or the explicit map) and never assumes it; the capture shows whether the firmware publishes HMAT per domain |
-| HBM per node | 16 GiB (16384 MB in `numactl -H`), so the engine's default budget per rank is 14 GiB (7/8) |
-| DDR per node | one quarter of the socket's DIMMs |
-| Cross-tile latency and bandwidth within a socket | not in the sources read; measured by the bandwidth stage |
-| SMT | whether it is on together with SNC4 is unknown; the engine takes one CPU per core either way |
-| Kernel | the Flat/Quadrant nodes run 5.14 (RHEL 9.4), see [Node facts](#node-facts); not checked for SNC4 |
-| Quadrant node for an A/B | whether one stays available is unknown; the comparison may have to use the recorded Quadrant results |
+| Clustering | Flat, SNC4 (`flat-mode.json`: `clustering: snc4`); changed from Quadrant by the maintenance of 4 December 2026 |
+| NUMA nodes | 16: DDR nodes 0-7 with 14 cores each (CPUs 0-13, 14-27, ..., 98-111; socket 0 = nodes 0-3, socket 1 = nodes 4-7), CPU-less HBM nodes 8-15; four of each per socket |
+| Pairing | HBM node 8 + d is the HBM of DDR node d. The firmware publishes HMAT per domain (each HBM node's access0 initiator is its own CPU node), so the engine derives the pairing from HMAT; the explicit map of `default_topology snc4` is the same |
+| HBM per node | 16 GiB exactly (MemTotal 16,777,216 kB), so the engine's default budget per rank is 14 GiB (7/8) |
+| DDR per node | 134.4-135.3 GB |
+| SLIT | from a CPU node: own DDR 10, other DDR of the socket 12, DDR of the other socket 21; own HBM 13, other HBM of the socket 14, HBM of the other socket 23 |
+| Bandwidth per domain (modelled: measured 8B gs64 decode tok/s x 7.97 GB, 14 workers on one CPU node) | local HBM 172-178 GB/s; all eight domains at once 133-141 GB/s per domain (551 per socket); local DDR 65 GB/s, unchanged with all eight at once (64.2-64.6); cross-tile HBM from node 0: 134 (node 9), 111 (node 10), 105 (node 11); cross-tile DDR 65 (node 1); cross-socket HBM 39.7 (node 12) and 33.8 (node 15), DDR 58.0 (node 4). Not STREAM measurements ([snc4-quadrant.md](results/snc4-quadrant.md#per-domain-bandwidth)) |
+| SMT | off (one thread per core) |
+| Kernel and platform | 5.14.0-427.13.1.el9_4 (the string of the Quadrant nodes before the maintenance); microcode 0x2c0003e0, BIOS USE134F-7.10 11/12/2024 (recorded only after the maintenance); THP `always`, defrag `madvise`; boost on; acpi-cpufreq with schedutil; `numa_balancing` 0 |
+| Quadrant node for an A/B | none was used: the SNC4 comparison uses the recorded Quadrant results of the same machine (node B) before the maintenance, and node A was left out ([snc4-quadrant.md, Confounds](results/snc4-quadrant.md#confounds)) |
 
-A fixture of the modelled node is `tests/support/sysfs_fixtures.py` (`snc4_flat`); a capture of the real one, converted by
-`tools/capture_sysfs.py fixture`, replaces it in the tests once the live node and the model have been shown to agree.
+The capture of node E, converted by `tools/capture_sysfs.py fixture`, is committed as a test fixture
+(`tests/support/captured/snc4-flat/`); the SNC4 discovery, default and planning tests run on it as well as on the
+modelled tree (`tests/support/sysfs_fixtures.py`, `snc4_flat`), whose defaults now equal the capture. The model still
+covers the variants the node does not show (socket-level HMAT, permuted numbering, SMT, Cache mode).
 
 ## The SNC4 bring-up job
 
@@ -110,9 +116,10 @@ what is written here:
 | `bandwidth` | 8B Q8_0 decode through the engine's own streams, file placement, 14 workers bound to one CPU node and the checkpoint staged on one NUMA node: local HBM and local DDR of each of the eight domains, cross-tile in a socket (CPU node 0 against nodes 1, 9, 10, 11), cross-socket (CPU node 0 against nodes 4, 12, 15), and all eight domains at once (HBM, then DDR); with perf, the uncore CAS counters of the first repeat | `bandwidth-table.tsv`: decode tokens/s per cell and the derived weight GB/s. These are the figures the design's table lacks; the repository has no raw STREAM tool, so they are derived from the weight bytes per token, not measured as memory bandwidth |
 | `bench` | Q8_0 decode and prefill, 8B and 70B, at 8 domain ranks (14 workers each) and at 2 socket ranks (56 each); 8B with the default placement, 70B with `LLAMA_PLACEMENT=hybrid` (packed copies in DDR) | `bench-table.tsv` |
 
-The first job on the node is a candidate for `STAGE=capture` alone. The bench stage is the first source of any SNC4
-performance figure; until it has run, none exists. The job script names no host, account or cluster path: they arrive
-through the environment and the submit command, as for the Quadrant job.
+On node E the capture, check and bandwidth stages ran (jobs 6040941, 6040943, 6041872, 6041882, 6042495); the comparison
+with Quadrant then ran through the benchmark harness, not through the bench stage
+([snc4-quadrant.md, How to reproduce](results/snc4-quadrant.md#how-to-reproduce)). The job script names no host, account
+or cluster path: they arrive through the environment and the submit command, as for the Quadrant job.
 
 ## Node and mode rules
 
@@ -125,6 +132,7 @@ through the environment and the submit command, as for the Quadrant job.
 - **Builds inside the job.** Builds and tests run inside the job, never on the login node.
 - **Labels.** Nodes A and B are Flat nodes; node C is a Cache-mode node; node D, on the debug partition, shows 2 NUMA
   nodes only: Cache mode (`2c91b0c:docs/campaign/hybrid-memory/LEDGER.md`, P0 findings and the synthetic K/V section).
+  Node E is node B after the maintenance of 4 December 2026, in Flat/SNC4 ([Flat/SNC4 nodes](#flatsnc4-nodes)).
 
 ## Slurm limits
 

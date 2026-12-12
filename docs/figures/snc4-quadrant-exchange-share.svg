@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="430" viewBox="0 0 900 430" role="img" style="font-family:-apple-system,'Helvetica Neue',Arial,sans-serif"><title>Exchange share of step time vs ranks (profile pass)</title><rect x="0" y="0" width="900" height="430" fill="#ffffff"/>
+<text x="70.0" y="26.0" font-size="15" fill="#191919" text-anchor="start" font-weight="bold">Tensor-parallel exchange share of step time vs ranks</text>
+<text x="70.0" y="44.0" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">profile pass, mean over ranks and 2 repeats; lines join the 1 -&gt; 4 -&gt; 8 rank arms (sock-1s, dom-1s, dom-2s); hollow marker = sock-2s</text>
+<line x1="70.0" y1="360.0" x2="570.0" y2="360.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="62.0" y="364.0" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">0%</text>
+<line x1="70.0" y1="302.0" x2="570.0" y2="302.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="62.0" y="306.0" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">4%</text>
+<line x1="70.0" y1="244.0" x2="570.0" y2="244.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="62.0" y="248.0" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">8%</text>
+<line x1="70.0" y1="186.0" x2="570.0" y2="186.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="62.0" y="190.0" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">12%</text>
+<line x1="70.0" y1="128.0" x2="570.0" y2="128.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="62.0" y="132.0" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">16%</text>
+<line x1="70.0" y1="70.0" x2="570.0" y2="70.0" stroke="#e3e3e3" stroke-width="1"/>
+<text x="62.0" y="74.0" font-size="11" fill="#666666" text-anchor="end" font-weight="normal">20%</text>
+<line x1="70.0" y1="360.0" x2="570.0" y2="360.0" stroke="#666666" stroke-width="1"/>
+<text x="100.0" y="378.0" font-size="12" fill="#191919" text-anchor="middle" font-weight="normal">1 rank</text>
+<text x="100.0" y="393.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">sock-1s</text>
+<text x="246.7" y="378.0" font-size="12" fill="#191919" text-anchor="middle" font-weight="normal">2 ranks</text>
+<text x="246.7" y="393.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">sock-2s</text>
+<text x="393.3" y="378.0" font-size="12" fill="#191919" text-anchor="middle" font-weight="normal">4 ranks</text>
+<text x="393.3" y="393.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">dom-1s</text>
+<text x="540.0" y="378.0" font-size="12" fill="#191919" text-anchor="middle" font-weight="normal">8 ranks</text>
+<text x="540.0" y="393.0" font-size="10" fill="#666666" text-anchor="middle" font-weight="normal">dom-2s</text>
+<path d="M100.0,360.0 L393.3,297.2 L540.0,138.0" fill="none" stroke="#257de0" stroke-width="2"/>
+<circle cx="100.0" cy="360.0" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>8B hbm decode 128x512, sock-1s: 0.0% of step, 0 ms/token</title></circle>
+<circle cx="393.3" cy="297.2" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>8B hbm decode 128x512, dom-1s: 4.3% of step, 0.7366 ms/token</title></circle>
+<circle cx="540.0" cy="138.0" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>8B hbm decode 128x512, dom-2s: 15.3% of step, 1.533 ms/token</title></circle>
+<circle cx="246.7" cy="180.1" r="5" fill="#ffffff" stroke="#257de0" stroke-width="2"><title>8B hbm decode 128x512, sock-2s: 12.4% of step, 1.897 ms/token</title></circle>
+<path d="M100.0,360.0 L393.3,266.5 L540.0,144.8" fill="none" stroke="#f47230" stroke-width="2"/>
+<circle cx="100.0" cy="360.0" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>8B hbm prefill 2048, sock-1s: 0.0% of step, 0 ms/prompt token</title></circle>
+<circle cx="393.3" cy="266.5" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>8B hbm prefill 2048, dom-1s: 6.5% of step, 0.05405 ms/prompt token</title></circle>
+<circle cx="540.0" cy="144.8" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>8B hbm prefill 2048, dom-2s: 14.8% of step, 0.07256 ms/prompt token</title></circle>
+<circle cx="246.7" cy="269.7" r="5" fill="#ffffff" stroke="#f47230" stroke-width="2"><title>8B hbm prefill 2048, sock-2s: 6.2% of step, 0.03028 ms/prompt token</title></circle>
+<path d="M100.0,360.0 L393.3,333.9 L540.0,192.9" fill="none" stroke="#00b894" stroke-width="2"/>
+<circle cx="100.0" cy="360.0" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>70B hybrid decode 128x128, sock-1s: 0.0% of step, 0 ms/token</title></circle>
+<circle cx="393.3" cy="333.9" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>70B hybrid decode 128x128, dom-1s: 1.8% of step, 3.297 ms/token</title></circle>
+<circle cx="540.0" cy="192.9" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>70B hybrid decode 128x128, dom-2s: 11.5% of step, 9.526 ms/token</title></circle>
+<circle cx="246.7" cy="191.1" r="5" fill="#ffffff" stroke="#00b894" stroke-width="2"><title>70B hybrid decode 128x128, sock-2s: 11.7% of step, 14.71 ms/token</title></circle>
+<rect x="600.0" y="70.0" width="12.0" height="12.0" fill="#257de0" rx="2"></rect>
+<text x="618.0" y="80.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">8B hbm decode 128x512</text>
+<text x="618.0" y="94.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">8 ranks: 15.3%, 4: 4.3%, 2 (sock): 12.4%</text>
+<rect x="600.0" y="110.0" width="12.0" height="12.0" fill="#f47230" rx="2"></rect>
+<text x="618.0" y="120.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">8B hbm prefill 2048</text>
+<text x="618.0" y="134.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">8 ranks: 14.8%, 4: 6.5%, 2 (sock): 6.2%</text>
+<rect x="600.0" y="150.0" width="12.0" height="12.0" fill="#00b894" rx="2"></rect>
+<text x="618.0" y="160.0" font-size="11" fill="#191919" text-anchor="start" font-weight="normal">70B hybrid decode 128x128</text>
+<text x="618.0" y="174.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">8 ranks: 11.5%, 4: 1.8%, 2 (sock): 11.7%</text>
+<text x="600.0" y="210.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">1 rank: no exchange by construction. Decode</text>
+<text x="600.0" y="223.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">(flag form): (wo - wo_mm) + (w2 - w2_mm) +</text>
+<text x="600.0" y="236.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">x_buffer, which includes waiting inside the</text>
+<text x="600.0" y="249.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">rank. Prefill: the exchange line's components; 4</text>
+<text x="600.0" y="262.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">and 8 ranks two-level (after the GEMM), 2 ranks</text>
+<text x="600.0" y="275.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">interleaved (overlapped with the GEMM, not</text>
+<text x="600.0" y="288.0" font-size="10" fill="#666666" text-anchor="start" font-weight="normal">additive).</text>
+</svg>
