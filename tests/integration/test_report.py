@@ -101,12 +101,12 @@ class ReportTests(Fixtures):
         topology = report['topology']
         self.assertEqual(topology['clustering'], 'snc4')
         self.assertEqual(len(topology['sockets']), 2)
-        gib = 1 << 30
+        kib = fx.SNC4_CAPTURED_MEM_KIB  # the model's MemTotal per node is the captured node's
         for d, domain in enumerate(topology['domains']):
             self.assertEqual((domain['package'], domain['socket'], domain['ddr_node'], domain['hbm_node']),
                              (d // 4, d // 4, d, 8 + d))
             self.assertEqual((domain['ncpus'], domain['cpus']), (14, list(range(14 * d, 14 * d + 14))))
-            self.assertEqual((domain['ddr_bytes'], domain['hbm_bytes']), (64 * gib, 16 * gib))
+            self.assertEqual((domain['ddr_bytes'], domain['hbm_bytes']), (kib[d] * 1024, kib[8 + d] * 1024))
             self.assertTrue(domain['ddr_allowed'] and domain['hbm_allowed'])
         self.assertEqual(report['runtime']['sockets'], 2)
         self.assertEqual(len(report['ranks']), 8)

@@ -117,7 +117,10 @@ def snc4_cache(root, **kw):
 # tests with its own tables; the model keeps the variants the node cannot show (a permuted numbering, socket-level
 # HMAT, SMT, Cache mode).
 SNC4_DOMAINS = [(i // 4, i, 8 + i, 14 * i, 14) for i in range(8)]
-SNC4_GIB = {'ddr': 64, 'hbm': 16}
+# Every HBM node is 16 GiB (captured on the SNC4 node, December 2026). The DDR nodes are not whole GiB: the model writes
+# the captured MemTotal of every node (SNC4_CAPTURED_MEM_KIB), about 126 GiB of DDR per node where the literature-based
+# model had 64.
+SNC4_GIB = {'hbm': 16}
 
 
 # The Flat/SNC4 node as captured on it in December 2026 (scripts/snc4-bringup.sbatch STAGE=capture, converted by
@@ -126,7 +129,7 @@ SNC4_GIB = {'ddr': 64, 'hbm': 16}
 # (no SMT), package i // 4; CPU-less HBM nodes 8-15, node 8 + i the HBM node of domain i; access0 (HMAT) initiators per
 # domain (an HBM node lists only its own domain's node; access1 is the same); the SLIT matrix of snc4_flat(); MemTotal
 # in kB as below (the DDR nodes are not all equal, every HBM node is exactly 16 GiB); access0 read_bandwidth 262100 on
-# a DDR node and 869100 on an HBM node; no memory-side cache.
+# a DDR node and 869100 on an HBM node; no memory-side cache. snc4_flat() with its defaults writes the same tree.
 CAPTURED = Path(__file__).resolve().parent / 'captured'
 SNC4_CAPTURED_DOMAINS = [(i // 4, i, 8 + i, 14 * i, 14) for i in range(8)]
 SNC4_CAPTURED_MEM_KIB = {0: 131246720, 1: 132116776, 2: 132116772, 3: 132074052, 4: 132116776, 5: 132116776,
@@ -158,17 +161,22 @@ def snc4_flat_captured(root, *, numaperf=True):
 
 
 def snc4_flat(root, *, smt=1, numaperf=True, initiators='domain', hbm_order=None, hbm_local=13,
-              hbm_bandwidth=200000, ddr_bandwidth=60000):
-    """Flat/SNC4: CPU-bearing nodes 0-7 of 14 cores (64 GiB DDR each), CPU-less HBM nodes 8-15 of 16 GiB.
+              hbm_bandwidth=869100, ddr_bandwidth=262100):
+    """Flat/SNC4: CPU-bearing nodes 0-7 of 14 cores (about 126 GiB DDR each), CPU-less HBM nodes 8-15 of 16 GiB.
+
+    With the defaults the tree is the one captured on the SNC4 node in December 2026, file for file (bar the core_id
+    files, which the capture does not keep): its MemTotal per node (SNC4_CAPTURED_MEM_KIB), its SLIT matrix and its
+    access0 read_bandwidth (262100 on a DDR node, 869100 on an HBM node, where the literature-based model had 60000 and
+    200000). The parameters turn it into the variants the node cannot show.
 
     hbm_order: a permutation of range(8); domain i's HBM node is 8 + hbm_order[i] (default: the identity).
     initiators: 'domain' (each HBM node's access0 initiator is its own domain's node) or 'socket' (all four
     CPU-bearing nodes of its package, as a firmware with socket-level HMAT would publish).
     smt=2: CPU c + 112 is the sibling of CPU c, as build() lays them out.
 
-    The SLIT distances are modelled, not captured: local 10; DDR-DDR 12 in a package, 21 across; a DDR node to its own
-    HBM node `hbm_local` (13), to another HBM node of its package 14, to an HBM node of the other package 23; HBM-HBM
-    14 in a package, 23 across. hbm_local=14 makes a DDR node as near to every HBM node of its package as to its own."""
+    The SLIT distances are the captured node's: local 10; DDR-DDR 12 in a package, 21 across; a DDR node to its own HBM
+    node `hbm_local` (13), to another HBM node of its package 14, to an HBM node of the other package 23; HBM-HBM 14 in
+    a package, 23 across. hbm_local=14 makes a DDR node as near to every HBM node of its package as to its own."""
     root = Path(root)
     packages, domains, cores = 2, 8, 14
     total_cores = domains * cores
@@ -207,10 +215,9 @@ def snc4_flat(root, *, smt=1, numaperf=True, initiators='domain', hbm_order=None
         if n < domains:
             cpus = [n * cores + i + t * total_cores for i in range(cores) for t in range(smt)]
             _write(base / 'cpulist', _rng(cpus))
-            _write(base / 'meminfo', f'Node {n} MemTotal:       {SNC4_GIB["ddr"] * GIB} kB')
         else:
             _write(base / 'cpulist', '')
-            _write(base / 'meminfo', f'Node {n} MemTotal:       {SNC4_GIB["hbm"] * GIB} kB')
+        _write(base / 'meminfo', f'Node {n} MemTotal:       {SNC4_CAPTURED_MEM_KIB[n]} kB')
         _write(base / 'distance', ' '.join(str(distance(n, m)) for m in online))
         if numaperf:
             init = base / 'access0/initiators'

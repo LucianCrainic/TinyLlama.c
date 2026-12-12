@@ -174,7 +174,7 @@ class SncTests(unittest.TestCase):
     DOMAINS and MEM_KIB, so CapturedSncTests runs the same tests on the tree captured on the node with its tables."""
     PERMUTATION = (3, 1, 0, 2, 7, 4, 6, 5)
     DOMAINS = fx.SNC4_DOMAINS
-    MEM_KIB = {n: fx.SNC4_GIB['ddr' if n < 8 else 'hbm'] * fx.GIB for n in range(16)}  # MemTotal (kB) per node
+    MEM_KIB = fx.SNC4_CAPTURED_MEM_KIB  # MemTotal (kB) per node: the model writes the captured node's
 
     @classmethod
     def setUpClass(cls):
@@ -435,6 +435,22 @@ class CapturedSncTests(SncTests):
             initiators = sorted(p.name for p in (system / f'node/node{n}/access0/initiators').iterdir() if p.is_dir())
             self.assertEqual(initiators, [f'node{n % 8}'], n)
         self.assertFalse(any((self.no_numaperf / 'devices/system/node').glob('node*/access0')))
+
+    def test_the_model_defaults_are_the_captured_node(self):
+        # snc4_flat() with its defaults writes every file of the capture with the same contents and initiators (and
+        # the core_id files the capture does not keep), so discovery cannot tell them apart.
+        model = fx.snc4_flat(Path(self.temp.name) / 'model')
+        for path in sorted(self.flat.rglob('*')):
+            relative = path.relative_to(self.flat)
+            with self.subTest(path=str(relative)):
+                self.assertEqual((model / relative).is_dir(), path.is_dir())
+                if path.is_file():
+                    self.assertEqual((model / relative).read_text(), path.read_text())
+        extra = {str(p.relative_to(model)) for p in model.rglob('*') if not (self.flat / p.relative_to(model)).exists()}
+        self.assertTrue(extra and all(p.endswith('/topology/core_id') for p in extra), sorted(extra)[:4])
+        for args in ((), ('--cpus', '0-55'), ('--cpus', '0-13', '--mems', '0,8'), ('--mems', '0-7,8-14')):
+            with self.subTest(args=args):
+                self.assertEqual(self.probe(model, *args), self.probe(self.flat, *args))
 
 
 def allowed_memory_nodes():
