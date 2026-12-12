@@ -75,8 +75,9 @@ for socket 0 on SNC4: the `hw` test tier runs under `numactl --cpunodebind` and 
 The maintenance of 4 December 2026 changed node B from Flat/Quadrant to Flat/SNC4; in Flat/SNC4 it is **node E**. The
 facts below were measured on node E by the bring-up job (capture job 6040941 and its re-run 6040943, bandwidth job 6042495,
 9 December 2026; [snc4-quadrant.md](results/snc4-quadrant.md), [snc4-design.md](research/snc4-design.md) section 8.1).
-They match the design's literature-based expectations ([snc4-design.md](research/snc4-design.md) section 1) and the
-modelled fixture, which the live discovery agreed with.
+The structure (nodes, CPUs, pairing, SLIT, HBM size, SMT) matches the design's literature-based expectations
+([snc4-design.md](research/snc4-design.md) section 1) and the modelled fixture; the modelled DDR sizes and HMAT
+bandwidth values did not, and the model now takes them from the capture.
 
 | Item | Node E |
 | --- | --- |
@@ -91,8 +92,10 @@ modelled fixture, which the live discovery agreed with.
 | Kernel and platform | 5.14.0-427.13.1.el9_4 (the string of the Quadrant nodes before the maintenance); microcode 0x2c0003e0, BIOS USE134F-7.10 11/12/2024 (recorded only after the maintenance); THP `always`, defrag `madvise`; boost on; acpi-cpufreq with schedutil; `numa_balancing` 0 |
 | Quadrant node for an A/B | none was used: the SNC4 comparison uses the recorded Quadrant results of the same machine (node B) before the maintenance, and node A was left out ([snc4-quadrant.md, Confounds](results/snc4-quadrant.md#confounds)) |
 
-A fixture of the modelled node is `tests/support/sysfs_fixtures.py` (`snc4_flat`); the capture of node E, converted by
-`tools/capture_sysfs.py fixture`, replaces it in the tests on a separate change.
+The capture of node E, converted by `tools/capture_sysfs.py fixture`, is committed as a test fixture
+(`tests/support/captured/snc4-flat/`); the SNC4 discovery, default and planning tests run on it as well as on the
+modelled tree (`tests/support/sysfs_fixtures.py`, `snc4_flat`), whose defaults now equal the capture. The model still
+covers the variants the node does not show (socket-level HMAT, permuted numbering, SMT, Cache mode).
 
 ## The SNC4 bring-up job
 

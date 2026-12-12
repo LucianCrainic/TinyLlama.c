@@ -292,15 +292,16 @@ comparison (jobs 6042773 and 6054715 to 6054719). The capture against the design
 | HMAT | unknown whether published per domain | published per domain: the access0 initiator of each HBM node is exactly its own CPU node (8 -> 0, ..., 15 -> 7), so pairing needs no SLIT tie-break. Firmware read bandwidth: 869,100 MB/s per HBM node, 262,100 MB/s for DDR node 0 (firmware values, not measurements) |
 | SLIT | not in the sources | from a CPU node: own DDR 10, other DDR of the socket 12, DDR of the other socket 21; own HBM 13, other HBM of the socket 14, HBM of the other socket 23. HBM to HBM: 14 in the socket, 23 across. Identical to the modelled fixture; the explicit-map check of section 4.2 holds (13 < 14 < 23) |
 | HBM per node | 16 GiB (16384 MB in `numactl -H`) | MemTotal 16,777,216 kB, exactly 16 GiB, on all eight HBM nodes: the default budget per rank is 7/8 of it, 14 GiB |
-| DDR per node | one quarter of the socket's DIMMs | 134.4-135.3 GB per DDR node |
+| DDR per node | one quarter of the socket's DIMMs (the modelled fixture had 64 GiB) | 134.4-135.3 GB per DDR node (MemTotal 131,246,720-132,116,776 kB, not all equal); the model's 64 GiB was wrong |
 | SMT | unknown | off: one thread per core (SMT control on) |
 | Kernel | not checked for SNC4 | 5.14.0-427.13.1.el9_4, the string the Quadrant nodes ran before the maintenance |
 | Single-socket HBM bandwidth | 840 GB/s Triad per socket, 210 per quadrant *(literature)* | decode-derived, 14 workers, 8B gs64 (modelled: measured tok/s x 7.97 GB): 172-178 GB/s per domain alone, 133-141 per domain with all eight at once (551 per socket); not a STREAM measurement |
 | Cross-tile and cross-socket | not in the sources | the same method: cross-tile HBM 105-134 GB/s (0.61-0.77 of local, differing by tile although the SLIT gives 14 for each), cross-tile DDR equal to local (65 GB/s); cross-socket HBM 34-40 GB/s, DDR 58 GB/s |
 
 The live probe agreed with the captured tree in every field except the `/proc` allowed-memory list, which a captured tree
-cannot have (a script artefact, fixed in `848463b`; the re-run passed 4 of 4). The committed fixture is updated from the
-capture on a separate change.
+cannot have (a script artefact, fixed in `848463b`; the re-run passed 4 of 4). Where the modelled fixture differed
+(DDR MemTotal, HMAT read bandwidth of 60,000 and 200,000 MB/s), it now takes the captured values, and the capture itself
+is committed as a fixture that the SNC4 tests also run on (`tests/support/captured/snc4-flat/`).
 
 The first measurements (step 5) compared domain ranks and socket ranks on node E with the Quadrant reference of the same
 machine before the maintenance, not with the results of tensor-parallel.md and hbm-ddr-70b.md: decode with domain ranks
