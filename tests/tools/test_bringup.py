@@ -163,6 +163,7 @@ class ClusteringCheckTests(unittest.TestCase):
         cls.other_cpu = root/'other'
         cls.other_cpu.write_text('model name\t: Some Other CPU\n')
         cls.trees = {'quadrant': fx.flat(root/'quadrant'), 'snc4': fx.snc4_flat(root/'snc4'),
+                     'snc4-captured': fx.snc4_flat_captured(root/'snc4-captured'),
                      'cache': fx.cache(root/'cache'), 'snc4-ddr-only': fx.snc4(root/'snc4-ddr'),
                      'small-hbm': fx.flat(root/'small-hbm')}
         for node in (2, 3):  # a Quadrant HBM node of 32 GiB: not the node the check knows
@@ -194,15 +195,18 @@ class ClusteringCheckTests(unittest.TestCase):
             self.assertEqual((record['clustering'], record['nodes']['node2']['cpus']), ('quadrant', ''))
 
     def test_snc4_is_recorded_and_asserted(self):
-        result, record = self.check(self.trees['snc4'], 'snc4')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('found=snc4', result.stdout)
-        self.assertEqual((record['clustering'], record['ddr_nodes'], record['hbm_nodes']),
-                         ('snc4', list(range(8)), list(range(8, 16))))
-        self.assertEqual(record['nodes']['node8']['mem_bytes'], 16 * 2**30)
+        for tree in ('snc4', 'snc4-captured'):  # the model and the tree captured on the node
+            with self.subTest(tree=tree):
+                result, record = self.check(self.trees[tree], 'snc4')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('found=snc4', result.stdout)
+                self.assertEqual((record['clustering'], record['ddr_nodes'], record['hbm_nodes']),
+                                 ('snc4', list(range(8)), list(range(8, 16))))
+                self.assertEqual(record['nodes']['node8']['mem_bytes'], 16 * 2**30)
 
     def test_the_wrong_clustering_fails_and_says_which_node_it_is(self):
-        for tree, want, found in (('snc4', 'quadrant', 'snc4'), ('quadrant', 'snc4', 'quadrant')):
+        for tree, want, found in (('snc4', 'quadrant', 'snc4'), ('snc4-captured', 'quadrant', 'snc4'),
+                                  ('quadrant', 'snc4', 'quadrant')):
             with self.subTest(tree=tree):
                 result, _ = self.check(self.trees[tree], want)
                 self.assertNotEqual(result.returncode, 0)

@@ -142,7 +142,7 @@ PY
 }
 
 # probe_models_fixture: the live discovery has the domains the modelled fixture (tests/support/sysfs_fixtures.snc4_flat) has.
-# Node sizes are not compared (the model is a guess); the structure is.
+# Node sizes are not compared (the model's sizes come from the December 2026 capture; this check is about structure).
 probe_models_fixture() {
   "$PYTHON" - "$ROOT" "$OUT/capture" << 'PY'
 import json, subprocess, sys

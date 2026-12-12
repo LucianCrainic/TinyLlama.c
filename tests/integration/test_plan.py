@@ -1,6 +1,7 @@
 """Plan gates with the real Llama 3 shapes: --plan-only (and the budget checks of the default hbm path, which run before
 any region is reserved) on sparse 1B, 8B and 70B checkpoints (tests/support/fixtures.py) under the Flat/SNC4 and the
-Flat/Quadrant sysfs fixtures (tests/support/sysfs_fixtures.py). Nothing is loaded: the checkpoints are holes."""
+Flat/Quadrant sysfs fixtures (tests/support/sysfs_fixtures.py), the Flat/SNC4 ones both modelled and captured on the
+node. Nothing is loaded: the checkpoints are holes."""
 import json
 import os
 from pathlib import Path
@@ -444,6 +445,18 @@ class SparsePlanTests(unittest.TestCase):
         for cell in (('8b', 'hbm', 'socket'), ('8b', 'hbm-only', 'socket'), ('8b', 'hbm-only', 'domain'),
                      ('70b', 'hybrid', 'socket'), ('70b', 'hybrid', 'domain'), ('8b', 'file', 'one')):
             self.assertIn(cell, seen)
+
+
+class CapturedSparsePlanTests(SparsePlanTests):
+    """The Flat/SNC4 plan gates on the tree captured on the node (its HBM nodes are 16 GiB, as the model's); the
+    Quadrant tests are not inherited (a None attribute is not collected)."""
+    test_quadrant_budgets_stay_56_gib = None
+    test_quadrant_budget_refusals_keep_their_messages = None
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.snc4 = sysfs_fixtures.snc4_flat_captured(Path(cls.temp.name)/'sysfs-snc4-captured')
 
 
 if __name__ == '__main__':

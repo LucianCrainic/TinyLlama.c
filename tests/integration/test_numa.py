@@ -171,8 +171,10 @@ class TopologyTests(unittest.TestCase):
 
 class SncTests(unittest.TestCase):
     """Flat/SNC4 and SNC4 Cache mode on the modelled trees of sysfs_fixtures.snc4_flat; the expectations come from
-    fx.SNC4_DOMAINS, so a captured tree and its table can replace the model."""
+    DOMAINS and MEM_KIB, so CapturedSncTests runs the same tests on the tree captured on the node with its tables."""
     PERMUTATION = (3, 1, 0, 2, 7, 4, 6, 5)
+    DOMAINS = fx.SNC4_DOMAINS
+    MEM_KIB = fx.SNC4_CAPTURED_MEM_KIB  # MemTotal (kB) per node: the model writes the captured node's
 
     @classmethod
     def setUpClass(cls):
@@ -195,11 +197,11 @@ class SncTests(unittest.TestCase):
 
     probe = TopologyTests.probe
 
-    @staticmethod
-    def expected(hbm_order=None):
+    @classmethod
+    def expected(cls, hbm_order=None):
         """(package, ddr_node, hbm_node, cpus) per domain from the table, with the HBM numbering permuted."""
         out = []
-        for package, ddr, hbm, first, cores in fx.SNC4_DOMAINS:
+        for package, ddr, hbm, first, cores in cls.DOMAINS:
             if hbm_order is not None:
                 hbm = 8 + hbm_order[ddr]
             out.append((package, ddr, hbm, list(range(first, first + cores))))
@@ -218,9 +220,9 @@ class SncTests(unittest.TestCase):
         self.assertEqual((t['nsockets'], t['ndomains'], t['max_node']), (2, 8, 15))
         self.assertEqual(self.domains(t), self.expected())
         self.assertEqual([d['socket'] for d in t['domains']], [0] * 4 + [1] * 4)
-        gib = fx.GIB * 1024
         for d in t['domains']:
-            self.assertEqual((d['ddr_bytes'], d['hbm_bytes']), (fx.SNC4_GIB['ddr'] * gib, fx.SNC4_GIB['hbm'] * gib))
+            self.assertEqual((d['ddr_bytes'], d['hbm_bytes']),
+                             (self.MEM_KIB[d['ddr_node']] * 1024, self.MEM_KIB[d['hbm_node']] * 1024))
             self.assertTrue(d['ddr_allowed'] and d['hbm_allowed'])
         # The socket view has no node of its own: a socket spans four domains.
         for index, s in enumerate(t['sockets']):
@@ -396,6 +398,59 @@ class SncTests(unittest.TestCase):
         message = self.probe(mixed, success=False)
         self.assertIn('package 0 has 1 CPU-bearing NUMA nodes but package 1 has 4', message)
         self.assertIn('mixed clustering', message)
+
+
+class CapturedSncTests(SncTests):
+    """SncTests on the Flat/SNC4 tree captured on the node (sysfs_fixtures.snc4_flat_captured), with and without its
+    numaperf data, against the node's own tables. The variants the node cannot show stay with the model: the trees of
+    the shared socket test that are not the Flat/SNC4 one are modelled, and the tests of the other variants are not
+    inherited (a None attribute is not collected)."""
+    DOMAINS = fx.SNC4_CAPTURED_DOMAINS
+    MEM_KIB = fx.SNC4_CAPTURED_MEM_KIB
+    test_socket_level_initiators_are_paired_by_distance = None
+    test_permuted_hbm_numbering_follows_the_machine_not_the_ids = None
+    test_smt_keeps_one_cpu_per_core = None
+    test_cache_mode_has_ddr_only_domains = None
+    test_unsupported_clustering_is_refused = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        root = Path(cls.temp.name)
+        cls.flat = fx.snc4_flat_captured(root / 'flat')
+        cls.no_numaperf = fx.snc4_flat_captured(root / 'no-numaperf', numaperf=False)
+        cls.permuted = fx.snc4_flat(root / 'permuted', hbm_order=cls.PERMUTATION)
+        cls.cache = fx.snc4_cache(root / 'cache')
+
+    def test_the_captured_tree_is_what_the_capture_tool_writes(self):
+        # The committed tree holds only the files numa.c reads, in the layout of tools/capture_sysfs.py fixture.
+        system = self.flat / 'devices/system'
+        names = sorted(str(p.relative_to(system)) for p in system.rglob('*') if p.is_file())
+        self.assertEqual(len(names), 3 + 16 * 4 + 112 * 2, names)
+        for name in names:
+            self.assertRegex(name, r'^(node/(online|possible)|cpu/online|node/node\d+/(cpulist|meminfo|distance|'
+                                   r'access0/initiators/read_bandwidth)|cpu/cpu\d+/topology/(physical_package_id|'
+                                   r'thread_siblings_list))$')
+        for n in range(16):
+            initiators = sorted(p.name for p in (system / f'node/node{n}/access0/initiators').iterdir() if p.is_dir())
+            self.assertEqual(initiators, [f'node{n % 8}'], n)
+        self.assertFalse(any((self.no_numaperf / 'devices/system/node').glob('node*/access0')))
+
+    def test_the_model_defaults_are_the_captured_node(self):
+        # snc4_flat() with its defaults writes every file of the capture with the same contents and initiators (and
+        # the core_id files the capture does not keep), so discovery cannot tell them apart.
+        model = fx.snc4_flat(Path(self.temp.name) / 'model')
+        for path in sorted(self.flat.rglob('*')):
+            relative = path.relative_to(self.flat)
+            with self.subTest(path=str(relative)):
+                self.assertEqual((model / relative).is_dir(), path.is_dir())
+                if path.is_file():
+                    self.assertEqual((model / relative).read_text(), path.read_text())
+        extra = {str(p.relative_to(model)) for p in model.rglob('*') if not (self.flat / p.relative_to(model)).exists()}
+        self.assertTrue(extra and all(p.endswith('/topology/core_id') for p in extra), sorted(extra)[:4])
+        for args in ((), ('--cpus', '0-55'), ('--cpus', '0-13', '--mems', '0,8'), ('--mems', '0-7,8-14')):
+            with self.subTest(args=args):
+                self.assertEqual(self.probe(model, *args), self.probe(self.flat, *args))
 
 
 def allowed_memory_nodes():
@@ -699,6 +754,24 @@ class DefaultTests(unittest.TestCase):
                 result = self.confined(cpus, LLAMA_SOCKETS='2', LLAMA_DOMAINS_PER_SOCKET=str(fits))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout)['ranks'], 2 * fits)
+
+
+class CapturedDefaultTests(DefaultTests):
+    """The Flat/SNC4 defaults and layouts of DefaultTests on the tree captured on the node, with and without its
+    numaperf data (SNC4 Cache mode stays modelled); the Quadrant tests are not inherited (a None attribute is not
+    collected)."""
+    test_dual_socket_hbm_node_runs_both_sockets_from_hbm = None
+    test_one_socket_where_the_node_or_the_knobs_say_so = None
+    test_defaults_line_keeps_its_first_two_keys = None
+    test_quadrant_layouts_have_one_domain_per_socket = None
+    test_virtual_domain_layouts = None
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        root = Path(cls.temp.name)
+        cls.snc4 = fx.snc4_flat_captured(root / 'snc4-captured')
+        cls.snc4_no_numaperf = fx.snc4_flat_captured(root / 'snc4-captured-no-numaperf', numaperf=False)
 
 
 class RealMachineTests(unittest.TestCase):
