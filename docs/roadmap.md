@@ -75,28 +75,35 @@ Items cited at `2c91b0c` come from the status file of 22 November 2026 or the pl
 
 ## SNC4 (Flat/SNC4 nodes)
 
-The engine runs one rank per memory domain on `feat/snc4-domains`, verified off the node
-([snc4-design.md](research/snc4-design.md), status and deviations). What remains needs the node, and none of it has run:
+The engine runs one rank per memory domain on `feat/snc4-domains`. The comparison with Quadrant is done: on node E, at the
+engine's defaults, domain ranks decode 10-18% faster than the pre-maintenance Quadrant reference where the weights stream
+from HBM, about parity from DDR, prefill does not win, and socket ranks on SNC4 decode 12-32% slower than Quadrant
+([snc4-quadrant.md](results/snc4-quadrant.md#answer)). The capture, the gates, the bandwidth stage, the socket unit's
+gates and measurements, and 70B at 8 ranks with `hybrid` ran there; the capture answered the design's questions on SLIT,
+HMAT, MemTotal and SMT ([snc4-design.md](research/snc4-design.md) sections 8.1 and 9). What remains:
 
-- **Day one on the node.** The capture, check, bandwidth and bench stages of `scripts/snc4-bringup.sbatch`, in that order
-  ([cluster.md](cluster.md#the-snc4-bring-up-job)). The capture must first agree with the modelled fixture, or the fixture
-  and the design are corrected.
-- **The facts the design takes from the literature:** the real SLIT matrix and whether the firmware publishes HMAT per
-  domain; the real MemTotal of an SNC4 HBM node, which sets the default budget per rank (7/8 of it) and the 14 to 18 GB
-  range of the clustering check; whether SMT is on; cross-tile bandwidth and latency within a socket; whether a Quadrant
-  node stays available for the A/B ([snc4-design.md](research/snc4-design.md) section 9).
+- **Why socket ranks lose.** Socket ranks on SNC4 read the same bytes per token as Quadrant at 0.68-0.77 of its rate, and
+  three explanations are open (page-granular interleave, the SNC4 cross-domain path, differences other than memory). The
+  separating experiments: one 14-thread rank reading local, one remote and four page-interleaved nodes with and without
+  transparent huge pages; per-box HBM counters at about 10 ms; CHA and mesh counters; a socket rank with domain-local
+  first-touch rows ([snc4-quadrant.md, the socket-rank deficit](results/snc4-quadrant.md#the-socket-rank-deficit-three-hypotheses)).
+- **Two-socket prefill.** Prefill on two sockets is 7-15% slower than the Quadrant reference in most cells, with socket
+  ranks too; the two-rank prefill reduction changed between the trees, and which of it and SNC4 causes the loss is open
+  ([snc4-quadrant.md, Confounds](results/snc4-quadrant.md#confounds)).
+- **An invariance A/B for class B.** `b227bf5` against the campaign tree on one Quadrant node, two-socket cells,
+  interleaved on the same node and boot: it would turn the class-B two-socket references into class A
+  ([snc4-quadrant.md, Confounds](results/snc4-quadrant.md#confounds)).
+- **Best settings against best settings.** The comparison is stock against stock; the best Quadrant results on file
+  close the 70B hybrid one-socket margin to 1.016 (`LLAMA_HYBRID_SPLIT=rows`) and reverse the 70B hybrid two-socket
+  prefill at 8192 tokens. SNC4 with the row split, and each mode at its own best settings, were not run
+  ([snc4-quadrant.md, Confounds](results/snc4-quadrant.md#confounds)).
 - **Re-checks tuned on Quadrant:** the Q8 decode GEMV stagger (tuned to the 2 MiB stripe aliasing of Quadrant HBM,
-  [gemv-stagger.md](results/gemv-stagger.md)) and `LLAMA_TEAM_FANOUT` (`0` against `8`, for a 14-member team).
-- **Measure the two-level reduction.** It is bitwise the flat forms and has no timing; the prefill at 8 ranks is to be
-  measured against `interleaved` and `barrier` (`LLAMA_TP_BATCH_REDUCE`).
-- **First measurements:** 8B and 70B Q8 decode and prefill at 8 domain ranks against the Quadrant results of
-  [tensor-parallel.md](results/tensor-parallel.md) and [hbm-ddr-70b.md](results/hbm-ddr-70b.md).
-- **The socket unit on SNC4** (`LLAMA_TP_UNIT=socket` with `hbm`, `ddr`, `hybrid` and `hbm-only`, each rank's regions
-  interleaved over its socket's nodes of the tier: the control for what domain ranks gain). Implemented and checked on
-  the fixtures; its gates, its page placement on real nodes, and its decode and prefill against 8 domain ranks need the
-  node.
-- **70B at 8 ranks** runs only with `LLAMA_PLACEMENT=hybrid` (the default path refuses it); how much that costs against
-  hybrid on Quadrant is a measurement for the node.
+  [gemv-stagger.md](results/gemv-stagger.md)) and `LLAMA_TEAM_FANOUT` (`0` against `8`, for a 14-member team). Not run on
+  node E.
+- **The reduction forms.** At 4 and 8 ranks the default `two-level` prefill reduction beats `interleaved` (TTFT 1.14 and
+  3.19 times shorter, profiled, [snc4-quadrant.md](results/snc4-quadrant.md#reduction-form-side-check)); `barrier`
+  (`LLAMA_TP_BATCH_REDUCE`) was not measured.
+- **Cross-tile latency** within a socket was not measured; cross-tile bandwidth was ([cluster.md](cluster.md#flatsnc4-nodes)).
 - **The split residual at more than two ranks** (`LLAMA_TP_RESIDUAL=split`) is refused; the design keeps it a two-rank
   protocol ([snc4-design.md](research/snc4-design.md) section 4.4).
 
