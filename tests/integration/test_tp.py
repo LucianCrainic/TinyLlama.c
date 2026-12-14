@@ -2092,5 +2092,85 @@ class TwoLevelReductionTests(unittest.TestCase):
         self.assertIn(b' w2_add=', self.stderr)
 
 
+
+class DecodeTwoLevelReductionTests(unittest.TestCase):
+    """LLAMA_TP_DECODE_REDUCE=two-level: decode's fused Wo/W2 reduction in two levels (exchange_reduce_two_level_flags),
+    with the flag form's per-row and per-member synchronization instead of barriers. It adds in the operand order of the
+    flat flag form, so the per-token logits are bitwise those of `flat` on 8, 4 (one socket) and 4 (two sockets) ranks,
+    for every precision and both KV layouts, with LLAMA_TP_CHECK=1 on every run. Unset, decode reduces flat; two-level
+    asked for on two ranks or one rank per socket runs flat."""
+
+    LAYOUTS = ('2x4x2', '1x4x2', '2x2x2')
+
+    setUpClass = classmethod(TwoLevelReductionTests.setUpClass.__func__)
+    tearDownClass = classmethod(TwoLevelReductionTests.tearDownClass.__func__)
+    need = RankTests.need
+    run_probe = RankTests.run_probe
+    logits = RankTests.logits
+
+    def check_forms(self, layouts, precisions, kv_layouts=('rows', 'head'), **extra):
+        for layout in layouts:
+            for precision in precisions:
+                for kv in kv_layouts:
+                    with self.subTest(layout=layout, precision=precision, kv=kv):
+                        knobs = dict(LLAMA_KV_LAYOUT=kv, **extra)
+                        flat = self.logits(layout, precision, 'token', LLAMA_TP_DECODE_REDUCE='flat', **knobs)
+                        self.assertEqual(flat, self.logits(layout, precision, 'token', **knobs))  # unset
+                        two = self.logits(layout, precision, 'token', LLAMA_TP_DECODE_REDUCE='two-level', **knobs)
+                        self.assertEqual(flat, two)
+
+    def test_two_level_is_bitwise_flat(self):
+        """The quick subset: FP32 and W8A8 (portable and AMX-INT8 emulated) on 8, 4 (one socket) and 4 (two sockets)
+        ranks."""
+        self.check_forms(self.LAYOUTS, ('fp32', 'w8a8', 'amx-int8'), kv_layouts=('head',))
+
+    @heavy
+    def test_two_level_matrix(self):
+        """Every layout x precision x KV layout, and teams of 3 (members' parts that do not divide evenly)."""
+        self.check_forms(self.LAYOUTS, tuple(RANK_PRECISIONS))
+        self.check_forms(self.LAYOUTS, ('fp32', 'w8a8'), kv_layouts=('head',), LLAMA_THREADS='3')
+
+    def test_two_level_is_deterministic(self):
+        for layout in ('2x4x2', '1x4x2'):
+            for precision in ('fp32', 'w8a8'):
+                with self.subTest(layout=layout, precision=precision):
+                    first = self.logits(layout, precision, 'token', LLAMA_TP_DECODE_REDUCE='two-level')
+                    for _ in range(2):
+                        self.assertEqual(first, self.logits(layout, precision, 'token',
+                                                            LLAMA_TP_DECODE_REDUCE='two-level'))
+
+    def test_the_form_is_resolved_for_the_layout(self):
+        """Unset: flat everywhere. two-level runs on 4 and 8 ranks with several per socket; asked for on two ranks
+        (two sockets or two domains) or one it runs flat and says so. The report names the form that runs."""
+        note = 'LLAMA_TP_DECODE_REDUCE=two-level needs more than two ranks with several per socket'
+        for layout, asked, expected in (('2x4x2', None, 'flat'), ('1x4x2', None, 'flat'), (1, None, 'flat'),
+                                        ('2x4x2', 'flat', 'flat'), ('2x4x2', 'two-level', 'two-level'),
+                                        ('1x4x2', 'two-level', 'two-level'), ('2x2x2', 'two-level', 'two-level'),
+                                        ('2x1x2', 'two-level', 'flat'), ('1x2x2', 'two-level', 'flat'),
+                                        (1, 'two-level', 'flat')):
+            with self.subTest(layout=layout, asked=asked):
+                knobs = {'LLAMA_TP_DECODE_REDUCE': asked} if asked else {}
+                self.need('runq')
+                directory = self.fixtures['tp8']
+                path = Path(self.temp.name)/'report.json'
+                path.unlink(missing_ok=True)
+                command = [str(BUILD/'runq'), str(directory/'int8.bin'), '-z', str(directory/'tokenizer.bin'),
+                           '-i', 'ABCDE', '-t', '0', '-n', '4', '--json', str(path)]
+                result = subprocess.run(command, capture_output=True, text=True, timeout=120,
+                                        env=rank_environment(layout, **knobs))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(path.read_text())['build']['tp_decode_reduce'], expected)
+                self.assertEqual(note in result.stderr, asked == 'two-level' and expected != 'two-level', result.stderr)
+        result = self.run_probe('2x4x2', 'w8a8', 'token', LLAMA_TP_DECODE_REDUCE='two-levels')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_TP_DECODE_REDUCE must be flat or two-level', result.stderr.decode())
+
+    def test_two_level_profile_runs(self):
+        """LLAMA_PROFILE=1 with the two-level decode form: the per-rank lines are printed (the probe's per-token passes
+        count as its prompt, so they are labelled prefill)."""
+        self.logits('2x4x2', 'w8a8', 'token', LLAMA_TP_DECODE_REDUCE='two-level', LLAMA_PROFILE='1')
+        self.assertIn(b'[INFO] tp prefill rank 7 (11 tokens, ms/token): ', self.stderr)
+        self.assertIn(b' wo_mm=', self.stderr)
+
 if __name__ == '__main__':
     unittest.main()

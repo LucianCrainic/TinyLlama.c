@@ -349,6 +349,21 @@ typedef struct {
 } RankState;
 _Static_assert(sizeof(RankState) == 5 * 64, "every RankState line is a cache line of its own");
 
+/* Two-level flag form, per member of a rank: summed = g when the member's part of the rank's slice of its partial holds
+ * the group's sum; updated = g when its part of the rank's slice of the residual holds the reduction, with the residual
+ * the group peers copy it from. Two cache lines, each written by its member only. */
+typedef struct {
+  Counter summed;
+  union {
+    struct {
+      atomic_uint updated;
+      float *residual;
+    };
+    char line[64];
+  };
+} MemberState;
+_Static_assert(sizeof(MemberState) == 2 * 64, "every MemberState line is a cache line of its own");
+
 struct Exchange {
   int elements_max, ranks, group;
   size_t stride; /* floats between the two buffers of a rank, a multiple of a cache line */
@@ -358,6 +373,8 @@ struct Exchange {
   atomic_uint *flags[POOL_TEAMS_MAX]; /* [rank][row] = g: the row of the rank's partial g is stored */
   void *state_memory;
   RankState *rank; /* one per rank, cache-line aligned */
+  void *member_memory;                 /* two-level flag form; only with several ranks per group */
+  MemberState *member[POOL_TEAMS_MAX]; /* [rank][worker] */
   atomic_int timing;
 };
 
@@ -403,6 +420,20 @@ Exchange *exchange_create(int elements_max, NumaRegion *const rank_regions[], in
     e->flags[r] = (atomic_uint *)(e->buffer[0][r] + 2 * e->stride);
     memset((void *)e->flags[r], 0, e->stride * sizeof(float));
   }
+  /* The member states of the two-level flag form, only where it can run (several ranks per group): a Quadrant or
+   * two-socket exchange allocates exactly what it did before. */
+  if (group > 1) {
+    size_t members = 0;
+    for (int r = 0; r < e->ranks; r++)
+      members += (size_t)team_size(e->team[r]);
+    e->member_memory = memory_alloc(members * sizeof(MemberState) + 64, 1, MEM_METADATA);
+    MemberState *m = (MemberState *)(((uintptr_t)e->member_memory + 63) & ~(uintptr_t)63);
+    memset(m, 0, members * sizeof(MemberState));
+    for (int r = 0; r < e->ranks; r++) {
+      e->member[r] = m;
+      m += team_size(e->team[r]);
+    }
+  }
   return e;
 }
 
@@ -434,6 +465,7 @@ void exchange_destroy(Exchange *e) {
     wait_at_least(&e->rank[r].consumed, e->rank[r].issued); /* other ranks may still be reading our last partial */
   for (int r = 0; r < e->ranks; r++)
     memory_free(e->heap[r]);
+  memory_free(e->member_memory);
   memory_free(e->state_memory);
   memory_free(e);
 }
@@ -756,6 +788,127 @@ void exchange_reduce_finish(Exchange *e, int rank) {
   exchange_check_rank(e, rank);
   RankState *own = &e->rank[rank];
   atomic_store_explicit(&own->consumed.value, own->issued, memory_order_release);
+}
+
+/* Member `worker`'s part [*c0, *c1) of the element range [lo, hi), lo on a cache line: inner boundaries rounded down to
+ * a cache line (16 floats), so members of one rank never share a line of what they write; a part may be empty. */
+static void member_bounds(size_t lo, size_t hi, int worker, int workers, size_t *c0, size_t *c1) {
+  size_t line = 64 / sizeof(float), n = hi - lo;
+  *c0 = worker ? (lo + n * (size_t)worker / (size_t)workers) / line * line : lo;
+  *c1 = worker + 1 == workers ? hi : (lo + n * (size_t)(worker + 1) / (size_t)workers) / line * line;
+}
+
+/* Waits until every member of rank q whose part of [lo, hi) meets [c0, c1) has published `which` (an offset into
+ * MemberState) = g; returns one such member's state (NULL when the range is empty), or NULL on abort with *ok = 0. */
+static const MemberState *wait_members(const Exchange *e, size_t which, int q, size_t lo, size_t hi, size_t c0,
+                                       size_t c1, unsigned g, int *ok) {
+  const MemberState *any = NULL;
+  int workers = team_size(e->team[q]);
+  for (int w = 0; w < workers && c1 > c0; w++) {
+    size_t a, b;
+    member_bounds(lo, hi, w, workers, &a, &b);
+    if (b <= c0 || a >= c1 || b <= a)
+      continue;
+    const MemberState *m = &e->member[q][w];
+    if (!wait_at_least((const Counter *)((const char *)m + which), g)) {
+      *ok = 0;
+      return NULL;
+    }
+    any = m;
+  }
+  return any;
+}
+
+void exchange_reduce_two_level_flags(Exchange *e, int rank, int worker, int workers, float *residual, int elements) {
+  check_reduction(e, rank, worker, workers, elements);
+  if (workers_aborted())
+    return;
+  const unsigned g = e->rank[rank].issued;
+  const int group = e->group, groups = e->ranks / group, k = rank / group, j = rank % group;
+  float *const *p = e->buffer[g & 1];
+  size_t lo, hi, c0, c1;
+  slice_bounds(elements, group, j, &lo, &hi);
+  member_bounds(lo, hi, worker, workers, &c0, &c1);
+  MemberState *own = group > 1 ? &e->member[rank][worker] : NULL;
+  enum { CHUNK = 64 };
+  float sum[CHUNK];
+  /* 1. Reduce-scatter in the group: s_k over this member's part of the rank's slice, as soon as the producers of those
+   * rows, on every rank of the group, have flagged them. With one group s_k goes into the residual; with one rank per
+   * group s_k is the rank's partial itself, flagged by its rows. */
+  for (int m = 0; m < group; m++)
+    if (!wait_rows(e->flags[k * group + m], (int)c0, (int)c1, g))
+      return;
+  if (groups == 1 || group > 1)
+    for (size_t a = c0; a < c1; a += CHUNK) {
+      size_t n = c1 - a < CHUNK ? c1 - a : CHUNK;
+      group_sum((const float *const *)p, k * group, group, sum, a, n);
+      if (groups == 1) {
+        float *x = residual + a;
+        for (size_t i = 0; i < n; i++)
+          x[i] += sum[i];
+      } else {
+        memcpy(p[rank] + a, sum, n * sizeof(float)); /* in place: no other rank of the group reads this slice */
+      }
+    }
+  /* 2. Across the groups: the slice sums s_0, s_1, ... of this part, left to right, into the residual: one remote read
+   * per element from each other group, as soon as the members that summed it there have published it. */
+  if (groups > 1) {
+    if (own)
+      atomic_store_explicit(&own->summed.value, g, memory_order_release);
+    for (int m = 0; m < groups; m++) {
+      int q = m * group + j, ok = 1;
+      if (q == rank)
+        continue;
+      if (group > 1)
+        wait_members(e, offsetof(MemberState, summed), q, lo, hi, c0, c1, g, &ok);
+      else
+        ok = wait_rows(e->flags[q], (int)c0, (int)c1, g);
+      if (!ok)
+        return;
+    }
+    float total[CHUNK];
+    for (size_t a = c0; a < c1; a += CHUNK) {
+      size_t n = c1 - a < CHUNK ? c1 - a : CHUNK;
+      const float *q = p[j] + a;
+      for (size_t i = 0; i < n; i++)
+        total[i] = q[i];
+      for (int m = 1; m < groups; m++) {
+        q = p[m * group + j] + a;
+        for (size_t i = 0; i < n; i++)
+          total[i] += q[i];
+      }
+      float *x = residual + a;
+      for (size_t i = 0; i < n; i++)
+        x[i] += total[i];
+    }
+  }
+  if (group == 1)
+    return;
+  /* 3. All-gather in the group: this member's part of every other slice of the residual, copied from the rank that
+   * computed it once its members there have published it. */
+  if (own->residual != residual) /* written before the release below; no peer reads it between reductions */
+    own->residual = residual;
+  atomic_store_explicit(&own->updated, g, memory_order_release);
+  for (int m = 0; m < group; m++) {
+    int q = k * group + m, ok = 1;
+    if (m == j)
+      continue;
+    size_t a, b, d0, d1;
+    slice_bounds(elements, group, m, &a, &b);
+    member_bounds(a, b, worker, workers, &d0, &d1);
+    const MemberState *peer = wait_members(e, offsetof(MemberState, updated), q, a, b, d0, d1, g, &ok);
+    if (!ok)
+      return;
+    if (peer)
+      memcpy(residual + d0, peer->residual + d0, (d1 - d0) * sizeof(float));
+  }
+}
+
+int exchange_reduce_two_level_finish(Exchange *e, int rank) {
+  exchange_reduce_finish(e, rank);
+  const unsigned g = e->rank[rank].issued;
+  const int group = e->group, k = rank / group;
+  return group == 1 || wait_ranks(e, offsetof(RankState, consumed), rank, k * group, 1, group, g);
 }
 
 int exchange_block_capacity(const Exchange *e) {

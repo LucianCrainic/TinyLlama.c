@@ -501,10 +501,62 @@ static void reduce(Tp *tp, TpRank *sk, float *residual, int elements, int two_le
   team_run(sk->team, reduce_fn, &job);
 }
 
+/* LLAMA_TP_DECODE_REDUCE, decode's Wo/W2 reduction (fused with the projection, flags instead of barriers): flat, every
+ * rank reads every rank's partial (exchange_reduce_add_flags), or two-level, each rank reads its group's partials and
+ * one slice sum per other group (exchange_reduce_two_level_flags). Both add in the same order: bitwise the same. */
+enum { DECODE_FLAT, DECODE_TWO_LEVEL };
+static const char *const decode_reduce_names[] = {"flat", "two-level"};
+
+/* The form asked for, or -1 when the knob is unset. */
+static int decode_reduce_asked(void) {
+  static int asked = -2;
+  if (asked == -2) {
+    const char *value = getenv("LLAMA_TP_DECODE_REDUCE");
+    asked = -1; /* fail() exits through the report writer, which names the form: it must not validate again */
+    if (value && *value && strcmp(value, "flat") && strcmp(value, "two-level"))
+      fail("LLAMA_TP_DECODE_REDUCE must be flat or two-level");
+    for (int i = 0; value && *value && i < 2; i++)
+      if (!strcmp(value, decode_reduce_names[i]))
+        asked = i;
+  }
+  return asked;
+}
+
+/* The form of `tp`. Unset: flat. two-level needs more than two ranks in groups of several; otherwise it runs flat (the
+ * same reads). Pure, so the coordinators may call it. */
+static int decode_reduce_form(const Tp *tp) {
+  int asked = decode_reduce_asked();
+  return asked == DECODE_TWO_LEVEL && tp->ranks > 2 && tp->group > 1 ? DECODE_TWO_LEVEL : DECODE_FLAT;
+}
+
+/* The form of the last engine created (decode_reduce_resolve), or before one exists the form asked for. */
+static int decode_reduce_resolved = -1;
+
+/* decode_reduce_form at creation, on the main thread: records it for tp_decode_reduce_name and logs a two-level
+ * request that runs flat. */
+static int decode_reduce_resolve(const Tp *tp) {
+  static int logged;
+  int form = decode_reduce_form(tp);
+  if (decode_reduce_asked() == DECODE_TWO_LEVEL && form != DECODE_TWO_LEVEL && !logged) {
+    logged = 1;
+    LOG(LOG_INFO,
+        "LLAMA_TP_DECODE_REDUCE=two-level needs more than two ranks with several per socket; %d rank(s) in "
+        "groups of %d run the flat form (the same arithmetic)",
+        tp->ranks, tp->group);
+  }
+  decode_reduce_resolved = form;
+  return form;
+}
+
+const char *tp_decode_reduce_name(void) {
+  int asked = decode_reduce_asked();
+  return decode_reduce_names[decode_reduce_resolved >= 0 ? decode_reduce_resolved : asked < 0 ? DECODE_FLAT : asked];
+}
+
 /* One projection that ends in the cross-rank reduction: Wo or W2, FP32 (`wq` NULL) or Q8. */
 typedef struct {
   Tp *tp;
-  int rank, n, d, gs;
+  int rank, n, d, gs, two_level; /* two_level: LLAMA_TP_DECODE_REDUCE=two-level */
   float *partial, *residual;
   size_t ld;
   const float *x, *w;               /* FP32 */
@@ -522,7 +574,10 @@ static void rows_done_fn(void *p, int r0, int r1) {
 /* Decode's Wo/W2: projection and reduction fused into one team job, with no team barrier. Every member computes its
  * rows of the partial and flags them (rows_done_fn), then adds its own element range of every rank's partial as soon as
  * the producers of those rows, on every rank, have flagged them (exchange_reduce_add_flags). Measured on the 8B model:
- * one dispatch and no barrier instead of two jobs and two barriers saves 17-19 us per reduction (B7 findings). */
+ * one dispatch and no barrier instead of two jobs and two barriers saves 17-19 us per reduction (B7 findings). With
+ * LLAMA_TP_DECODE_REDUCE=two-level the members run the two-level form with the same flags instead
+ * (exchange_reduce_two_level_flags): each reads its group's partials and one slice sum per other group, not every
+ * rank's whole partial. */
 static void project_reduce_fn(const void *p, int worker, int workers) {
   const ProjectJob *job = p;
   double start = worker == 0 && job->leader_seconds ? monotonic_seconds() : 0.0;
@@ -534,7 +589,10 @@ static void project_reduce_fn(const void *p, int worker, int workers) {
                        (atomic_int *)&job->claim, rows_done_fn, (void *)job);
   if (start)
     *job->leader_seconds = monotonic_seconds() - start;
-  exchange_reduce_add_flags(job->tp->exchange, job->rank, worker, workers, job->residual, job->d);
+  if (job->two_level)
+    exchange_reduce_two_level_flags(job->tp->exchange, job->rank, worker, workers, job->residual, job->d);
+  else
+    exchange_reduce_add_flags(job->tp->exchange, job->rank, worker, workers, job->residual, job->d);
 }
 
 static void project_reduce(Tp *tp, TpRank *sk, ProjectJob *job, int slot) {
@@ -545,7 +603,11 @@ static void project_reduce(Tp *tp, TpRank *sk, ProjectJob *job, int slot) {
   double leader = 0.0;
   job->leader_seconds = profile_enabled ? &leader : NULL;
   team_run(sk->team, project_reduce_fn, job);
-  exchange_reduce_finish(tp->exchange, sk->rank); /* the join above: every add of this generation is done */
+  /* the join above: every add of this generation is done; two-level: and every group peer copied this rank's slice */
+  if (job->two_level)
+    exchange_reduce_two_level_finish(tp->exchange, sk->rank);
+  else
+    exchange_reduce_finish(tp->exchange, sk->rank);
   tp->prof[sk->rank][profile_stage][slot] += leader;
 }
 
@@ -648,6 +710,7 @@ static int project_residual(Tp *tp, int s, Phase phase, int slot, const Shard *w
   ProjectJob job = {.n = n,
                     .d = dim,
                     .gs = tp_group(tp, n),
+                    .two_level = decode_reduce_form(tp) == DECODE_TWO_LEVEL,
                     .partial = partial,
                     .ld = w->ld,
                     .x = x,
@@ -1037,6 +1100,7 @@ const char *tp_residual_name(void) {
  * anything is planned or loaded (residual_check). */
 static void residual_setup(Tp *tp) {
   int form = batch_reduce_resolve(tp);
+  decode_reduce_resolve(tp); /* every layout, one rank included: the report names the form that runs */
   const char *why = tp->ranks != 2                           ? tp->quadrant ? "one socket" : "one rank"
                     : !tp->quantized || tp->fp32_activations ? "it needs W8A8"
                     : form == REDUCE_BARRIER                 ? "LLAMA_TP_BATCH_REDUCE=barrier"
@@ -2179,6 +2243,7 @@ Tp *tp_create(const Config *p, const TensorManifest *m, int fd, int quantized, i
       region_mark_populated(&tp->s[s].exchange);
     }
   tp->exchange = exchange_create(tp->rows * p->dim, exchange_regions, tp->group);
+  decode_reduce_resolve(tp);
   /* The interleaved reduction flags blocks of 32 rows x 16 or 32 channels in the per-element flag array. */
   if (batch_reduce_resolve(tp) == REDUCE_INTERLEAVED &&
       (long long)((p->dim + 15) / 16) * ((tp->rows + 31) / 32) > exchange_block_capacity(tp->exchange))
@@ -2766,7 +2831,8 @@ Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int q
   placement_plan(tp, model, &pool);
   k_gemv_ddr_cores(tp->plan.ddr_cores);
   if (plan_only) {
-    batch_reduce_resolve(tp); /* the report names the form a run would take */
+    batch_reduce_resolve(tp); /* the report names the forms a run would take */
+    decode_reduce_resolve(tp);
     return tp;
   }
 
@@ -2813,6 +2879,7 @@ Tp *tp_create_planned(const Model *model, const TensorManifest *m, int fd, int q
   shards_bind_placed(&tp->set, weight_bases, tp->arenas[0][A_EMBED].data);
   if (S > 1) {
     tp->exchange = exchange_create(tp->rows * p->dim, exchange_regions, tp->group);
+    decode_reduce_resolve(tp);
     /* The interleaved reduction flags blocks of 32 rows x 16 or 32 channels in the per-element flag array. */
     if (batch_reduce_resolve(tp) == REDUCE_INTERLEAVED &&
         (long long)((p->dim + 15) / 16) * ((tp->rows + 31) / 32) > exchange_block_capacity(tp->exchange))

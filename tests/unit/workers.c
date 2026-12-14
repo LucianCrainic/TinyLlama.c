@@ -258,7 +258,7 @@ static float fixed_order_total(const float *v, int ranks, int group) {
   return total;
 }
 
-enum { FORM_BARRIER, FORM_FLAGS, FORM_BLOCKS, FORM_TWO_LEVEL };
+enum { FORM_BARRIER, FORM_FLAGS, FORM_BLOCKS, FORM_TWO_LEVEL, FORM_TWO_LEVEL_FLAGS };
 
 typedef struct {
   Exchange *exchange;
@@ -268,7 +268,8 @@ typedef struct {
   int fail_at, fail_worker;          /* generation at which to call fail(); fail_worker -1 = the coordinator */
   /* FORM_FLAGS: rows produced in interleaved chunks, no team barrier. FORM_BLOCKS: blocks stored in interleaved order,
    * each member adding its own stored blocks once every other rank stored them (exchange_add_span). FORM_TWO_LEVEL:
-   * the barrier form's partial, reduced by exchange_reduce_two_level. */
+   * the barrier form's partial, reduced by exchange_reduce_two_level. FORM_TWO_LEVEL_FLAGS: FORM_FLAGS's rows, reduced
+   * by exchange_reduce_two_level_flags and closed by exchange_reduce_two_level_finish. */
   int form;
   int mixed; /* see rank_value */
   /* D1: a schedule of reductions on one exchange. Generation g (from 1) reduces schedule[(g - 1) % schedule_len]
@@ -385,7 +386,7 @@ static void generation_fn(const void *p, int worker, int workers) {
     inject(&state, side);
     return;
   }
-  if (form == FORM_FLAGS) {
+  if (form == FORM_FLAGS || form == FORM_TWO_LEVEL_FLAGS) {
     /* Rows in chunks of 5, dealt to the members differently on each rank and generation, as claiming would. */
     const int chunk = 5, chunks = (elements + chunk - 1) / chunk;
     for (int c = 0; c < chunks; c++) {
@@ -396,7 +397,10 @@ static void generation_fn(const void *p, int worker, int workers) {
       inject(&state, side);
       exchange_rows_done(side->exchange, side->socket, r0, r1);
     }
-    exchange_reduce_add_flags(side->exchange, side->socket, worker, workers, side->residual, elements);
+    if (form == FORM_TWO_LEVEL_FLAGS)
+      exchange_reduce_two_level_flags(side->exchange, side->socket, worker, workers, side->residual, elements);
+    else
+      exchange_reduce_add_flags(side->exchange, side->socket, worker, workers, side->residual, elements);
     inject(&state, side);
     return;
   }
@@ -421,9 +425,12 @@ static void run_side(Side *side) {
       return; /* aborted */
     GenJob job = {side, (unsigned)g, partial};
     team_run(team, generation_fn, &job);
-    if (gen_form(side, (unsigned)g) == FORM_FLAGS || gen_form(side, (unsigned)g) == FORM_BLOCKS)
+    const int form = gen_form(side, (unsigned)g);
+    if (form == FORM_FLAGS || form == FORM_BLOCKS)
       exchange_reduce_finish(side->exchange, side->socket);
-    if (gen_form(side, (unsigned)g) == FORM_TWO_LEVEL) {
+    if (form == FORM_TWO_LEVEL_FLAGS && !exchange_reduce_two_level_finish(side->exchange, side->socket))
+      return; /* aborted */
+    if (form == FORM_TWO_LEVEL || form == FORM_TWO_LEVEL_FLAGS) {
       /* After an abort the leader's closing wait may have let the job join while a group peer still copies this rank's
        * slice; tp.c then stops (its reductions return !workers_aborted()) and so does this caller. */
       if (workers_aborted())
@@ -697,43 +704,51 @@ static void unit_exchange_two_level(int scale) {
   for (int k = 0; k < count; k++)
     for (int z = 0; z < (int)(sizeof(sizes) / sizeof(*sizes)); z++) {
       float *flat = malloc((size_t)sizes[z] * sizeof(float)), *two = malloc((size_t)sizes[z] * sizeof(float));
-      assert(flat && two); /* outside the engine's accounting, which exchange_case checks returns to zero */
-      for (int two_level = 0; two_level < 2; two_level++) {
-        int form = two_level ? FORM_TWO_LEVEL : FORM_BARRIER;
+      float *two_flags = malloc((size_t)sizes[z] * sizeof(float));
+      /* outside the engine's accounting, which exchange_case checks returns to zero */
+      assert(flat && two && two_flags);
+      static const int forms[] = {FORM_BARRIER, FORM_TWO_LEVEL, FORM_TWO_LEVEL_FLAGS};
+      float *outs[] = {flat, two, two_flags};
+      for (int f = 0; f < 3; f++) {
+        int form = forms[f];
         ExchangeCase c = ranks_case(layouts[k][0], layouts[k][1], (unsigned)(k * 53 + z * 11 + form));
         c.elements = sizes[z];
         c.generations = (sizes[z] > 1000 ? 12 : 40) * scale / 100;
         c.form = form;
         c.use_regions = (k + z) & 1;
-        c.out = two_level ? two : flat;
+        c.out = outs[f];
         exchange_case(&c);
       }
-      if (memcmp(flat, two, (size_t)sizes[z] * sizeof(float))) {
-        fprintf(stderr, "two-level on %d ranks in groups of %d, %d elements: the residual differs from the flat form\n",
-                layouts[k][0], layouts[k][1], sizes[z]);
-        abort();
-      }
+      for (int f = 1; f < 3; f++)
+        if (memcmp(flat, outs[f], (size_t)sizes[z] * sizeof(float))) {
+          fprintf(stderr,
+                  "two-level%s on %d ranks in groups of %d, %d elements: the residual differs from the flat form\n",
+                  f == 2 ? " (flags)" : "", layouts[k][0], layouts[k][1], sizes[z]);
+          abort();
+        }
+      free(two_flags);
       free(two);
       free(flat);
     }
   /* A one-thread rank copies its peers' large slices while a four-thread peer is already done: a leader that returned
    * before its group had copied its slice lets run_side negate it under the copy. */
-  for (int group = 2; group <= 4; group += 2) {
+  for (int group = 2; group <= 8; group += 2) {
     ExchangeCase c = {.teams = 4,
-                      .group = group,
+                      .group = group > 4 ? group - 4 : group,
                       .threads = {1, 4, 1, 4},
                       .elements = 200000,
                       .fail_worker = -1,
-                      .form = FORM_TWO_LEVEL,
+                      .form = group > 4 ? FORM_TWO_LEVEL_FLAGS : FORM_TWO_LEVEL,
                       .mixed = 1,
                       .delay_permille = {20, 20, 20, 20},
                       .delay_us = {50, 50, 50, 50}};
     c.generations = 20 * scale / 100;
     exchange_case(&c);
   }
-  const int schedule[] = {1000, 65, 1, 1000, 7, 300, 999, 16};
-  const char forms[] = {FORM_TWO_LEVEL, FORM_FLAGS,   FORM_TWO_LEVEL, FORM_BLOCKS,
-                        FORM_TWO_LEVEL, FORM_BARRIER, FORM_TWO_LEVEL, FORM_TWO_LEVEL};
+  const int schedule[] = {1000, 65, 1, 1000, 7, 300, 999, 16, 1000, 33, 64};
+  const char forms[] = {FORM_TWO_LEVEL,       FORM_FLAGS,   FORM_TWO_LEVEL,      FORM_BLOCKS,
+                        FORM_TWO_LEVEL,       FORM_BARRIER, FORM_TWO_LEVEL,      FORM_TWO_LEVEL,
+                        FORM_TWO_LEVEL_FLAGS, FORM_FLAGS,   FORM_TWO_LEVEL_FLAGS};
   for (int k = 0; k < count; k++) {
     ExchangeCase c = ranks_case(layouts[k][0], layouts[k][1], (unsigned)(k + 2000));
     c.elements = 1000;
@@ -757,7 +772,7 @@ static void *abort_soon(void *p) {
  * and 1 for the slice sums of group 1), the other three ranks' coordinators and workers wait
  * for it until workers_abort() releases them all; then a coordinator blocked on the reuse rule is released too. */
 static void unit_exchange_abort_ranks(void) {
-  for (int form = FORM_BARRIER; form <= FORM_TWO_LEVEL; form++) {
+  for (int form = FORM_BARRIER; form <= FORM_TWO_LEVEL_FLAGS; form++) {
     PoolConfig config = {.teams = 4, .threads = {2, 3, 1, 2}};
     pool_start(&config);
     Exchange *e = exchange_create(64, NULL, 2);
