@@ -199,6 +199,8 @@ this one order, so a later change of protocol moves data differently but never c
    not merged by the first SNC4 job, prefill at S = 8 is measured flat and labelled so. (It is merged: it is the default
    at more than two ranks with several per socket, and `LLAMA_TP_BATCH_REDUCE=interleaved|barrier` give the flat forms
    for the comparison.)
+   Decode got the same form later as an opt-in (`LLAMA_TP_DECODE_REDUCE=two-level`, 15 December 2026; measured in
+   [snc4-follow-ups.md](../results/snc4-follow-ups.md#the-two-level-decode-reduction)).
 
 The sequence-parallel residual (`LLAMA_TP_RESIDUAL=split`) stays restricted to S = 2. Asked for with S > 2 it is refused
 with a message as soon as the engine has its rank layout, before any shard is planned or any region reserved or loaded,

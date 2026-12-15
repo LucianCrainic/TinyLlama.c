@@ -137,6 +137,19 @@ void exchange_buffers(const Exchange *exchange, int rank, const float **p0, cons
  * (step 2), both before their `consumed`, so the reuse rule of exchange_partial covers the in-place sums. A no-op
  * after an abort. */
 void exchange_reduce_two_level(Exchange *exchange, int rank, int worker, int workers, float *residual, int elements);
+/* Two-level flag form (decode's fused Wo/W2 with LLAMA_TP_DECODE_REDUCE=two-level, tp.c): the three steps of the
+ * two-level form with the flag form's synchronization, no team barrier. Each member owns a part of its rank's slice
+ * (inner boundaries on cache lines): step 1 waits for the row flags of that part on the ranks of its group, step 2 for
+ * the members of the other groups' rank of the same slice that summed that part (per-member counters), step 3 for the
+ * group peers' members that updated the parts of their slices it copies. Same arithmetic and operand order as every
+ * other form, so the residual is bitwise theirs. Called by every member of `rank` inside the team job that wrote the
+ * partial rows (exchange_rows_done), in place of exchange_reduce_add_flags; the coordinator closes the generation with
+ * exchange_reduce_two_level_finish after the job has joined: it publishes `consumed` and waits until every group peer
+ * has copied this rank's residual slice, so the caller may write the residual again (0 on abort). Do not mix the forms
+ * within one generation. With one rank per group it is the flag form's reads in the fixed order. */
+void exchange_reduce_two_level_flags(Exchange *exchange, int rank, int worker, int workers, float *residual,
+                                     int elements);
+int exchange_reduce_two_level_finish(Exchange *exchange, int rank);
 /* With timing on (LLAMA_PROFILE), the leader of each rank accumulates where its reductions spend time:
  * seconds[0] waiting for the team's last partial write (the slowest member of the rank),
  * [1] waiting for every other rank's partial, [2] adding, [3] the closing barrier, [4] waiting for a free partial
