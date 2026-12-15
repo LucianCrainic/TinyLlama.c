@@ -42,7 +42,8 @@ exists for tests and measurements only and is never a deployment setting.
 | Engine-owned, verified placement (`LLAMA_PLACEMENT=hbm\|ddr`) | Opt-in on one socket; two sockets always own their shards, in HBM by default on an HBM node | [numa-placement.md](results/numa-placement.md) |
 | Two-socket tensor parallelism (`LLAMA_SOCKETS=2`) | Default on a node whose two sockets each have an HBM node | [tensor-parallel.md](results/tensor-parallel.md): 8B decode 1.87-1.99x one socket |
 | Memory-domain ranks (`LLAMA_TP_UNIT=domain`, 2, 4 or 8 ranks) | Default on a Flat/SNC4 node whose domains each have an allowed HBM node (8 ranks); the same code is the two-socket engine on Quadrant. Not run on an SNC4 node | [snc4-design.md](research/snc4-design.md); gates against one rank on virtual and fixture topologies (`tests/integration/test_tp.py`, `test_rank_gate_matrix`, `test_two_level_matrix`) |
-| Two-level batched reduction (`LLAMA_TP_BATCH_REDUCE=two-level`) | Default above two ranks with several per socket; opt-in elsewhere. Bitwise the flat forms; not measured | section 8; `tests/unit/workers.c`, `test_two_level_is_bitwise_the_flat_forms` |
+| Two-level batched reduction (`LLAMA_TP_BATCH_REDUCE=two-level`) | Default above two ranks with several per socket; opt-in elsewhere. Bitwise the flat forms; on node E the fastest prefill form at 4 and 8 ranks ([snc4-follow-ups.md](results/snc4-follow-ups.md#prefill-reduction-forms)) | section 8; `tests/unit/workers.c`, `test_two_level_is_bitwise_the_flat_forms` |
+| Two-level decode reduction (`LLAMA_TP_DECODE_REDUCE=two-level`) | Opt-in; above two ranks with several per socket | [snc4-follow-ups.md](results/snc4-follow-ups.md#the-two-level-decode-reduction): 8B decode +7.2% at 8 domain ranks, parity at 4; `test_two_level_is_bitwise_flat` |
 | Fused tiled prefill attention (`LLAMA_ATTN=tiled`) | Default for FP32 and BF16 batched prefill | [prefill-attention.md](results/prefill-attention.md): 1.55x TTFT at 8B/8192 |
 | Split-K prefill attention (`LLAMA_ATTN=split`) | Opt-in (reproduces runs before E4) | same |
 | Split-K decode attention (`LLAMA_ATTN_DECODE=split`) | Default | [decode-attention.md](results/decode-attention.md) |
@@ -312,7 +313,7 @@ read the previous one. The forms of the exchange, all in that order:
 | Per-row flags | decode (section 6, item 6) | every rank's partial rows, as soon as their flags are set |
 | Barrier | batched prefill with `LLAMA_TP_BATCH_REDUCE=barrier`; also what `interleaved` does for FP32 and BF16 checkpoints and row-split Wo/W2 shards | every rank's whole partial, after the projection |
 | Block flags (interleaved) | batched prefill, `interleaved`, overlapped with the projection | every rank's stored blocks |
-| Two-level | batched prefill (every checkpoint format) above two ranks with several per socket (the default there), after the projection | a slice of the group's partials, then one slice sum per other group |
+| Two-level | batched prefill (every checkpoint format) above two ranks with several per socket (the default there), after the projection; decode with `LLAMA_TP_DECODE_REDUCE=two-level`, inside the projection's team job | a slice of the group's partials, then one slice sum per other group |
 
 The three flat forms read N - 1 whole partials per rank, 4 of them across UPI at 8 ranks on two sockets; the design
 computes 512 KiB per decode reduction and 512 MiB per 1024-row microbatch and reduction, 16 times the two-socket
@@ -321,8 +322,11 @@ volume ([snc4-design.md](research/snc4-design.md) section 4.4). The two-level fo
 partials, left to right, into its own partial), each rank then adds the slice sums of the same slice of the other
 groups into its residual slice (the only cross-socket read, once per element), and the group all-gathers the
 residual slices. It adds after the projection rather than during it, and the group leader returns only once its group has
-copied its residual slice, so the caller may write the residual again. Decode keeps the flat flag form: it is
-latency-bound and tiny. No timing of the two-level form exists yet.
+copied its residual slice, so the caller may write the residual again. Decode uses the flat flag form by default;
+`LLAMA_TP_DECODE_REDUCE=two-level` runs the same three steps per decode step, each member of a rank on its own part of
+the slice (boundaries rounded to 16 floats), with per-member counters in place of team barriers. On node E it is the
+faster prefill form at 4 and 8 ranks and gains 7.2% in 8B decode at 8 ranks
+([snc4-follow-ups.md](results/snc4-follow-ups.md)).
 
 **The sequence-parallel residual** (`LLAMA_TP_RESIDUAL=split`, two-rank batched W8A8 with the interleaved reduction, refused with more ranks; the
 default `full` is the form above) keeps each residual row on one socket: socket 0 the rows before the multiple of 32 nearest
