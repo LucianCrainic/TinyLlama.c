@@ -2097,8 +2097,9 @@ class DecodeTwoLevelReductionTests(unittest.TestCase):
     """LLAMA_TP_DECODE_REDUCE=two-level: decode's fused Wo/W2 reduction in two levels (exchange_reduce_two_level_flags),
     with the flag form's per-row and per-member synchronization instead of barriers. It adds in the operand order of the
     flat flag form, so the per-token logits are bitwise those of `flat` on 8, 4 (one socket) and 4 (two sockets) ranks,
-    for every precision and both KV layouts, with LLAMA_TP_CHECK=1 on every run. Unset, decode reduces flat; two-level
-    asked for on two ranks or one rank per socket runs flat."""
+    for every precision and both KV layouts, with LLAMA_TP_CHECK=1 on every run. Unset, decode reduces in two levels
+    above two ranks with several per socket and flat elsewhere; two-level asked for on two ranks or one rank per socket
+    runs flat."""
 
     LAYOUTS = ('2x4x2', '1x4x2', '2x2x2')
 
@@ -2143,7 +2144,8 @@ class DecodeTwoLevelReductionTests(unittest.TestCase):
         """Unset: flat everywhere. two-level runs on 4 and 8 ranks with several per socket; asked for on two ranks
         (two sockets or two domains) or one it runs flat and says so. The report names the form that runs."""
         note = 'LLAMA_TP_DECODE_REDUCE=two-level needs more than two ranks with several per socket'
-        for layout, asked, expected in (('2x4x2', None, 'flat'), ('1x4x2', None, 'flat'), (1, None, 'flat'),
+        for layout, asked, expected in (('2x4x2', None, 'two-level'), ('1x4x2', None, 'two-level'), (1, None, 'flat'),
+                                        ('2x1x2', None, 'flat'), ('1x2x2', None, 'flat'), ('1x4x2', 'flat', 'flat'),
                                         ('2x4x2', 'flat', 'flat'), ('2x4x2', 'two-level', 'two-level'),
                                         ('1x4x2', 'two-level', 'two-level'), ('2x2x2', 'two-level', 'two-level'),
                                         ('2x1x2', 'two-level', 'flat'), ('1x2x2', 'two-level', 'flat'),

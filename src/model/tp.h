@@ -84,9 +84,9 @@ void tp_check_placement(const TpLayout *layout, const char *placement, const cha
  * every mode. */
 const char *tp_batch_reduce_name(void);
 /* LLAMA_TP_DECODE_REDUCE validated, resolved per engine as tp_batch_reduce_name: decode's fused Wo/W2 reduction, "flat"
- * (every rank reads every rank's partial; the default) or "two-level" (within each socket's group first, then one slice
- * sum per other socket, then copies within the group). two-level asked for where there is no group runs flat. Bitwise
- * the same residual in both forms. */
+ * (every rank reads every rank's partial) or "two-level" (within each socket's group first, then one slice sum per
+ * other socket, then copies within the group). Unset: two-level above two ranks with several per socket, else flat;
+ * two-level asked for where there is no group runs flat. Bitwise the same residual in both forms. */
 const char *tp_decode_reduce_name(void);
 /* LLAMA_TP_RESIDUAL validated, resolved once per process: "full" (the default) keeps every residual row on every rank
  * of the batched forward; "split" (the sequence-parallel residual, two-rank W8A8 with the interleaved reduction)

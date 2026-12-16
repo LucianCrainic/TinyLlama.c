@@ -537,7 +537,7 @@ class RegionTests(unittest.TestCase):
     @unittest.skipUnless(len(allowed_memory_nodes()) >= 2, 'needs a Linux host with two allowed memory nodes')
     def test_interleave_spreads_the_pages_over_its_nodes(self):
         nodes = allowed_memory_nodes()[:4]
-        result = self.run_regions('interleave', ','.join(map(str, nodes)), 64 << 20)
+        result = self.run_regions('interleave', ','.join(map(str, nodes)), 64 << 20, env={'LLAMA_THP': ''})
         self.assertEqual(result.returncode, 0, result.stderr)
         v = json.loads(result.stdout)
         self.assertEqual((v['interleaved'], v['verify_status']), (len(nodes), 0))
@@ -547,6 +547,13 @@ class RegionTests(unittest.TestCase):
         for node, pages in v['node_pages'].items():
             self.assertAlmostEqual(pages / v['queried'], 1 / len(nodes), delta=0.05, msg=node)
         self.assertTrue((v['numa_maps_policy'] or 'interleave').startswith('interleave'), v['numa_maps_policy'])
+        # LLAMA_THP unset (auto): an interleaved region gets 4 KiB pages; off leaves the system's choice
+        self.assertEqual(v['thp_bytes'], 0)
+        always = '[always]' in Path('/sys/kernel/mm/transparent_hugepage/enabled').read_text()
+        off = json.loads(self.run_regions('interleave', ','.join(map(str, nodes)), 64 << 20,
+                                          env={'LLAMA_THP': 'off'}).stdout)
+        if always and off['thp_bytes'] is not None:
+            self.assertGreater(off['thp_bytes'], 0)
         result = self.run_regions('interleave', ','.join(map(str, nodes)), 4 << 20, env={'LLAMA_NUMA_FAULT': 'EPERM'})
         self.assertEqual(result.returncode, 1)
         self.assertIn('cannot interleave', result.stderr)

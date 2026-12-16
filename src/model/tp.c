@@ -522,11 +522,12 @@ static int decode_reduce_asked(void) {
   return asked;
 }
 
-/* The form of `tp`. Unset: flat. two-level needs more than two ranks in groups of several; otherwise it runs flat (the
- * same reads). Pure, so the coordinators may call it. */
+/* The form of `tp`. two-level needs more than two ranks in groups of several (otherwise it runs flat: the same reads);
+ * unset, it is the form there (8B decode at 8 domain ranks on node E 7.2% faster, parity at 4) and flat elsewhere
+ * (every Quadrant and two-rank layout). Pure, so the coordinators may call it. */
 static int decode_reduce_form(const Tp *tp) {
-  int asked = decode_reduce_asked();
-  return asked == DECODE_TWO_LEVEL && tp->ranks > 2 && tp->group > 1 ? DECODE_TWO_LEVEL : DECODE_FLAT;
+  int asked = decode_reduce_asked(), grouped = tp->ranks > 2 && tp->group > 1;
+  return asked != DECODE_FLAT && grouped ? DECODE_TWO_LEVEL : DECODE_FLAT;
 }
 
 /* The form of the last engine created (decode_reduce_resolve), or before one exists the form asked for. */
@@ -549,7 +550,7 @@ static int decode_reduce_resolve(const Tp *tp) {
 }
 
 const char *tp_decode_reduce_name(void) {
-  int asked = decode_reduce_asked();
+  int asked = decode_reduce_asked(); /* before an engine exists, unset reads flat (the layout decides) */
   return decode_reduce_names[decode_reduce_resolved >= 0 ? decode_reduce_resolved : asked < 0 ? DECODE_FLAT : asked];
 }
 
