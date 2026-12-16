@@ -87,9 +87,9 @@ HMAT, MemTotal and SMT ([snc4-design.md](research/snc4-design.md) sections 8.1 a
 
 - **Why socket ranks lose: mostly the page size (done).** With 4 KiB pages (`LLAMA_THP=never`) socket ranks decode 36%
   and 30% faster (one and two sockets), 0.96 and 1.02 of the Quadrant reference; domain ranks do not change
-  ([snc4-follow-ups.md](results/snc4-follow-ups.md#the-socket-rank-deficit-page-size)). Open: whether socket ranks on
-  an SNC4 node should default to 4 KiB pages (a default change for the owner), and the residual 4% on one socket
-  (counters, a socket rank with domain-local first-touch rows).
+  ([snc4-follow-ups.md](results/snc4-follow-ups.md#the-socket-rank-deficit-page-size)). Regions interleaved over
+  several nodes (socket ranks on SNC4) get 4 KiB pages by default since 16 December (`LLAMA_THP` unset). Open: the
+  residual 4% on one socket (counters, a socket rank with domain-local first-touch rows).
 - **Two-socket prefill.** Prefill on two sockets is 7-15% slower than the Quadrant reference in most cells, with socket
   ranks too; the two-rank prefill reduction changed between the trees, and which of it and SNC4 causes the loss is open
   ([snc4-quadrant.md, Confounds](results/snc4-quadrant.md#confounds)).
@@ -105,7 +105,7 @@ HMAT, MemTotal and SMT ([snc4-design.md](research/snc4-design.md) sections 8.1 a
 - **The reduction forms (done).** Prefill: the default `two-level` is the fastest form at 4 and 8 ranks (`barrier`
   parity and 1.48 times slower, `interleaved` 1.11 and 3.09 times slower); overlapping it with the GEMM block by block
   was slower and was not kept. Decode: `LLAMA_TP_DECODE_REDUCE=two-level` gains 7.2% (8B) and 3.6% (70B `hybrid`) at 8
-  ranks, parity at 4; opt-in, a candidate default above two ranks with several per socket (an owner decision)
+  ranks, parity at 4; the default above two ranks with several per socket since 16 December
   ([snc4-follow-ups.md](results/snc4-follow-ups.md)).
 - **Cross-tile latency** within a socket was not measured; cross-tile bandwidth was ([cluster.md](cluster.md#flatsnc4-nodes)).
 - **The split residual at more than two ranks** (`LLAMA_TP_RESIDUAL=split`) is refused; the design keeps it a two-rank

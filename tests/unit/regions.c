@@ -249,6 +249,11 @@ static void interleave_region(const char *list, size_t bytes) {
     printf("\"%s\"", policy);
   else
     printf("null");
+  size_t thp_bytes = 0;
+  if (region_thp_bytes(&r, &thp_bytes) == 0)
+    printf(", \"thp_bytes\": %zu", thp_bytes);
+  else
+    printf(", \"thp_bytes\": null");
   printf("}\n");
   region_release(&r);
 }

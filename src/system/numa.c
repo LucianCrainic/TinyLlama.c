@@ -976,6 +976,15 @@ int region_thp_never(void) {
   return thp && !strcmp(thp, "never");
 }
 
+int region_thp_auto(void) {
+  const char *thp = getenv("LLAMA_THP");
+  return !thp || !*thp;
+}
+
+const char *region_thp_mode(void) {
+  return region_thp_default() ? "on" : region_thp_never() ? "never" : region_thp_auto() ? "auto" : "off";
+}
+
 int region_live_count(void) {
   return live_count;
 }
@@ -1181,8 +1190,11 @@ static int reserve_on(NumaRegion *r, size_t bytes, int socket, const NodeSet *se
       LOG(LOG_WARN, "madvise(MADV_HUGEPAGE) failed for a region on node %d: %s", node, strerror(errno));
 #endif
 #ifdef MADV_NOHUGEPAGE
-    /* LLAMA_THP=never: 4 KiB pages even where the system backs every region with huge pages ([always]). */
-    if (!thp && region_thp_never() && madvise(data, rounded, MADV_NOHUGEPAGE))
+    /* LLAMA_THP=never: 4 KiB pages even where the system backs every region with huge pages ([always]). Unset (auto):
+     * the same for a region interleaved over several nodes (a socket rank on an SNC node), whose 2 MiB pages put whole
+     * stretches of a matrix on one node; 4 KiB pages spread it nearly as finely as the hardware interleave of Quadrant
+     * (socket ranks on node E decode 30-36% faster, docs/results/snc4-follow-ups.md). */
+    if (!thp && (region_thp_never() || (spread && region_thp_auto())) && madvise(data, rounded, MADV_NOHUGEPAGE))
       LOG(LOG_WARN, "madvise(MADV_NOHUGEPAGE) failed for a region on node %d: %s", node, strerror(errno));
 #endif
   }
