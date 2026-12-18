@@ -150,9 +150,104 @@ static void kv_object(FILE *f) {
   fputc('}', f);
 }
 
+static int region_node_bound(int node) {
+  for (int i = 0; i < region_history_count(); i++)
+    if (region_history_at(i)->node == node || numa_node_set_has(&region_history_at(i)->interleave, node))
+      return 1;
+  return 0;
+}
+
+/* One record per tensor-parallel rank (tp_layout): its socket, its memory domain (an index into topology.domains, null
+ * when the rank is a whole socket), its team, the nodes its regions were bound to, and its HBM budget (the plan's,
+ * bounded by the node's MemTotal, when a plan exists; else placement_rank_hbm_budget). A socket rank of a sub-NUMA node
+ * also lists the DDR and HBM nodes its regions interleave over. Null until the layout exists (metrics.ranks is set
+ * when the shard engine is created). Further per-rank fields are added to the record. */
+static void ranks_report(FILE *f) {
+  if (metrics.ranks <= 0) {
+    fputs("null", f);
+    return;
+  }
+  const TpLayout *layout = tp_layout();
+  fputc('[', f);
+  for (int r = 0; r < layout->ranks; r++) {
+    const TpRankLayout *rank = &layout->rank[r];
+    fprintf(f, "%s\n    {\"rank\": %d, \"socket\": %d, \"domain\": ", r ? "," : "", r, rank->socket);
+    if (rank->domain >= 0)
+      fprintf(f, "%d", rank->domain);
+    else
+      fputs("null", f);
+    const TeamSummary *team = r < pool_summary_count() ? pool_summary(r) : NULL;
+    fputs(", \"threads\": ", f);
+    if (team)
+      fprintf(f, "%d", team->threads);
+    else if (rank->ncpus > 0)
+      fprintf(f, "%d", rank->ncpus);
+    else
+      fputs("null", f);
+    fputs(", \"cpus\": ", f);
+    if (team && team->pinned)
+      int_list(f, team->assigned, team->threads);
+    else if (rank->cpus)
+      int_list(f, rank->cpus, rank->ncpus);
+    else
+      fputs("null", f);
+    fprintf(f, ", \"ddr_node\": ");
+    if (rank->ddr_node >= 0)
+      fprintf(f, "%d", rank->ddr_node);
+    else
+      fputs("null", f);
+    fputs(", \"hbm_node\": ", f);
+    if (rank->hbm_node >= 0)
+      fprintf(f, "%d", rank->hbm_node);
+    else
+      fputs("null", f);
+    /* The rank's own nodes that at least one of its regions was bound to (or interleaved over), ascending. */
+    fputs(", \"bound_nodes\": [", f);
+    int own[2 * NODESET_MAX] = {rank->ddr_node, rank->hbm_node}, owned = 2, first = 1;
+    if (rank->interleave) {
+      owned = 0;
+      for (int i = 0; i < rank->ddr_set.count; i++)
+        own[owned++] = rank->ddr_set.node[i];
+      for (int i = 0; i < rank->hbm_set.count; i++)
+        own[owned++] = rank->hbm_set.node[i];
+    }
+    for (int i = 1; i < owned; i++)
+      for (int j = i; j > 0 && own[j - 1] > own[j]; j--) {
+        int swap = own[j];
+        own[j] = own[j - 1];
+        own[j - 1] = swap;
+      }
+    for (int i = 0; i < owned; i++)
+      if (own[i] >= 0 && region_node_bound(own[i])) {
+        fprintf(f, "%s%d", first ? "" : ", ", own[i]);
+        first = 0;
+      }
+    fputs("], \"planned_nodes\": ", f);
+    int planned[32], count = tp_placement_rank_nodes(r, planned, 32);
+    if (count < 0)
+      fputs("null", f);
+    else
+      int_list(f, planned, count);
+    size_t budget;
+    fputs(", \"hbm_budget_bytes\": ", f);
+    if (tp_rank_hbm_budget(r, &budget) == 0)
+      fprintf(f, "%zu", budget);
+    else
+      fputs("null", f);
+    if (rank->interleave) {
+      fputs(", \"ddr_nodes\": ", f);
+      int_list(f, rank->ddr_set.node, rank->ddr_set.count);
+      fputs(", \"hbm_nodes\": ", f);
+      int_list(f, rank->hbm_set.node, rank->hbm_set.count);
+    }
+    fputc('}', f);
+  }
+  fputs("\n  ]", f);
+}
+
 /* Schema v2: runtime, topology, teams, regions and placeholders for producers that do not exist yet (null). */
 static void write_v2_sections(FILE *f) {
-  const char *thp = region_thp_default() ? "on" : region_thp_never() ? "never" : "off";
+  const char *thp = region_thp_mode();
   fputs(",\n  \"runtime\": {\n    \"backend\": ", f);
   string(f, kernels_backend_name());
   fprintf(f, ",\n    \"sockets\": %d,\n    \"placement\": ", metrics.sockets ? metrics.sockets : 1);
@@ -189,7 +284,23 @@ static void write_v2_sections(FILE *f) {
       string(f, numa_class_name(topology->classification));
       fputc('}', f);
     }
-    fputs("\n    ],\n    \"mems_allowed\": [", f);
+    fputs("\n    ],\n    \"clustering\": ", f);
+    string(f, numa_clustering_name(topology->clustering));
+    fputs(",\n    \"domains\": [", f);
+    for (int d = 0; d < topology->ndomains; d++) {
+      const DomainTopo *k = &topology->domain[d];
+      fprintf(f,
+              "%s\n      {\"package\": %d, \"socket\": %d, \"ddr_node\": %d, \"hbm_node\": %d, \"ncpus\": %d, "
+              "\"cpus\": ",
+              d ? "," : "", k->package, k->socket, k->ddr_node, k->hbm_node, k->ncpus);
+      if (k->cpus)
+        int_list(f, k->cpus, k->ncpus);
+      else
+        fputs("null", f);
+      fprintf(f, ", \"ddr_bytes\": %zu, \"hbm_bytes\": %zu, \"ddr_allowed\": %s, \"hbm_allowed\": %s}", k->ddr_bytes,
+              k->hbm_bytes, k->ddr_allowed ? "true" : "false", k->hbm_allowed ? "true" : "false");
+    }
+    fputs(topology->ndomains ? "\n    ],\n    \"mems_allowed\": [" : "],\n    \"mems_allowed\": [", f);
     int first = 1;
     for (int n = 0; n <= topology->max_node; n++)
       if (topology->mems_allowed[n / (8 * sizeof(unsigned long))] >> (n % (8 * sizeof(unsigned long))) & 1) {
@@ -228,6 +339,9 @@ static void write_v2_sections(FILE *f) {
     fputs("\n  ]", f);
   }
 
+  fputs(",\n  \"ranks\": ", f);
+  ranks_report(f);
+
   fputs(",\n  \"regions\": [", f);
   for (int i = 0; i < region_history_count(); i++) {
     const RegionRecord *r = region_history_at(i);
@@ -237,13 +351,24 @@ static void write_v2_sections(FILE *f) {
       fprintf(f, "%d", r->node);
     else
       fputs("null", f);
+    if (r->interleave.count > 1) { /* interleaved: node is the first of its nodes */
+      fputs(", \"nodes\": ", f);
+      int_list(f, r->interleave.node, r->interleave.count);
+    }
     fprintf(f, ", \"bytes\": %zu, \"thp_requested\": %s, ", r->bytes, r->thp_requested ? "true" : "false");
-    if (r->checked)
+    if (r->checked) {
       fprintf(f,
               "\"thp_bytes\": %zu, \"verified\": \"%s\", \"pages_queried\": %zu, \"pages_mismatched\": %zu, "
-              "\"pages_missing\": %zu}",
+              "\"pages_missing\": %zu",
               r->thp_bytes, r->full ? "full" : "sampled", r->pages_queried, r->pages_mismatched, r->pages_missing);
-    else
+      if (r->interleave.count > 1) { /* the queried pages found on each of its nodes */
+        fputs(", \"node_pages\": {", f);
+        for (int k = 0; k < r->interleave.count; k++)
+          fprintf(f, "%s\"%d\": %zu", k ? ", " : "", r->interleave.node[k], r->node_pages[k]);
+        fputc('}', f);
+      }
+      fputc('}', f);
+    } else
       fputs("\"thp_bytes\": null, \"verified\": \"unverified\", \"pages_queried\": null, \"pages_mismatched\": "
             "null, \"pages_missing\": null}",
             f);
@@ -394,6 +519,8 @@ void write_report(void) {
   string(f, kernels_name() ? k_gemm_swiglu_exp_name() : NULL);
   fputs(",\n    \"tp_batch_reduce\": ", f);
   string(f, tp_batch_reduce_name());
+  fputs(",\n    \"tp_decode_reduce\": ", f);
+  string(f, tp_decode_reduce_name());
   fputs(",\n    \"tp_residual\": ", f);
   string(f, tp_residual_name());
   fputs(",\n    \"amx_permission\": ", f);

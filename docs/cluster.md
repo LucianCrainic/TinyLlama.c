@@ -1,7 +1,8 @@
 # Cluster workflow (CRESCO8)
 
 How the measurements in [results/](results/) are taken on the CRESCO8 Flat-mode nodes (2 x Xeon Max 9480, 56 cores and
-64 GB HBM2e per socket, NUMA nodes 0/1 = DDR, 2/3 = HBM). Nodes are named by label (node A to D) as in the results
+64 GB HBM2e per socket, NUMA nodes 0/1 = DDR, 2/3 = HBM; Flat/SNC4 nodes are described under
+[Flat/SNC4 nodes](#flatsnc4-nodes)). Nodes are named by label (node A to E) as in the results
 documents. Host names, gateways, accounts, credentials and paths on the cluster file system are not part of the
 repository. The facts below come from the ledger of the hybrid memory campaign
 (`2c91b0c:docs/campaign/hybrid-memory/LEDGER.md`), the plans (`2c91b0c:docs/plans/README.md` section 6.5,
@@ -10,8 +11,9 @@ these documents and deleted.
 
 ## The job script
 
-`scripts/cresco8.sbatch` (with `scripts/lib/cresco8-common.sh`) is the one Slurm job for a Flat node, at the engine
-defaults unless engine knobs are exported job-wide:
+`scripts/cresco8.sbatch` (with `scripts/lib/cresco8-common.sh`) is the one Slurm job for a Flat/Quadrant node, at the engine
+defaults unless engine knobs are exported job-wide. It checks `CLUSTERING=quadrant` (its default) and refuses
+`CLUSTERING=snc4`; the SNC4 job is [below](#the-snc4-bring-up-job):
 
 - `STAGE=check`: build, `ctest --preset hw`, and per model the logit gates of `tools/compare_engines.py` (one socket against two
   per token; the defaults and the BF16 prefill against the one-socket per-token reference; W8A8 under its statistical
@@ -37,7 +39,7 @@ names the models (the artifact directory holds `fp32-v3.bin`, `int8-v3.bin` and 
 build and the test tiers run); `PRECISIONS` (`"fp32 int8"`), `REPEATS` (3), `BENCH_SOCKETS` (`"1 2"`), `BENCH_PROMPTS`
 (`"512 2048 8192"`), `BENCH_CONTEXTS` (`"512 8192 32768"`) and `BENCH_PROFILE` (1) shape the matrix. The job pins nothing
 job-wide: each team pins itself and each region binds itself, with the explicit map `explicit:0/2/0,1/3/1` (socket 0 =
-cores 0-55, DDR 0, HBM 2; socket 1 = cores 56-111, DDR 1, HBM 3). The exit status is non-zero if any gate failed
+cores 0-55, DDR 0, HBM 2; socket 1 = cores 56-111, DDR 1, HBM 3; `default_topology quadrant` in the common library). The exit status is non-zero if any gate failed
 (`scripts/cresco8.sbatch`).
 
 The other job scripts at `HEAD` serve the studies that are still open, each named in its header:
@@ -47,16 +49,90 @@ The other job scripts at `HEAD` serve the studies that are still open, each name
 The cross-engine comparison scripts (`scripts/xengine.sbatch`, `scripts/lib/xengine-common.sh` and `scripts/xengine70.sbatch`; results in
 [xengine-8b.md](results/xengine-8b.md) and [xengine-70b.md](results/xengine-70b.md)) were removed; they are at `develop` `6647545`.
 
+## The CLUSTERING variable
+
+`CLUSTERING=quadrant|snc4` (default `quadrant`) names the BIOS clustering a job is written for, and `check_clustering` in
+`scripts/lib/cresco8-common.sh` asserts that the node has it before anything runs. It writes `flat-mode.json` into the job
+directory (the clustering found, the DDR and HBM node lists, every node's CPU list and MemTotal) and `clustering=...` into
+`environment.txt`. The check fails, naming what the node is, when:
+
+- the node is not the clustering asked for (two CPU-bearing nodes are `quadrant`, eight `snc4`, any other count is
+  unsupported);
+- an ACPI memory-side cache is present (Cache mode);
+- Quadrant: the nodes are not exactly DDR 0-1 and CPU-less HBM nodes 2-3 of 60 to 70 GB;
+- SNC4: the CPU-bearing nodes are not 0-7, the CPU-less nodes not 8-15, the CPU counts of the eight nodes differ, or an HBM
+  node is outside 14 to 18 GB (a range that accepts the 16 GiB of the literature until the real MemTotal is seen);
+- the CPU is not a Max 9480.
+
+`SYSFS_ROOT` and `CPUINFO` point the check at a fixture (the tests use them). The same library gives
+`default_topology CLUSTERING`, the explicit map of a clustering (Quadrant `explicit:0/2/0,1/3/1`; SNC4
+`explicit:0/8/0,0/9/1,0/10/2,0/11/3,1/12/4,1/13/5,1/14/6,1/15/7`, the numbering the design assumes) and
+`socket_nodes CLUSTERING SOCKET`, the nodes a job that must run on one whole socket binds to (node 0 on Quadrant, nodes 0-3
+for socket 0 on SNC4: the `hw` test tier runs under `numactl --cpunodebind` and `--membind` to them).
+
+## Flat/SNC4 nodes
+
+The maintenance of 4 December 2026 changed node B from Flat/Quadrant to Flat/SNC4; in Flat/SNC4 it is **node E**. The
+facts below were measured on node E by the bring-up job (capture job 6040941 and its re-run 6040943, bandwidth job 6042495,
+9 December 2026; [snc4-quadrant.md](results/snc4-quadrant.md), [snc4-design.md](research/snc4-design.md) section 8.1).
+The structure (nodes, CPUs, pairing, SLIT, HBM size, SMT) matches the design's literature-based expectations
+([snc4-design.md](research/snc4-design.md) section 1) and the modelled fixture; the modelled DDR sizes and HMAT
+bandwidth values did not, and the model now takes them from the capture.
+
+| Item | Node E |
+| --- | --- |
+| Clustering | Flat, SNC4 (`flat-mode.json`: `clustering: snc4`); changed from Quadrant by the maintenance of 4 December 2026 |
+| NUMA nodes | 16: DDR nodes 0-7 with 14 cores each (CPUs 0-13, 14-27, ..., 98-111; socket 0 = nodes 0-3, socket 1 = nodes 4-7), CPU-less HBM nodes 8-15; four of each per socket |
+| Pairing | HBM node 8 + d is the HBM of DDR node d. The firmware publishes HMAT per domain (each HBM node's access0 initiator is its own CPU node), so the engine derives the pairing from HMAT; the explicit map of `default_topology snc4` is the same |
+| HBM per node | 16 GiB exactly (MemTotal 16,777,216 kB), so the engine's default budget per rank is 14 GiB (7/8) |
+| DDR per node | 134.4-135.3 GB |
+| SLIT | from a CPU node: own DDR 10, other DDR of the socket 12, DDR of the other socket 21; own HBM 13, other HBM of the socket 14, HBM of the other socket 23 |
+| Bandwidth per domain (modelled: measured 8B gs64 decode tok/s x 7.97 GB, 14 workers on one CPU node) | local HBM 172-178 GB/s; all eight domains at once 133-141 GB/s per domain (551 per socket); local DDR 65 GB/s, unchanged with all eight at once (64.2-64.6); cross-tile HBM from node 0: 134 (node 9), 111 (node 10), 105 (node 11); cross-tile DDR 65 (node 1); cross-socket HBM 39.7 (node 12) and 33.8 (node 15), DDR 58.0 (node 4). Not STREAM measurements ([snc4-quadrant.md](results/snc4-quadrant.md#per-domain-bandwidth)) |
+| SMT | off (one thread per core) |
+| Kernel and platform | 5.14.0-427.13.1.el9_4 (the string of the Quadrant nodes before the maintenance); microcode 0x2c0003e0, BIOS USE134F-7.10 11/12/2024 (recorded only after the maintenance); THP `always`, defrag `madvise`; boost on; acpi-cpufreq with schedutil; `numa_balancing` 0 |
+| Quadrant node for an A/B | none was used: the SNC4 comparison uses the recorded Quadrant results of the same machine (node B) before the maintenance, and node A was left out ([snc4-quadrant.md, Confounds](results/snc4-quadrant.md#confounds)) |
+
+The capture of node E, converted by `tools/capture_sysfs.py fixture`, is committed as a test fixture
+(`tests/support/captured/snc4-flat/`); the SNC4 discovery, default and planning tests run on it as well as on the
+modelled tree (`tests/support/sysfs_fixtures.py`, `snc4_flat`), whose defaults now equal the capture. The model still
+covers the variants the node does not show (socket-level HMAT, permuted numbering, SMT, Cache mode).
+
+## The SNC4 bring-up job
+
+`scripts/snc4-bringup.sbatch` (with the same common library) is the day-one job of [snc4-design.md](research/snc4-design.md)
+section 8, for one exclusive Flat/SNC4 node: `ROOT`, `OUT`, `PYTHON` and `MODELS` (8B and 70B; the names `8b` and `70b`) as
+in the job above, `STAGE=capture|check|bandwidth|bench|all` (default `all`), `REPEATS`, `PRECISIONS`, `BENCH_PROMPTS`,
+`BENCH_CONTEXTS`, `SKIP_TEST=1`, `TOPOLOGY` (unset: the engine discovers the domains; `default`: the explicit map of
+`default_topology snc4`; any other value is `LLAMA_TOPOLOGY` as given). `DRY_RUN=1` prints every command, the matrix and
+the per-stage wall-time estimate (labelled an estimate: none was measured) without running anything; the skips still
+apply (with `SKIP_TEST=1` the dry run lists the test tiers as skipped). The exit status is
+non-zero if any gate failed. The stages run in this order, and a stage is worth running only when the one before it showed
+what is written here:
+
+| Stage | What it does | What it must show before the next |
+| --- | --- | --- |
+| `capture` | build; `tools/capture_sysfs.py capture` of the live node (sysfs node and CPU files, `numactl -H`, `lscpu`, no host name); its conversion into a fixture; `numa_probe` on the live node against `numa_probe` on that fixture, and against the modelled fixture | both comparisons agree (domains, nodes, CPUs, clustering, classification). A disagreement means the fixture and the design are corrected first, and nothing else is run |
+| `check` | the clustering check (`CLUSTERING=snc4`); the `hw` ctest tier on socket 0; per 8B checkpoint `tools/compare_engines.py` of 8 domain ranks and of 2 socket ranks against one rank with `LLAMA_TP_CHECK=1` (FP32 under the FP32 gate; Q8_0 under the W8A8 gate, and W8A32 at 1e-3 for 8 ranks); then one planned run of each with `tools/check_placement.py` on its report | every gate passes and every rank's regions are verified on its own nodes. A failed gate stops the benchmark, as in the Quadrant job. The socket ranks run with `LLAMA_TP_UNIT=socket`, each interleaving its regions over its socket's four nodes of the tier, and `tools/check_placement.py` checks them against those node sets |
+| `bandwidth` | 8B Q8_0 decode through the engine's own streams, file placement, 14 workers bound to one CPU node and the checkpoint staged on one NUMA node: local HBM and local DDR of each of the eight domains, cross-tile in a socket (CPU node 0 against nodes 1, 9, 10, 11), cross-socket (CPU node 0 against nodes 4, 12, 15), and all eight domains at once (HBM, then DDR); with perf, the uncore CAS counters of the first repeat | `bandwidth-table.tsv`: decode tokens/s per cell and the derived weight GB/s. These are the figures the design's table lacks; the repository has no raw STREAM tool, so they are derived from the weight bytes per token, not measured as memory bandwidth |
+| `bench` | Q8_0 decode and prefill, 8B and 70B, at 8 domain ranks (14 workers each) and at 2 socket ranks (56 each); 8B with the default placement, 70B with `LLAMA_PLACEMENT=hybrid` (packed copies in DDR) | `bench-table.tsv` |
+
+On node E the capture, check and bandwidth stages ran (jobs 6040941, 6040943, 6041872, 6041882, 6042495); the comparison
+with Quadrant then ran through the benchmark harness, not through the bench stage
+([snc4-quadrant.md, How to reproduce](results/snc4-quadrant.md#how-to-reproduce)). The job script names no host, account
+or cluster path: they arrive through the environment and the submit command, as for the Quadrant job.
+
 ## Node and mode rules
 
-- **Node and mode.** Placement, tensor-parallel and prefill runs use a Flat-mode node; the job checks Flat mode
-  (`check_flat_mode` in `scripts/lib/cresco8-common.sh`). Each run is `--exclusive --mem=0 --cpus-per-task=112`, and the
+- **Node and mode.** Placement, tensor-parallel and prefill runs use a Flat-mode node; the job checks Flat mode and the
+  clustering it asks for (`check_clustering` in `scripts/lib/cresco8-common.sh`, `CLUSTERING=quadrant|snc4`; the former
+  `check_flat_mode` is a wrapper of it; see [the CLUSTERING variable](#the-clustering-variable)). Each run is `--exclusive --mem=0 --cpus-per-task=112`, and the
   partition and node list are passed at submission (`2c91b0c:docs/plans/README.md` section 6.5).
 - **One job per node.** Nodes are exclusive, so jobs run one at a time on a node; benchmark A/Bs stay on one node
   (`2c91b0c:docs/campaign/hybrid-memory/LEDGER.md`, Decisions of 24 November).
 - **Builds inside the job.** Builds and tests run inside the job, never on the login node.
 - **Labels.** Nodes A and B are Flat nodes; node C is a Cache-mode node; node D, on the debug partition, shows 2 NUMA
   nodes only: Cache mode (`2c91b0c:docs/campaign/hybrid-memory/LEDGER.md`, P0 findings and the synthetic K/V section).
+  Node E is node B after the maintenance of 4 December 2026, in Flat/SNC4 ([Flat/SNC4 nodes](#flatsnc4-nodes)).
 
 ## Slurm limits
 

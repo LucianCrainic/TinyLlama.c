@@ -1,6 +1,6 @@
 /* Shard planning and packing (B1): every original tensor must be rebuilt bit for bit from its shards.
  * Random checkpoint bytes stand in for weights, since shards only move bytes.
- *   test-shards                                          synthetic reconstruction and rejection cases
+ *   test-shards                                          synthetic reconstruction and rejection cases, 1 to 8 ranks
  *   test-shards verify FILE fp32|int8 [ddr|hbm|file] [THREADS]
  *       shards a real checkpoint over two sockets (the machine's topology, or LLAMA_TOPOLOGY=virtual:2xT), compares
  *       every shard with the file bitwise, verifies the pages of each region, and prints one JSON object */
@@ -169,28 +169,28 @@ static void run_case(const Case *c) {
   shards_plan(&set, &m, &c->config, c->sockets, c->gs);
   if (c->scratch_limit)
     set.scratch_limit = c->scratch_limit;
-  NumaRegion region[2] = {{0}, {0}}, global = {0};
-  void *base[2];
+  NumaRegion region[SHARD_RANKS_MAX] = {{0}}, global = {0};
+  void *base[SHARD_RANKS_MAX] = {NULL};
   for (int s = 0; s < c->sockets; s++)
     base[s] = area(&region[s], set.region_bytes[s], s, ROLE_WEIGHTS);
   void *global_base = area(&global, set.global_bytes, 0, ROLE_EMBEDDING);
-  if (c->sockets == 1)
-    base[1] = NULL;
   shards_bind(&set, base, global_base);
 
-  /* Ownership: every destination lies in its socket's region, aligned, and nothing overlaps. */
+  /* Ownership: every destination lies in its rank's region, aligned, and nothing overlaps. */
   for (int i = 0; i < set.count; i++) {
     const Shard *sh = &set.t[i];
-    const NumaRegion *r = sh->kind == SHARD_GLOBAL ? &global : &region[sh->socket];
+    const NumaRegion *r = sh->kind == SHARD_GLOBAL ? &global : &region[sh->rank];
     size_t elem = sh->src->dtype == DT_Q8 ? 1 : sizeof(float);
     assert(contained(r, sh->q, (size_t)sh->rows * sh->cols * elem) && (uintptr_t)sh->q % 64 == 0);
     if (sh->src->dtype == DT_Q8)
       assert(contained(r, sh->s, (size_t)sh->rows * (size_t)shard_groups(sh) * 4) && (uintptr_t)sh->s % 64 == 0);
     if (sh->kind == SHARD_GLOBAL)
-      assert(sh->socket == 0 && sh->src->role == T_EMBED && !c->config.shared);
+      assert(sh->rank == 0 && sh->src->role == T_EMBED && !c->config.shared);
   }
 
-  PoolConfig pool = {.teams = c->sockets, .threads = {c->threads, c->threads}, .cpus = {NULL, NULL}};
+  PoolConfig pool = {.teams = c->sockets};
+  for (int s = 0; s < c->sockets; s++)
+    pool.threads[s] = c->threads;
   if (c->threads > 1)
     pool_start(&pool);
   for (int s = 0; s < c->sockets; s++)
@@ -205,12 +205,14 @@ static void run_case(const Case *c) {
     reconstruct(&set, t, fd);
   }
   check_packing(&set, fd);
-  /* COPY shards agree on both sockets; the vocabulary split gives the remainder to the last socket. */
-  const Shard *cls0 = shards_find(&set, T_WCLS, -1, 0),
-              *cls1 = c->sockets == 2 ? shards_find(&set, T_WCLS, -1, 1) : NULL;
+  /* COPY shards agree on every rank; the vocabulary split gives the remainder to the last rank. */
+  const Shard *cls0 = shards_find(&set, T_WCLS, -1, 0);
   assert(cls0 && cls0->row0 == 0 && cls0->alias == c->config.shared);
-  assert(!cls1 || (cls1->row0 == c->config.vocab_size / 2 && cls1->row0 + cls1->rows == c->config.vocab_size));
-  assert(c->sockets == 2 || cls0->rows == c->config.vocab_size);
+  for (int s = 0, each = c->config.vocab_size / c->sockets; s < c->sockets; s++) {
+    const Shard *cls = shards_find(&set, T_WCLS, -1, s);
+    assert(cls && cls->row0 == s * each && cls->alias == c->config.shared);
+    assert(cls->rows == (s == c->sockets - 1 ? c->config.vocab_size - s * each : each));
+  }
   if (c->quantized) {
     size_t row_bytes = (size_t)c->config.hidden_dim + (c->gs ? (size_t)c->config.hidden_dim / c->gs : 1) * 4;
     size_t limit = c->scratch_limit ? c->scratch_limit : (size_t)64 << 20;
@@ -246,13 +248,14 @@ static const float *split_row_s(const Shard *sh, int r) {
 /* One placement of a Q8 checkpoint with a DDR fraction: the arena sizes are exactly the aligned parts, every row of
  * every shard reads back from the file, and packing the two parts gives the bytes of packing the whole matrix. */
 static void run_split_case(int sockets, int threads, int gs, unsigned ppm, int classifier_tier) {
-  Config config = make_config(128, 256, 2, 4, 2, 64, 1);
+  /* eight KV heads beyond two ranks, so that every rank owns whole heads and whole 32-row split steps */
+  Config config = sockets > 2 ? make_config(512, 1024, 2, 8, 8, 64, 1) : make_config(128, 256, 2, 4, 2, 64, 1);
   TensorManifest m;
   manifest_build(&m, &config, 1, gs, HEADER);
   int fd = random_file(m.file_bytes);
   ShardSet set;
   shards_plan(&set, &m, &config, sockets, gs);
-  size_t bytes[2][2];
+  size_t bytes[SHARD_RANKS_MAX][2];
   shards_place(&set, config.n_layers, classifier_tier, 0, ppm, bytes);
 
   /* Budget arithmetic: each tier's bytes are the sum of the aligned parts placed there, recomputed here independently. */
@@ -260,7 +263,7 @@ static void run_split_case(int sockets, int threads, int gs, unsigned ppm, int c
     size_t want[2] = {0, 0};
     for (int i = 0; i < set.count; i++) {
       const Shard *sh = &set.t[i];
-      if (sh->socket != s || sh->kind == SHARD_GLOBAL)
+      if (sh->rank != s || sh->kind == SHARD_GLOBAL)
         continue;
       int q8 = sh->src->dtype == DT_Q8, ddr = sh->ddr_rows, first = sh->rows - ddr;
       size_t groups = q8 ? (size_t)shard_groups(sh) : 0;
@@ -278,8 +281,8 @@ static void run_split_case(int sockets, int threads, int gs, unsigned ppm, int c
     assert(bytes[s][0] == want[0] && bytes[s][1] == want[1]);
   }
 
-  NumaRegion region[2][2] = {{{0}, {0}}, {{0}, {0}}}, global = {0};
-  void *base[2][2] = {{NULL, NULL}, {NULL, NULL}};
+  NumaRegion region[SHARD_RANKS_MAX][2] = {{{0}}}, global = {0};
+  void *base[SHARD_RANKS_MAX][2] = {{NULL}};
   for (int s = 0; s < sockets; s++)
     for (int t = 0; t < 2; t++)
       base[s][t] = area(&region[s][t], bytes[s][t], s, ROLE_WEIGHTS);
@@ -293,15 +296,17 @@ static void run_split_case(int sockets, int threads, int gs, unsigned ppm, int c
       continue;
     split++;
     int first = sh->rows - sh->ddr_rows;
-    assert(contained(&region[sh->socket][0], sh->q, (size_t)first * sh->cols) &&
-           contained(&region[sh->socket][0], sh->s, (size_t)first * (size_t)shard_groups(sh) * 4) &&
-           contained(&region[sh->socket][1], sh->q2, (size_t)sh->ddr_rows * sh->cols) &&
-           contained(&region[sh->socket][1], sh->s2, (size_t)sh->ddr_rows * (size_t)shard_groups(sh) * 4));
+    assert(contained(&region[sh->rank][0], sh->q, (size_t)first * sh->cols) &&
+           contained(&region[sh->rank][0], sh->s, (size_t)first * (size_t)shard_groups(sh) * 4) &&
+           contained(&region[sh->rank][1], sh->q2, (size_t)sh->ddr_rows * sh->cols) &&
+           contained(&region[sh->rank][1], sh->s2, (size_t)sh->ddr_rows * (size_t)shard_groups(sh) * 4));
     assert((uintptr_t)sh->q2 % 64 == 0 && (uintptr_t)sh->s2 % 64 == 0);
   }
   assert(ppm ? split > 0 : split == 0);
 
-  PoolConfig pool = {.teams = sockets, .threads = {threads, threads}, .cpus = {NULL, NULL}};
+  PoolConfig pool = {.teams = sockets};
+  for (int s = 0; s < sockets; s++)
+    pool.threads[s] = threads;
   if (threads > 1)
     pool_start(&pool);
   for (int s = 0; s < sockets; s++)
@@ -560,6 +565,26 @@ int main(int argc, char **argv) {
             }
           }
     }
+  /* Four and eight ranks: eight KV heads, one or two per rank, every group size whose per-rank slices are whole groups
+   * (dim/8 = 8, hidden/8 = 16), odd and even vocabularies (the last rank takes the remainder). */
+  for (int quantized = 0; quantized < 2; quantized++)
+    for (size_t gi = 0; gi < sizeof(group_sizes) / sizeof(*group_sizes); gi++) {
+      int gs = group_sizes[gi];
+      if (!quantized && gs != 2)
+        continue;
+      for (int ranks = 4; ranks <= 8; ranks *= 2)
+        for (int threads = 1; threads <= 3; threads += 2)
+          for (int vocab = 37; vocab <= 128; vocab += 91) {
+            Case c = {.quantized = quantized,
+                      .gs = quantized ? gs : 0,
+                      .shared = vocab == 37,
+                      .sockets = ranks,
+                      .threads = threads,
+                      .config = make_config(64, 128, 2, 8, 8, vocab, vocab == 37)};
+            run_case(&c);
+            count++;
+          }
+    }
   /* A larger GQA ratio and an uneven head count per socket. */
   Case big = {
       .quantized = 1, .gs = 4, .shared = 1, .sockets = 2, .threads = 3, .config = make_config(48, 96, 1, 6, 2, 53, 1)};
@@ -585,7 +610,20 @@ int main(int argc, char **argv) {
   expect_rejected(&odd_hidden, 0, 0, 2, 0, "hidden_dim=33");
   Config kv3 = make_config(24, 48, 2, 6, 3, 37, 0);
   expect_rejected(&kv3, 0, 0, 2, 0, "n_kv_heads=3");
-  expect_rejected(&ok, 0, 0, 3, 0, "only 1 or 2");
+  expect_rejected(&ok, 0, 0, 3, 0, "n_kv_heads=2 is not divisible by 3 ranks");
+  expect_rejected(&ok, 0, 0, 0, 0, "only 1 to 16");
+  expect_rejected(&ok, 0, 0, 17, 0, "only 1 to 16");
+  /* Eight ranks of the supported models' shape: eight KV heads, one per rank. What does not divide names the ranks. */
+  Config eight = make_config(64, 128, 2, 8, 8, 37, 0);
+  expect_rejected(&eight, 0, 0, 16, 0, "n_kv_heads=8 is not divisible by 16 ranks");
+  expect_rejected(&ok, 0, 0, 4, 0, "n_kv_heads=2 is not divisible by 4 ranks");
+  Config gqa = make_config(48, 96, 2, 6, 4, 37, 0); /* 6 heads over 4 ranks */
+  expect_rejected(&gqa, 0, 0, 4, 0, "n_heads=6 cannot be split over 4 ranks");
+  Config hidden8 = make_config(64, 132, 2, 8, 8, 37, 0);
+  expect_rejected(&hidden8, 0, 0, 8, 0, "hidden_dim=132 is not divisible by 8 ranks");
+  expect_rejected(&eight, 1, 16, 8, 16, "group size 16 does not divide the per-rank slices over 8 ranks (dim/8 = 8");
+  Config tiny_vocab = make_config(64, 128, 2, 8, 8, 5, 0);
+  expect_rejected(&tiny_vocab, 0, 0, 8, 0, "cannot be split over 8 ranks");
   Config groups_split = make_config(16, 32, 2, 4, 4, 37, 0); /* 4 KV heads per 4 heads is fine */
   TensorManifest m;
   manifest_build(&m, &groups_split, 0, 0, HEADER);
@@ -595,7 +633,7 @@ int main(int argc, char **argv) {
   shards_free(&set);
   manifest_free(&m);
   test_split_rule();
-  for (int sockets = 1; sockets <= 2; sockets++)
+  for (int sockets = 1; sockets <= 8; sockets *= 2)
     for (int threads = 1; threads <= 3; threads += 2)
       for (int gs = 32; gs <= 64; gs *= 2)
         for (int step = 0; step < 3; step++)

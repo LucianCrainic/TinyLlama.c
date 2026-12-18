@@ -94,7 +94,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertIn(key, data)
         # Batched prefill is the default where the GEMM runs (AVX-512): 128 rows, capped at the fixture's context of 32.
         scalar = data['build']['kernels'] == 'scalar'
-        self.assertEqual(data['runtime'], {'backend': 'teams', 'sockets': 1, 'placement': 'file', 'thp': 'off',
+        self.assertEqual(data['runtime'], {'backend': 'teams', 'sockets': 1, 'placement': 'file', 'thp': 'auto',
             'precision_mode': 'fp32', 'prefill_batch': 1 if scalar else 32, 'prefill_logits': 'last',
             'kernels_prefill': None if scalar else 'avx512'})
         self.assertEqual(len(data['teams']), 1)  # one team on the allowed CPUs

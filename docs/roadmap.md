@@ -57,7 +57,7 @@ Items cited at `2c91b0c` come from the status file of 22 November 2026 or the pl
   the engine); C8 (Cache mode, no Cache-mode node on the partition)
   ([hybrid-memory.md sections 6 and 8](results/hybrid-memory.md#8-not-done)).
 - **Unresolved research questions:** the best data-class split; local HBM/DDR service at the core budget that saturates
-  one tier; what the DDR packs cost in prefill; layer-granular K/V; SNC4
+  one tier; what the DDR packs cost in prefill; layer-granular K/V; SNC4 (the engine side is in the section above)
   ([hbm-ddr-design.md section 7](research/hbm-ddr-design.md#7-unresolved-research-questions)).
 - **What the limits page does not know**, and the three jobs it would run first: 70B 2S TTFT at both batches, 70B 1S
   hybrid decode at 4096 positions, the 70B 2S decode ladder on the current tree
@@ -72,6 +72,44 @@ Items cited at `2c91b0c` come from the status file of 22 November 2026 or the pl
 - **Phase 2 acceptance.** Longer-context numerical certification; 8B Q8_0 qualification beyond the initial deviation
   budget; an authorized 3.2-3B checkpoint ([phase2-baseline.md, Pending acceptance criteria](results/phase2-baseline.md#pending-acceptance-criteria)).
 - **Storage.** Whether a non-purged area larger than 100 GB exists for the 70B engine files ([cluster.md](cluster.md#storage-and-the-checkpoint-manifest)).
+
+## SNC4 (Flat/SNC4 nodes)
+
+The engine runs one rank per memory domain on `feat/snc4-domains`. The comparison with Quadrant is done: on node E, at the
+engine's defaults, domain ranks decode 10-18% faster than the pre-maintenance Quadrant reference where the weights stream
+from HBM, about parity from DDR, prefill does not win, and socket ranks on SNC4 decode 12-32% slower than Quadrant
+([snc4-quadrant.md](results/snc4-quadrant.md#answer)). The follow-ups of 15 December 2026
+([snc4-follow-ups.md](results/snc4-follow-ups.md)) settled the re-checks, the main cause of the socket-rank deficit,
+best against best for 70B `hybrid` on one socket and the prefill reduction forms, and added a two-level decode
+reduction. The capture, the gates, the bandwidth stage, the socket unit's
+gates and measurements, and 70B at 8 ranks with `hybrid` ran there; the capture answered the design's questions on SLIT,
+HMAT, MemTotal and SMT ([snc4-design.md](research/snc4-design.md) sections 8.1 and 9). What remains:
+
+- **Why socket ranks lose: mostly the page size (done).** With 4 KiB pages (`LLAMA_THP=never`) socket ranks decode 36%
+  and 30% faster (one and two sockets), 0.96 and 1.02 of the Quadrant reference; domain ranks do not change
+  ([snc4-follow-ups.md](results/snc4-follow-ups.md#the-socket-rank-deficit-page-size)). Regions interleaved over
+  several nodes (socket ranks on SNC4) get 4 KiB pages by default since 16 December (`LLAMA_THP` unset). Open: the
+  residual 4% on one socket (counters, a socket rank with domain-local first-touch rows).
+- **Two-socket prefill.** Prefill on two sockets is 7-15% slower than the Quadrant reference in most cells, with socket
+  ranks too; the two-rank prefill reduction changed between the trees, and which of it and SNC4 causes the loss is open
+  ([snc4-quadrant.md, Confounds](results/snc4-quadrant.md#confounds)).
+- **An invariance A/B for class B.** `b227bf5` against the campaign tree on one Quadrant node, two-socket cells,
+  interleaved on the same node and boot: it would turn the class-B two-socket references into class A
+  ([snc4-quadrant.md, Confounds](results/snc4-quadrant.md#confounds)).
+- **Best settings against best settings.** 70B `hybrid` one socket with the row split on both sides: SNC4 domain ranks
+  1.057 of Quadrant (done, [snc4-follow-ups.md](results/snc4-follow-ups.md#best-against-best-70b-hybrid-one-socket)).
+  The 70B hybrid two-socket prefill at 8192 tokens, where Quadrant's best on file reverses the result, was not rerun.
+- **Re-checks tuned on Quadrant (done):** the GEMV stagger still pays on node E (off: 1.6-3.5% slower) and
+  `LLAMA_TEAM_FANOUT` 0, 2 or 4 changes nothing against 8; both defaults stay
+  ([snc4-follow-ups.md](results/snc4-follow-ups.md#re-checks-tuned-on-quadrant)).
+- **The reduction forms (done).** Prefill: the default `two-level` is the fastest form at 4 and 8 ranks (`barrier`
+  parity and 1.48 times slower, `interleaved` 1.11 and 3.09 times slower); overlapping it with the GEMM block by block
+  was slower and was not kept. Decode: `LLAMA_TP_DECODE_REDUCE=two-level` gains 7.2% (8B) and 3.6% (70B `hybrid`) at 8
+  ranks, parity at 4; the default above two ranks with several per socket since 16 December
+  ([snc4-follow-ups.md](results/snc4-follow-ups.md)).
+- **Cross-tile latency** within a socket was not measured; cross-tile bandwidth was ([cluster.md](cluster.md#flatsnc4-nodes)).
+- **The split residual at more than two ranks** (`LLAMA_TP_RESIDUAL=split`) is refused; the design keeps it a two-rank
+  protocol ([snc4-design.md](research/snc4-design.md) section 4.4).
 
 ## Measurement and fairness
 

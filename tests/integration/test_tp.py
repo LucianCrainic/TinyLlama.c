@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'support'))
-from fixtures import CONFIG, TP_CONFIG, TP_ODD_CONFIG, TP_WIDE_CONFIG, create, upgrade_v3  # noqa: E402
+from fixtures import CONFIG, TP8_CONFIG, TP_CONFIG, TP_ODD_CONFIG, TP_WIDE_CONFIG, create, upgrade_v3  # noqa: E402
 
 BUILD = Path(sys.argv.pop(1)).resolve()
 TOKENS = [65, 66, 67, 68, 69, 70, 71]
@@ -1422,22 +1422,22 @@ class TensorParallelTests(unittest.TestCase):
         self.assertEqual([a['bytes'] for a in exchange], [3 * 32 * TP_WIDE_CONFIG[0] * 4] * 2)
         source = (Path(__file__).resolve().parents[2]/'src/model/tp.c').read_text()
         guards = [line.strip() for line in source.splitlines() if 'tp->plan.mode' in line]
-        # setup_socket (legacy 2S work memset; BF16 copy carve; planned BF16 slots; planned KV spans),
+        # setup_rank (legacy multi-rank work memset; BF16 copy carve; planned BF16 slots; planned KV spans),
         # work_bytes (the copy is counted in the work region only without a plan), CMD_SETUP (the plan's zeroing),
         # tp_create_planned (mode), its verification loop (twice), tp_all_logits (admission), tp_kv_stats, tp_free (x2).
         self.assertEqual(guards, [
-            'if (S == 2 && !tp->plan.mode)',
+            'if (S > 1 && !tp->plan.mode)',
             'if (kv_bf16_bytes && !tp->plan.mode)',
             'else if (kv_bf16_bytes && tp->plan.mode) {',
             'if (tp->plan.mode) {',
-            'return work_bytes_for(&tp->c, tp->sockets, tp->quantized, tp->gs, tp->rows, 0, !tp->plan.mode);',
+            'return work_bytes_for(&tp->c, tp->ranks, tp->quantized, tp->gs, tp->rows, 0, !tp->plan.mode);',
             'if (tp->plan.mode) {',
             'tp->plan.mode = placement_mode();',
             'verify_bound(r, tp->plan.mode);',
             'verify_bound(r, tp->plan.mode);',
             'if (tp->plan.mode)',
             'if (tp->plan.mode) {',
-            'if (tp->sockets == 1 && !tp->plan.mode) {',
+            'if (tp->ranks == 1 && !tp->plan.mode) {',
             'if (!tp->plan.mode) {',
         ])
 
@@ -1659,6 +1659,520 @@ class TensorParallelTests(unittest.TestCase):
                          ('amx', '1024', 'tiled'))
         self.assertEqual(knobs(ATTN='amx')['LLAMA_ATTN'], 'amx')
 
+
+# N ranks (docs/research/snc4-design.md 4.3-4.5): a rank per memory domain of a virtual topology, against one rank.
+RANK_LAYOUTS = {
+    1: {'LLAMA_SOCKETS': '1'},
+    '2x1x2': {'LLAMA_SOCKETS': '2', 'LLAMA_TOPOLOGY': 'virtual:2x1x2'},  # 2 ranks: two sockets of one domain
+    '1x4x2': {'LLAMA_SOCKETS': '1', 'LLAMA_DOMAINS_PER_SOCKET': '4', 'LLAMA_TOPOLOGY': 'virtual:1x4x2'},  # 4 ranks
+    '2x4x2': {'LLAMA_SOCKETS': '2', 'LLAMA_TOPOLOGY': 'virtual:2x4x2'},  # 8 ranks
+    '2x2x2': {'LLAMA_SOCKETS': '2', 'LLAMA_TOPOLOGY': 'virtual:2x2x2'},  # 4 ranks over two sockets
+    '1x2x2': {'LLAMA_SOCKETS': '1', 'LLAMA_DOMAINS_PER_SOCKET': '2', 'LLAMA_TOPOLOGY': 'virtual:1x2x2'},  # 2 domains
+}
+RANK_COUNTS = {'2x1x2': 2, '1x4x2': 4, '2x4x2': 8, '2x2x2': 4}
+# (probe binary, checkpoint, knobs, gate): FP32 activations take the FP32 gate, W8A8 the statistical one.
+RANK_PRECISIONS = {
+    'fp32': ('probe-fp32', 'fp32.bin', {}, 'fp32'),
+    'w8a8': ('probe-int8', 'int8.bin', {}, 'w8a8'),
+    'w8a32': ('probe-int8', 'int8.bin', {'LLAMA_Q8_ACTIVATIONS': 'fp32'}, 'fp32'),
+    'bf16': ('probe-fp32-amx-emul', 'fp32.bin', {'LLAMA_PRECISION': 'bf16', 'LLAMA_KERNELS': 'amx'}, 'fp32'),
+    'amx-int8': ('probe-int8-amx-emul', 'int8.bin', {'LLAMA_KERNELS': 'amx'}, 'w8a8'),
+}
+RANK_TOKENS = [65 + (i * 7) % 20 for i in range(11)]
+# eight KV heads, but dim and hidden_dim are multiples of 64 x 4 and not of 64 x 8: AMX-INT8 runs on up to four ranks
+NARROW_CONFIG = (256, 512, 2, 8, 8, 128010, 64)
+
+
+def rank_environment(layout, threads=2, **extra):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('LLAMA_')}
+    return {**env, 'LLAMA_BACKEND': 'teams', 'LLAMA_THREADS': str(threads), 'LLAMA_TP_CHECK': '1',
+            **RANK_LAYOUTS[layout], **extra}
+
+
+class RankTests(unittest.TestCase):
+    """The shard engine on 2, 4 and 8 ranks of a virtual domain topology against one rank, under the gates of
+    architecture.md section 9: the FP32 gate (max |difference| 1e-3, argmax 100%) for FP32 activations (FP32, W8A32,
+    BF16) and the statistical gate (rms 0.2, argmax 0.9, max 16) for W8A8 (portable and AMX-INT8), with LLAMA_TP_CHECK=1
+    on every run (every rank's residual equal to rank 0's). The fixture has eight KV heads, so it splits over 2, 4 and 8
+    ranks in whole groups of 64 and whole AMX k-steps. The argmax of a row agrees when the one-rank argmax is a maximum
+    of the other row within the gate's 1e-3 (this sinusoidal fixture has exact ties among its logits)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        root = Path(cls.temp.name)
+        cls.fixtures = {'tp8': create(root/'tp8', config=TP8_CONFIG, gs=64),
+                        'shared': create(root/'shared', config=TP_CONFIG, gs=4),
+                        'one-kv': create(root/'one-kv', config=TP_CONFIG[:4] + (1,) + TP_CONFIG[5:], gs=4),
+                        'narrow': create(root/'narrow', config=NARROW_CONFIG, gs=32),
+                        'narrow-pc': upgrade_v3(create(root/'narrow-pc', config=NARROW_CONFIG, gs=0),
+                                                config=NARROW_CONFIG, gs=0, int8_version=4)}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def need(self, binary):
+        if not (BUILD/binary).exists():
+            self.skipTest(f'{binary} was not built')
+
+    def run_probe(self, layout, precision, mode, fixture='tp8', tokens=RANK_TOKENS, **extra):
+        exe, model, knobs, _ = RANK_PRECISIONS[precision]
+        self.need(exe)
+        if mode == 'batch':  # the batched GEMM on every kernel set (auto takes it only where AVX-512 or AMX runs)
+            extra = {'LLAMA_PREFILL_GEMM': 'on', 'LLAMA_PREFILL_BATCH': '4', 'LLAMA_PREFILL_LOGITS': 'all', **extra}
+        command = [str(BUILD/exe)] + (['batch'] if mode == 'batch' else []) + [str(self.fixtures[fixture]/model),
+                                                                              *map(str, tokens)]
+        return subprocess.run(command, capture_output=True, timeout=120,
+                              env=rank_environment(layout, **{**knobs, **extra}))
+
+    def logits(self, *args, **kwargs):
+        result = self.run_probe(*args, **kwargs)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.stderr = result.stderr
+        out = array.array('f')
+        out.frombytes(result.stdout)
+        return out
+
+    def assert_gate(self, gate, one, other):
+        vocab = TP8_CONFIG[5]
+        self.assertEqual(len(one), len(other))
+        self.assertEqual(len(one) % vocab, 0)
+        rows = len(one) // vocab
+        worst = max(map(abs, map(operator.sub, one, other)))
+        tie = 1e-3
+        agree = 0
+        for row in range(rows):
+            r1, r2 = one[row*vocab:(row+1)*vocab], other[row*vocab:(row+1)*vocab]
+            agree += r2[r1.index(max(r1))] >= max(r2) - tie
+        if gate == 'fp32':
+            self.assertLessEqual(worst, 1e-3)
+            self.assertEqual(agree, rows, 'argmax')
+        else:
+            rms = (sum(d * d for d in map(operator.sub, one, other)) / len(one)) ** 0.5
+            self.assertLessEqual(worst, 16)
+            self.assertLessEqual(rms, 0.2)
+            self.assertGreaterEqual(agree / rows, 0.9, 'argmax')
+
+    def check_cells(self, layouts, precisions, modes=('token', 'batch'), kv_layouts=('rows', 'head'),
+                    reductions=('interleaved', 'barrier')):
+        for precision in precisions:
+            gate = RANK_PRECISIONS[precision][3]
+            for mode in modes:
+                if precision == 'bf16' and mode == 'token':
+                    continue  # BF16 is a batched-prefill precision (LLAMA_PRECISION=bf16 needs a batch)
+                for kv in kv_layouts:
+                    # the reduction form only exists in the batched forward
+                    for reduce in (reductions if mode == 'batch' else ('interleaved',)):
+                        knobs = dict(LLAMA_KV_LAYOUT=kv, LLAMA_TP_BATCH_REDUCE=reduce)
+                        one = self.logits(1, precision, mode, **knobs)
+                        for layout in layouts:
+                            with self.subTest(precision=precision, mode=mode, kv=kv, reduce=reduce, layout=layout):
+                                self.assert_gate(gate, one, self.logits(layout, precision, mode, **knobs))
+
+    def test_four_and_eight_ranks_pass_the_gates(self):
+        """The quick subset: 4 ranks on one socket and 8 on two, FP32 per token and batched, W8A8 batched on the
+        interleaved reduction (portable and AMX-INT8 emulated)."""
+        self.check_cells(('1x4x2', '2x4x2'), ('fp32',), kv_layouts=('rows',), reductions=('interleaved',))
+        self.check_cells(('1x4x2', '2x4x2'), ('w8a8', 'amx-int8'), modes=('batch',), kv_layouts=('head',),
+                         reductions=('interleaved',))
+
+    @heavy
+    def test_rank_gate_matrix(self):
+        """Every layout (2, 4 and 8 ranks) x precision x per-token/batched x KV layout x batched reduction."""
+        self.check_cells(('2x1x2', '1x4x2', '2x4x2', '2x2x2'), tuple(RANK_PRECISIONS))
+
+    @heavy
+    def test_unit_socket_ranks_pass_the_gates(self):
+        """LLAMA_TP_UNIT=socket on a four-domain virtual topology: a rank of eight threads per socket, from the file."""
+        knobs = dict(LLAMA_TP_UNIT='socket', LLAMA_THREADS='8')
+        for precision, mode in (('fp32', 'token'), ('fp32', 'batch'), ('w8a8', 'batch'), ('amx-int8', 'batch')):
+            with self.subTest(precision=precision, mode=mode):
+                one = self.logits(1, precision, mode)
+                self.assert_gate(RANK_PRECISIONS[precision][3], one, self.logits('2x4x2', precision, mode, **knobs))
+
+    def test_eight_ranks_are_deterministic(self):
+        """The same eight-rank run twice is bitwise the same: the reduction adds every rank's partial in one order."""
+        for precision, mode in (('fp32', 'token'), ('w8a8', 'batch')):
+            with self.subTest(precision=precision, mode=mode):
+                self.assertEqual(self.logits('2x4x2', precision, mode), self.logits('2x4x2', precision, mode))
+
+    @heavy
+    def test_eight_ranks_are_deterministic_everywhere(self):
+        for precision in RANK_PRECISIONS:
+            for mode in ('token', 'batch'):
+                if precision == 'bf16' and mode == 'token':
+                    continue
+                for reduce in ('interleaved', 'barrier') if mode == 'batch' else ('interleaved',):
+                    with self.subTest(precision=precision, mode=mode, reduce=reduce):
+                        first = self.logits('2x4x2', precision, mode, LLAMA_TP_BATCH_REDUCE=reduce)
+                        self.assertEqual(first, self.logits('2x4x2', precision, mode, LLAMA_TP_BATCH_REDUCE=reduce))
+
+    def test_eight_rank_profile_runs(self):
+        """LLAMA_PROFILE=1 on eight ranks: the per-rank lines name the rank, and the run completes."""
+        self.logits('2x4x2', 'w8a8', 'batch', LLAMA_PROFILE='1')
+        self.assertIn(b'[INFO] tp prefill rank 7 (', self.stderr)
+        self.assertIn(b'[INFO] tp prefill rank 0 exchange', self.stderr)
+
+    def refused(self, layout, precision, mode, text, fixture='tp8', **extra):
+        result = self.run_probe(layout, precision, mode, fixture=fixture, **extra)
+        self.assertNotEqual(result.returncode, 0, text)
+        self.assertIn(text, result.stderr.decode())
+
+    def test_rank_configurations_are_refused(self):
+        self.refused('2x4x2', 'w8a8', 'batch', 'set LLAMA_TP_RESIDUAL=full', LLAMA_TP_RESIDUAL='split')
+        self.refused('1x4x2', 'w8a8', 'batch', 'set LLAMA_TP_RESIDUAL=full', LLAMA_TP_RESIDUAL='split')
+        self.refused('2x4x2', 'fp32', 'token', 'LLAMA_TP_UNIT must be domain or socket', LLAMA_TP_UNIT='tile')
+        self.refused('2x4x2', 'fp32', 'token', 'LLAMA_DOMAINS_PER_SOCKET must be 1, 2 or 4',
+                     LLAMA_DOMAINS_PER_SOCKET='8')
+        # more domains per socket than the topology has
+        self.refused('2x2x2', 'fp32', 'token', 'LLAMA_DOMAINS_PER_SOCKET=4 but socket 0 has 2 allowed memory domain',
+                     LLAMA_DOMAINS_PER_SOCKET='4')
+        self.refused('2x1x2', 'fp32', 'token', 'LLAMA_DOMAINS_PER_SOCKET=2 but socket 0 has 1 allowed memory domain',
+                     LLAMA_DOMAINS_PER_SOCKET='2')
+        # a socket rank interleaves over its domains' nodes, which a virtual topology does not have (the planned modes
+        # simulate their plan instead: test_unit_socket_runs_a_simulated_plan)
+        self.refused('2x4x2', 'fp32', 'token', 'needs real NUMA nodes', LLAMA_TP_UNIT='socket', LLAMA_PLACEMENT='hbm')
+        self.refused('2x4x2', 'fp32', 'token', 'needs real NUMA nodes', LLAMA_PLACEMENT='hbm')
+        # two KV heads do not split over eight ranks
+        self.refused('2x4x2', 'fp32', 'token', 'n_kv_heads=2 is not divisible by 8 ranks', fixture='shared')
+        self.refused('1x4x2', 'fp32', 'token', 'n_kv_heads=2 is not divisible by 4 ranks', fixture='shared')
+
+    def test_shard_refusals_name_the_layout_knobs(self):
+        """A model that does not split over the ranks of a domain layout is refused with the layout's knobs: the
+        LLAMA_DOMAINS_PER_SOCKET that gives a rank count it splits over, and LLAMA_TP_UNIT=socket. Two sockets of one
+        domain each are the two sockets they always were, and the message is the one it always was."""
+        for layout, fits in (('2x4x2', '1 for 2 ranks'), ('2x2x2', '1 for 2 ranks'), ('1x4x2', '2 for 2 ranks')):
+            with self.subTest(layout=layout):
+                self.refused(layout, 'fp32', 'token', f'memory domains: set LLAMA_DOMAINS_PER_SOCKET={fits}, or '
+                             'LLAMA_TP_UNIT=socket for one rank per socket', fixture='shared')
+        self.refused('2x4x2', 'fp32', 'token', 'no other LLAMA_DOMAINS_PER_SOCKET these sockets allow, nor '
+                     'LLAMA_TP_UNIT=socket, gives a rank count the model splits over: LLAMA_SOCKETS=1 runs one rank',
+                     fixture='one-kv')
+        result = self.run_probe('2x1x2', 'fp32', 'token', fixture='one-kv')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('\n[ERROR] n_kv_heads=1 is not divisible by 2 sockets: whole KV heads cannot be owned by a socket\n',
+                      '\n' + result.stderr.decode())
+        self.assertNotIn('LLAMA_DOMAINS_PER_SOCKET', result.stderr.decode())
+        # the planned path on the Flat/SNC4 sysfs fixture refuses the same way
+        result, _ = self.snc4_plan('shared', LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('n_kv_heads=2 is not divisible by 8 ranks', result.stderr)
+        self.assertIn('set LLAMA_DOMAINS_PER_SOCKET=1 for 2 ranks, or LLAMA_TP_UNIT=socket', result.stderr)
+        self.assertNotIn('hbm-only plan', result.stderr)
+
+    def test_amx_int8_rank_width_fallback_is_logged(self):
+        """AMX-INT8 with group size 32 or per-channel groups needs dim and hidden_dim to be multiples of 64 per rank:
+        on eight ranks of the narrow fixture it is not used, and an INFO line says why and which knobs give fewer ranks.
+        Four ranks and the two Quadrant sockets keep it and print nothing."""
+        line = b'[INFO] W8A8 batched prefill on 8 ranks: AMX-INT8 with %s needs dim and hidden_dim to be multiples of ' \
+               b'512 (64 x 8 ranks; dim 256, hidden 512), so it is not used; fewer ranks keep it ' \
+               b'(LLAMA_DOMAINS_PER_SOCKET, LLAMA_TP_UNIT=socket)\n'
+        for fixture, groups in (('narrow', b'group size 32'), ('narrow-pc', b'per-channel groups')):
+            for layout in ('2x4x2', '2x2x2', '2x1x2'):
+                with self.subTest(fixture=fixture, layout=layout):
+                    self.logits(layout, 'amx-int8', 'batch', fixture=fixture, tokens=RANK_TOKENS[:4])
+                    self.assertEqual(line % groups in self.stderr, layout == '2x4x2', self.stderr)
+                    self.assertNotIn(b'AMX-INT8 needs a group size', self.stderr)
+
+    def snc4_plan(self, fixture, **knobs):
+        """runq --plan-only on the Flat/SNC4 sysfs fixture (made once): (result, parsed report or None)."""
+        import sysfs_fixtures
+        sysfs = Path(self.temp.name)/'sysfs-snc4-plan'
+        if not sysfs.exists():
+            sysfs_fixtures.snc4_flat(sysfs)
+        report = Path(self.temp.name)/'snc4-plan.json'
+        report.unlink(missing_ok=True)
+        env = {k: v for k, v in os.environ.items() if not k.startswith('LLAMA_')}
+        result = subprocess.run([str(BUILD/'runq'), str(self.fixtures[fixture]/'int8.bin'), '--plan-only', '--json',
+                                 str(report), '--log-level', 'info'], capture_output=True, text=True, timeout=60,
+                                env={**env, 'LLAMA_SYSFS_ROOT': str(sysfs), **knobs})
+        return result, (json.loads(report.read_text()) if report.exists() else None)
+
+    def test_plan_only_reports_the_resolved_reduce_form(self):
+        """--plan-only names the batched reduction a run of the same layout would take: two-level on eight domain
+        ranks, interleaved on the two socket ranks."""
+        for unit, expected in (('domain', 'two-level'), ('socket', 'interleaved')):
+            with self.subTest(unit=unit):
+                result, data = self.snc4_plan('tp8', LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only', LLAMA_TP_UNIT=unit)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(data['build']['tp_batch_reduce'], expected)
+
+    def test_split_residual_is_refused_before_planning_or_loading(self):
+        """LLAMA_TP_RESIDUAL=split on more than two ranks stops before the placement plan (the planned path) and
+        before any region is reserved (the default path)."""
+        text = 'LLAMA_TP_RESIDUAL=split runs on two ranks, this model runs on 8: set LLAMA_TP_RESIDUAL=full'
+        result, data = self.snc4_plan('tp8', LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only', LLAMA_TP_RESIDUAL='split')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(text, result.stderr)
+        self.assertNotIn('hbm-only plan', result.stderr)
+        self.assertIsNone(data.get('placement_plan'))
+        self.need('runq')
+        directory = self.fixtures['tp8']
+        report = Path(self.temp.name)/'split.json'
+        report.unlink(missing_ok=True)
+        result = subprocess.run([str(BUILD/'runq'), str(directory/'int8.bin'), '-z', str(directory/'tokenizer.bin'),
+                                 '-i', 'AB', '-n', '2', '--json', str(report)], capture_output=True, text=True,
+                                timeout=60, env=rank_environment('2x4x2', LLAMA_TP_RESIDUAL='split'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(text, result.stderr)
+        self.assertEqual(json.loads(report.read_text())['regions'], [])
+
+    def test_unit_socket_runs_a_simulated_plan(self):
+        """hbm-only and strict ddr on a virtual topology are simulated plans with portable regions: socket ranks run
+        them as domain ranks do, within the FP32 gate of their run from the file."""
+        knobs = dict(LLAMA_TP_UNIT='socket', LLAMA_THREADS='8')
+        reference = self.logits('2x4x2', 'fp32', 'token', **knobs)
+        for placement in ('hbm-only', 'ddr'):
+            with self.subTest(placement=placement):
+                self.assert_gate('fp32', reference,
+                                 self.logits('2x4x2', 'fp32', 'token', LLAMA_PLACEMENT=placement, **knobs))
+
+    def test_snc4_plan_binds_each_rank_to_its_domain(self):
+        """--plan-only on the Flat/SNC4 sysfs fixture: eight ranks, rank r on socket r // 4 with HBM node 8 + r and DDR
+        node r, every arena of hbm-only on its rank's HBM node; a budget refusal names the rank, the node and the
+        knob."""
+        import sysfs_fixtures
+        sysfs = sysfs_fixtures.snc4_flat(Path(self.temp.name)/'sysfs-snc4')
+        report = Path(self.temp.name)/'snc4-plan.json'
+
+        def plan(**knobs):
+            report.unlink(missing_ok=True)
+            env = {k: v for k, v in os.environ.items() if not k.startswith('LLAMA_')}
+            result = subprocess.run([str(BUILD/'runq'), str(self.fixtures['tp8']/'int8.bin'), '--plan-only', '--json',
+                                     str(report)], capture_output=True, text=True, timeout=60,
+                                    env={**env, 'LLAMA_SYSFS_ROOT': str(sysfs), **knobs})
+            return result, (json.loads(report.read_text()) if report.exists() else None)
+
+        result, data = plan(LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(data['runtime']['sockets'], 2)
+        nodes = data['placement_plan']['nodes']
+        expected = [(r, r // 4, 'hbm', 8 + r) for r in range(8)] + [(r, r // 4, 'ddr', r) for r in range(8)]
+        self.assertEqual(sorted((n['rank'], n['socket'], n['tier'], n['node']) for n in nodes), sorted(expected))
+        for arena in data['placement_plan']['arenas']:
+            self.assertEqual((arena['tier'], arena['node']), ('hbm', 8 + arena['rank']), arena)
+        result, _ = plan(LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only', LLAMA_HBM_BUDGET_GIB='0.001')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('rank 0 (socket 0) node 8 needs', result.stderr)
+        self.assertIn('over its', result.stderr)
+        self.assertIn('LLAMA_HBM_BUDGET_GIB', result.stderr)
+        # LLAMA_TP_UNIT=socket: two ranks, each interleaved over its socket's four nodes of the tier
+        result, data = plan(LLAMA_SOCKETS='2', LLAMA_PLACEMENT='hbm-only', LLAMA_TP_UNIT='socket')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted((n['rank'], n['tier'], n['node'], n['nodes']) for n in data['placement_plan']['nodes']),
+                         [(r, tier, base + 4 * r, list(range(base + 4 * r, base + 4 * r + 4)))
+                          for r in range(2) for tier, base in (('ddr', 0), ('hbm', 8))])
+
+    def test_split_residual_keeps_two_ranks(self):
+        """LLAMA_TP_RESIDUAL=split stays a two-rank protocol: on two domains of one socket it runs, bitwise the full
+        residual."""
+        args = dict(tokens=[65 + (i * 7) % 20 for i in range(40)], LLAMA_PREFILL_BATCH='40')  # both own rows
+        for precision in ('w8a8', 'amx-int8'):
+            with self.subTest(precision=precision):
+                full = self.logits('1x2x2', precision, 'batch', **args)
+                split = self.logits('1x2x2', precision, 'batch', LLAMA_TP_RESIDUAL='split', LLAMA_PROFILE='1', **args)
+                self.assertIn(b' gather=', self.stderr, 'split fell back to the full residual')
+                self.assertEqual(full, split)
+
+
+class TwoLevelReductionTests(unittest.TestCase):
+    """LLAMA_TP_BATCH_REDUCE=two-level (docs/research/snc4-design.md 4.4, step 2): the batched Wo/W2 reduction in the
+    socket group first (reduce-scatter), then one slice sum across the sockets, then an all-gather in the group. It adds
+    in the operand order of the flat forms, so on 4 and 8 ranks the batched logits are bitwise those of `interleaved`
+    and `barrier`, for every precision, both KV layouts and row-split shards, with LLAMA_TP_CHECK=1 on every run. Unset,
+    it is the form of more than two ranks with several per socket; two ranks and one rank per socket keep
+    `interleaved`."""
+
+    LAYOUTS = ('2x4x2', '1x4x2', '2x2x2')
+    FORMS = ('interleaved', 'barrier', 'two-level')
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.fixtures = {'tp8': create(Path(cls.temp.name)/'tp8', config=TP8_CONFIG, gs=64)}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    need = RankTests.need
+    run_probe = RankTests.run_probe
+    logits = RankTests.logits
+
+    def check_forms(self, layouts, precisions, kv_layouts=('rows', 'head'), **extra):
+        for layout in layouts:
+            for precision in precisions:
+                for kv in kv_layouts:
+                    with self.subTest(layout=layout, precision=precision, kv=kv):
+                        knobs = dict(LLAMA_KV_LAYOUT=kv, **extra)
+                        runs = {form: self.logits(layout, precision, 'batch', LLAMA_TP_BATCH_REDUCE=form, **knobs)
+                                for form in self.FORMS}
+                        self.assertEqual(runs['two-level'], runs['interleaved'])
+                        self.assertEqual(runs['two-level'], runs['barrier'])
+                        self.assertEqual(runs['two-level'], self.logits(layout, precision, 'batch', **knobs))  # unset
+
+    def test_two_level_is_bitwise_the_flat_forms(self):
+        """The quick subset: FP32 and W8A8 (portable and AMX-INT8 emulated) on 8, 4 (one socket) and 4 (two sockets)
+        ranks."""
+        self.check_forms(self.LAYOUTS, ('fp32', 'w8a8', 'amx-int8'), kv_layouts=('head',))
+
+    @heavy
+    def test_two_level_matrix(self):
+        """Every layout x precision x KV layout."""
+        self.check_forms(self.LAYOUTS, tuple(RANK_PRECISIONS))
+
+    def test_two_level_is_deterministic(self):
+        for layout in ('2x4x2', '1x4x2'):
+            for precision in ('fp32', 'w8a8'):
+                with self.subTest(layout=layout, precision=precision):
+                    first = self.logits(layout, precision, 'batch', LLAMA_TP_BATCH_REDUCE='two-level')
+                    for _ in range(2):
+                        self.assertEqual(first, self.logits(layout, precision, 'batch',
+                                                            LLAMA_TP_BATCH_REDUCE='two-level'))
+
+    @heavy
+    def test_two_level_is_deterministic_everywhere(self):
+        for layout in self.LAYOUTS:
+            for precision in RANK_PRECISIONS:
+                with self.subTest(layout=layout, precision=precision):
+                    first = self.logits(layout, precision, 'batch', LLAMA_TP_BATCH_REDUCE='two-level', LLAMA_THREADS='3')
+                    self.assertEqual(first, self.logits(layout, precision, 'batch', LLAMA_TP_BATCH_REDUCE='two-level',
+                                                        LLAMA_THREADS='3'))
+
+    def test_row_split_shards_reduce_in_two_levels(self):
+        """LLAMA_HYBRID_SPLIT=rows (Wo/W2 in two arenas, so no interleaved reduction): the two-level form after the
+        split GEMM is bitwise the unsplit interleaved run."""
+        split = dict(LLAMA_PLACEMENT='hybrid', LLAMA_HYBRID_SPLIT='rows', LLAMA_HYBRID_DDR_FRACTION='0.5')
+        for layout in self.LAYOUTS:
+            for precision in ('w8a8', 'amx-int8'):
+                with self.subTest(layout=layout, precision=precision):
+                    whole = self.logits(layout, precision, 'batch', LLAMA_PLACEMENT='hbm-only',
+                                        LLAMA_TP_BATCH_REDUCE='interleaved')
+                    self.assertEqual(whole, self.logits(layout, precision, 'batch', LLAMA_TP_BATCH_REDUCE='two-level',
+                                                        **split))
+                    self.assertIn(b'[INFO] row split: 50.0%', self.stderr)
+
+    def report(self, layout, **extra):
+        self.need('runq')
+        directory = self.fixtures['tp8']
+        path = Path(self.temp.name)/'report.json'
+        path.unlink(missing_ok=True)
+        result = subprocess.run([str(BUILD/'runq'), str(directory/'int8.bin'), '-z', str(directory/'tokenizer.bin'),
+                                 '-i', 'ABCDE', '-t', '0', '-n', '4', '--json', str(path)], capture_output=True,
+                                text=True, timeout=120, env=rank_environment(layout, **extra))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(path.read_text())['build']['tp_batch_reduce'], result.stderr
+
+    def test_the_form_is_resolved_for_the_layout(self):
+        """Unset: two-level on 4 and 8 ranks with several per socket, interleaved on two ranks (two sockets or two
+        domains). barrier and interleaved stay flat on 8 ranks; two-level asked for on two ranks or one runs
+        interleaved and says so. The report names the form that runs."""
+        note = 'LLAMA_TP_BATCH_REDUCE=two-level needs more than two ranks with several per socket'
+        for layout, asked, expected in (('2x4x2', None, 'two-level'), ('1x4x2', None, 'two-level'),
+                                        ('2x2x2', None, 'two-level'), ('2x1x2', None, 'interleaved'),
+                                        ('1x2x2', None, 'interleaved'), (1, None, 'interleaved'),
+                                        ('2x4x2', 'barrier', 'barrier'), ('2x4x2', 'interleaved', 'interleaved'),
+                                        ('2x4x2', 'two-level', 'two-level'), ('2x1x2', 'two-level', 'interleaved'),
+                                        ('1x2x2', 'two-level', 'interleaved'), (1, 'two-level', 'interleaved')):
+            with self.subTest(layout=layout, asked=asked):
+                knobs = {'LLAMA_TP_BATCH_REDUCE': asked} if asked else {}
+                name, stderr = self.report(layout, **knobs)
+                self.assertEqual(name, expected)
+                self.assertEqual(note in stderr, asked == 'two-level' and expected != 'two-level', stderr)
+        result = self.run_probe('2x4x2', 'w8a8', 'batch', LLAMA_TP_BATCH_REDUCE='two-levels')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_TP_BATCH_REDUCE must be interleaved or barrier (the flat forms) or two-level',
+                      result.stderr.decode())
+
+    def test_two_level_profile_runs(self):
+        """LLAMA_PROFILE=1 with the two-level form: the exchange lines of Wo and W2 are filled from its components."""
+        self.logits('2x4x2', 'w8a8', 'batch', LLAMA_TP_BATCH_REDUCE='two-level', LLAMA_PROFILE='1')
+        self.assertIn(b'[INFO] tp prefill rank 7 exchange (ms/token): wo_straggler=', self.stderr)
+        self.assertIn(b' w2_add=', self.stderr)
+
+
+
+class DecodeTwoLevelReductionTests(unittest.TestCase):
+    """LLAMA_TP_DECODE_REDUCE=two-level: decode's fused Wo/W2 reduction in two levels (exchange_reduce_two_level_flags),
+    with the flag form's per-row and per-member synchronization instead of barriers. It adds in the operand order of the
+    flat flag form, so the per-token logits are bitwise those of `flat` on 8, 4 (one socket) and 4 (two sockets) ranks,
+    for every precision and both KV layouts, with LLAMA_TP_CHECK=1 on every run. Unset, decode reduces in two levels
+    above two ranks with several per socket and flat elsewhere; two-level asked for on two ranks or one rank per socket
+    runs flat."""
+
+    LAYOUTS = ('2x4x2', '1x4x2', '2x2x2')
+
+    setUpClass = classmethod(TwoLevelReductionTests.setUpClass.__func__)
+    tearDownClass = classmethod(TwoLevelReductionTests.tearDownClass.__func__)
+    need = RankTests.need
+    run_probe = RankTests.run_probe
+    logits = RankTests.logits
+
+    def check_forms(self, layouts, precisions, kv_layouts=('rows', 'head'), **extra):
+        for layout in layouts:
+            for precision in precisions:
+                for kv in kv_layouts:
+                    with self.subTest(layout=layout, precision=precision, kv=kv):
+                        knobs = dict(LLAMA_KV_LAYOUT=kv, **extra)
+                        flat = self.logits(layout, precision, 'token', LLAMA_TP_DECODE_REDUCE='flat', **knobs)
+                        self.assertEqual(flat, self.logits(layout, precision, 'token', **knobs))  # unset
+                        two = self.logits(layout, precision, 'token', LLAMA_TP_DECODE_REDUCE='two-level', **knobs)
+                        self.assertEqual(flat, two)
+
+    def test_two_level_is_bitwise_flat(self):
+        """The quick subset: FP32 and W8A8 (portable and AMX-INT8 emulated) on 8, 4 (one socket) and 4 (two sockets)
+        ranks."""
+        self.check_forms(self.LAYOUTS, ('fp32', 'w8a8', 'amx-int8'), kv_layouts=('head',))
+
+    @heavy
+    def test_two_level_matrix(self):
+        """Every layout x precision x KV layout, and teams of 3 (members' parts that do not divide evenly)."""
+        self.check_forms(self.LAYOUTS, tuple(RANK_PRECISIONS))
+        self.check_forms(self.LAYOUTS, ('fp32', 'w8a8'), kv_layouts=('head',), LLAMA_THREADS='3')
+
+    def test_two_level_is_deterministic(self):
+        for layout in ('2x4x2', '1x4x2'):
+            for precision in ('fp32', 'w8a8'):
+                with self.subTest(layout=layout, precision=precision):
+                    first = self.logits(layout, precision, 'token', LLAMA_TP_DECODE_REDUCE='two-level')
+                    for _ in range(2):
+                        self.assertEqual(first, self.logits(layout, precision, 'token',
+                                                            LLAMA_TP_DECODE_REDUCE='two-level'))
+
+    def test_the_form_is_resolved_for_the_layout(self):
+        """Unset: flat everywhere. two-level runs on 4 and 8 ranks with several per socket; asked for on two ranks
+        (two sockets or two domains) or one it runs flat and says so. The report names the form that runs."""
+        note = 'LLAMA_TP_DECODE_REDUCE=two-level needs more than two ranks with several per socket'
+        for layout, asked, expected in (('2x4x2', None, 'two-level'), ('1x4x2', None, 'two-level'), (1, None, 'flat'),
+                                        ('2x1x2', None, 'flat'), ('1x2x2', None, 'flat'), ('1x4x2', 'flat', 'flat'),
+                                        ('2x4x2', 'flat', 'flat'), ('2x4x2', 'two-level', 'two-level'),
+                                        ('1x4x2', 'two-level', 'two-level'), ('2x2x2', 'two-level', 'two-level'),
+                                        ('2x1x2', 'two-level', 'flat'), ('1x2x2', 'two-level', 'flat'),
+                                        (1, 'two-level', 'flat')):
+            with self.subTest(layout=layout, asked=asked):
+                knobs = {'LLAMA_TP_DECODE_REDUCE': asked} if asked else {}
+                self.need('runq')
+                directory = self.fixtures['tp8']
+                path = Path(self.temp.name)/'report.json'
+                path.unlink(missing_ok=True)
+                command = [str(BUILD/'runq'), str(directory/'int8.bin'), '-z', str(directory/'tokenizer.bin'),
+                           '-i', 'ABCDE', '-t', '0', '-n', '4', '--json', str(path)]
+                result = subprocess.run(command, capture_output=True, text=True, timeout=120,
+                                        env=rank_environment(layout, **knobs))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(path.read_text())['build']['tp_decode_reduce'], expected)
+                self.assertEqual(note in result.stderr, asked == 'two-level' and expected != 'two-level', result.stderr)
+        result = self.run_probe('2x4x2', 'w8a8', 'token', LLAMA_TP_DECODE_REDUCE='two-levels')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('LLAMA_TP_DECODE_REDUCE must be flat or two-level', result.stderr.decode())
+
+    def test_two_level_profile_runs(self):
+        """LLAMA_PROFILE=1 with the two-level decode form: the per-rank lines are printed (the probe's per-token passes
+        count as its prompt, so they are labelled prefill)."""
+        self.logits('2x4x2', 'w8a8', 'token', LLAMA_TP_DECODE_REDUCE='two-level', LLAMA_PROFILE='1')
+        self.assertIn(b'[INFO] tp prefill rank 7 (11 tokens, ms/token): ', self.stderr)
+        self.assertIn(b' wo_mm=', self.stderr)
 
 if __name__ == '__main__':
     unittest.main()

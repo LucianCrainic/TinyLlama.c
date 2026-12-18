@@ -3,6 +3,7 @@
 #include "system/workers.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -49,16 +50,99 @@ size_t placement_hbm_budget(void) {
   return (size_t)(gib * (double)(1 << 30));
 }
 
-/* HBM bytes this process has claimed against LLAMA_HBM_BUDGET_GIB: weights, KV caches and the work region. */
+int placement_hbm_budget_scaled(size_t node_bytes) {
+  const char *value = getenv("LLAMA_HBM_BUDGET_GIB");
+  return !(value && *value) && node_bytes && node_bytes < PLACEMENT_HBM_LARGE_NODE;
+}
+
+size_t placement_hbm_budget_for(size_t node_bytes) {
+  size_t budget = placement_hbm_budget(); /* parsed even when the node decides, so a bad value never goes unnoticed */
+  return placement_hbm_budget_scaled(node_bytes) ? node_bytes / 8 * 7 : budget;
+}
+
+size_t placement_hbm_node_bytes(int node) {
+  const Topology *topology;
+  char err[512];
+  if (node < 0 || numa_topology_try(&topology, err, sizeof(err)))
+    return 0;
+  for (int d = 0; d < topology->ndomains; d++)
+    if (topology->domain[d].hbm_node == node)
+      return topology->domain[d].hbm_bytes;
+  for (int s = 0; s < topology->nsockets; s++)
+    if (topology->socket[s].hbm_node == node)
+      return topology->socket[s].hbm_bytes;
+  return 0;
+}
+
+size_t placement_hbm_budget_for_nodes(const NodeSet *nodes) {
+  size_t budget = placement_hbm_budget(), sum = 0;
+  if (nodes->count == 1)
+    return placement_hbm_budget_for(placement_hbm_node_bytes(nodes->node[0]));
+  const char *value = getenv("LLAMA_HBM_BUDGET_GIB");
+  if (value && *value)
+    return budget;
+  for (int i = 0; i < nodes->count; i++)
+    sum = checked_add(sum, placement_hbm_budget_for(placement_hbm_node_bytes(nodes->node[i])));
+  return nodes->count ? sum : budget;
+}
+
+size_t placement_rank_hbm_budget(int rank) {
+  const TpLayout *layout = tp_layout();
+  if (layout->topology)
+    return layout->rank[rank].interleave ? placement_hbm_budget_for_nodes(&layout->rank[rank].hbm_set)
+                                         : placement_hbm_budget_for(layout->rank[rank].hbm_bytes);
+  /* One rank on the process affinity binds socket 0's nodes (choose_nodes), or interleaves over its domains' nodes on a
+   * sub-NUMA node. Only a topology already discovered is consulted: discovery reads the affinity of the calling thread,
+   * which may be pinned by now. */
+  const Topology *topology;
+  if (rank || numa_topology_ready(&topology))
+    return placement_hbm_budget_for(0);
+  if (topology->clustering != CLUSTERING_QUADRANT && topology->classification != CLASS_VIRTUAL) {
+    NodeSet nodes;
+    numa_socket_nodes(topology, 0, 1, &nodes);
+    return placement_hbm_budget_for_nodes(&nodes);
+  }
+  return placement_hbm_budget_for(placement_hbm_node_bytes(topology->socket[0].hbm_node));
+}
+
+/* HBM bytes this process has claimed against the budget of its one rank: weights, KV caches and the work region. */
 static size_t hbm_claimed;
 
-static size_t budget_claim(const char *mode, int node, size_t bytes, const char *what) {
+static size_t budget_claim(const char *mode, const NodeSet *nodes, size_t bytes, const char *what) {
   size_t budget = placement_hbm_budget(); /* parsed even when unused, so a bad value never goes unnoticed */
-  if (strcmp(mode, "hbm") || node < 0)
+  if (strcmp(mode, "hbm") || !nodes->count)
     return 0;
-  if (bytes > budget || hbm_claimed > budget - bytes)
-    fail("%s need %zu bytes of HBM but LLAMA_HBM_BUDGET_GIB leaves %zu of %zu", what, bytes,
-         budget > hbm_claimed ? budget - hbm_claimed : 0, budget);
+  if (nodes->count > 1) { /* socket 0 of a sub-NUMA node: the sum of its HBM nodes' budgets */
+    char list[128];
+    numa_node_set_format(nodes, list, sizeof(list));
+    budget = placement_hbm_budget_for_nodes(nodes);
+    const char *knob = getenv("LLAMA_HBM_BUDGET_GIB");
+    if ((bytes > budget || hbm_claimed > budget - bytes) && knob && *knob)
+      fail("%s need %zu bytes of HBM but LLAMA_HBM_BUDGET_GIB leaves %zu of %zu (rank 0, nodes %s)", what, bytes,
+           budget > hbm_claimed ? budget - hbm_claimed : 0, budget, list);
+    if (bytes > budget || hbm_claimed > budget - bytes)
+      fail("%s need %zu bytes of HBM but the budget of rank 0 interleaved over nodes %s, the sum of its nodes' "
+           "budgets (7/8 of a node below 60 GB, else 56 GiB), leaves %zu of %zu (LLAMA_HBM_BUDGET_GIB sets the budget "
+           "per rank)",
+           what, bytes, list, budget > hbm_claimed ? budget - hbm_claimed : 0, budget);
+    hbm_claimed += bytes;
+    return bytes;
+  }
+  int node = nodes->node[0];
+  size_t node_bytes = placement_hbm_node_bytes(node);
+  budget = placement_hbm_budget_for(node_bytes);
+  if (bytes > budget || hbm_claimed > budget - bytes) {
+    if (placement_hbm_budget_scaled(node_bytes))
+      fail("%s need %zu bytes of HBM but the budget of rank 0 on node %d, 7/8 of the node's %zu bytes, leaves %zu of "
+           "%zu (LLAMA_HBM_BUDGET_GIB sets the budget per rank)",
+           what, bytes, node, node_bytes, budget > hbm_claimed ? budget - hbm_claimed : 0, budget);
+    const Topology *topology; /* a memory domain of a sub-NUMA node is named; a Quadrant socket keeps its message */
+    if (numa_topology_ready(&topology) || topology->clustering == CLUSTERING_QUADRANT)
+      fail("%s need %zu bytes of HBM but LLAMA_HBM_BUDGET_GIB leaves %zu of %zu", what, bytes,
+           budget > hbm_claimed ? budget - hbm_claimed : 0, budget);
+    fail("%s need %zu bytes of HBM but LLAMA_HBM_BUDGET_GIB leaves %zu of %zu (rank 0, node %d)", what, bytes,
+         budget > hbm_claimed ? budget - hbm_claimed : 0, budget, node);
+  }
   hbm_claimed += bytes;
   return bytes;
 }
@@ -175,32 +259,53 @@ static size_t env_size(const char *name, size_t fallback) {
 /* ---- placement -------------------------------------------------------------------------------------------------- */
 
 typedef struct {
-  int weights_node, embedding_node; /* -1: unbound portable memory */
+  NodeSet weights, embedding; /* empty: unbound portable memory */
 } Nodes;
 
+/* Whether `mode` (ddr or hbm) can place the one rank of tp_layout: on a Quadrant node on socket 0's nodes, on a
+ * sub-NUMA node on the nodes of the rank's domain (LLAMA_DOMAINS_PER_SOCKET=1) or, for a rank that is the whole
+ * socket 0, interleaved over the nodes of its domains. */
+static int check_rank_placement(const Topology *topology, const TpRankLayout *rank, const char *mode, char *err,
+                                size_t err_size) {
+  if (topology->clustering == CLUSTERING_QUADRANT || !strcmp(mode, "file"))
+    return numa_check_placement(topology, 1, mode, err, err_size);
+  if (rank->domain >= 0)
+    return numa_check_domain_placement(topology, rank->domain, mode, err, err_size);
+  return numa_check_socket_placement(topology, 0, mode, err, err_size);
+}
+
 static Nodes choose_nodes(const char *mode, int need_embedding_region) {
-  Nodes nodes = {-1, -1};
+  Nodes nodes = {{0}, {0}};
   const Topology *topology;
   char err[512];
   int hbm = !strcmp(mode, "hbm");
-  if (numa_topology_try(&topology, err, sizeof(err)) || numa_check_placement(topology, 1, mode, err, sizeof(err)) ||
-      (hbm && need_embedding_region && numa_check_placement(topology, 1, "ddr", err, sizeof(err)))) {
+  const TpRankLayout *rank = &tp_layout()->rank[0];
+  if (numa_topology_try(&topology, err, sizeof(err)) || check_rank_placement(topology, rank, mode, err, sizeof(err)) ||
+      (hbm && need_embedding_region && check_rank_placement(topology, rank, "ddr", err, sizeof(err)))) {
     if (placement_strict(mode))
       fail("LLAMA_PLACEMENT=%s cannot be honoured: %s (LLAMA_PLACEMENT_STRICT=0 falls back to unbound memory)", mode,
            err);
     LOG(LOG_WARN, "LLAMA_PLACEMENT=%s: %s; using unbound memory", mode, err);
     return nodes;
   }
-  nodes.weights_node = hbm ? topology->socket[0].hbm_node : topology->socket[0].ddr_node;
-  nodes.embedding_node = topology->socket[0].ddr_node;
+  if (topology->clustering != CLUSTERING_QUADRANT && rank->domain < 0) {
+    numa_socket_nodes(topology, 0, hbm, &nodes.weights);
+    numa_socket_nodes(topology, 0, 0, &nodes.embedding);
+    return nodes;
+  }
+  int domain = topology->clustering != CLUSTERING_QUADRANT && rank->domain >= 0;
+  int hbm_node = domain ? topology->domain[rank->domain].hbm_node : topology->socket[0].hbm_node;
+  int ddr_node = domain ? topology->domain[rank->domain].ddr_node : topology->socket[0].ddr_node;
+  nodes.weights = numa_node_set(hbm ? hbm_node : ddr_node);
+  nodes.embedding = numa_node_set(ddr_node);
   return nodes;
 }
 
-static void reserve(NumaRegion *r, size_t bytes, int node, RegionRole role, const char *mode) {
+static void reserve(NumaRegion *r, size_t bytes, const NodeSet *nodes, RegionRole role, const char *mode) {
   char err[512];
-  if (region_reserve_try(r, bytes, 0, node, role, region_thp_default(), err, sizeof(err)) == 0)
+  if (region_reserve_set_try(r, bytes, 0, nodes, role, region_thp_default(), err, sizeof(err)) == 0)
     return;
-  if (node < 0 || placement_strict(mode))
+  if (!nodes->count || placement_strict(mode))
     fail("cannot reserve %zu bytes for the %s region: %s", bytes, region_role_name(role), err);
   LOG(LOG_WARN, "%s; using unbound memory", err);
   region_reserve(r, bytes, 0, -1, role, 0);
@@ -210,10 +315,12 @@ static void verify_region(NumaRegion *r, const char *mode) {
   if (r->node < 0)
     return;
   PageCheck check = {0};
+  char place[160];
+  region_place(r, place, sizeof(place));
   if (region_verify(r, region_verify_samples_default(), &check) != 0) {
     if (placement_strict(mode))
-      fail("page placement of the %s region on node %d cannot be verified on this system", region_role_name(r->role),
-           r->node);
+      fail("page placement of the %s region on %s cannot be verified on this system", region_role_name(r->role),
+           place);
     LOG(LOG_WARN, "page placement of the %s region cannot be verified", region_role_name(r->role));
     return;
   }
@@ -221,11 +328,11 @@ static void verify_region(NumaRegion *r, const char *mode) {
   if (region_thp_bytes(r, &thp) != 0)
     thp = 0;
   region_record_verification(r, &check, thp);
-  LOG(LOG_DEBUG, "%s region on node %d: %zu pages queried, %zu on node, %zu elsewhere, %zu missing",
-      region_role_name(r->role), r->node, check.queried, check.on_node, check.wrong_node, check.missing);
+  LOG(LOG_DEBUG, "%s region on %s: %zu pages queried, %zu on node, %zu elsewhere, %zu missing",
+      region_role_name(r->role), place, check.queried, check.on_node, check.wrong_node, check.missing);
   if ((check.wrong_node || check.missing || check.errors) && placement_strict(mode))
-    fail("%s region: %zu of %zu queried pages are not on node %d (%zu elsewhere, %zu missing, %zu errors)",
-         region_role_name(r->role), check.queried - check.on_node, check.queried, r->node, check.wrong_node,
+    fail("%s region: %zu of %zu queried pages are not on %s (%zu elsewhere, %zu missing, %zu errors)",
+         region_role_name(r->role), check.queried - check.on_node, check.queried, place, check.wrong_node,
          check.missing, check.errors);
 }
 
@@ -242,11 +349,11 @@ void weights_open(WeightStore *ws, int fd, float **mapped, size_t file_bytes, co
   for (int i = 0; i < ws->nseg; i++)
     total += ws->seg[i].bytes;
   Nodes nodes = choose_nodes(mode, embedding_bytes > 0);
-  ws->budget_claimed = budget_claim(mode, nodes.weights_node, weights_bytes, "the weights");
+  ws->budget_claimed = budget_claim(mode, &nodes.weights, weights_bytes, "the weights");
   if (weights_bytes)
-    reserve(&ws->region[0], weights_bytes, nodes.weights_node, ROLE_WEIGHTS, mode);
+    reserve(&ws->region[0], weights_bytes, &nodes.weights, ROLE_WEIGHTS, mode);
   if (embedding_bytes)
-    reserve(&ws->region[1], embedding_bytes, nodes.embedding_node, ROLE_EMBEDDING, mode);
+    reserve(&ws->region[1], embedding_bytes, &nodes.embedding, ROLE_EMBEDDING, mode);
 
   double start = monotonic_seconds();
   CopyJob job = {.fd = fd, .ws = ws, .total = total,
@@ -308,11 +415,12 @@ void runmem_init(RunMemory *rm, size_t kv_bytes_each) {
   if (!strcmp(mode, "file"))
     return;
   rm->phase = RUNMEM_SIZING;
-  rm->node = choose_nodes(mode, 0).weights_node;
+  rm->nodes = choose_nodes(mode, 0).weights;
+  rm->node = rm->nodes.count ? rm->nodes.node[0] : -1;
   /* The caches are reserved now; the budget also counts the work region once it is sized (runmem_seal). */
-  rm->budget_claimed = budget_claim(mode, rm->node, checked_mul(2, kv_bytes_each), "the KV caches");
-  reserve(&rm->kv[0], kv_bytes_each, rm->node, ROLE_KV_K, mode);
-  reserve(&rm->kv[1], kv_bytes_each, rm->node, ROLE_KV_V, mode);
+  rm->budget_claimed = budget_claim(mode, &rm->nodes, checked_mul(2, kv_bytes_each), "the KV caches");
+  reserve(&rm->kv[0], kv_bytes_each, &rm->nodes, ROLE_KV_K, mode);
+  reserve(&rm->kv[1], kv_bytes_each, &rm->nodes, ROLE_KV_V, mode);
   /* Accounting follows the extent; the engine's team writes the caches once before the first prompt (tp.c). */
   region_mark_populated(&rm->kv[0]);
   region_mark_populated(&rm->kv[1]);
@@ -341,8 +449,8 @@ void runmem_seal(RunMemory *rm) {
   if (rm->phase != RUNMEM_SIZING)
     return;
   size_t bytes = rm->used ? rm->used : 1;
-  rm->budget_claimed += budget_claim(rm->mode, rm->node, bytes, "the run-state buffers");
-  reserve(&rm->work, bytes, rm->node, ROLE_WORK, rm->mode);
+  rm->budget_claimed += budget_claim(rm->mode, &rm->nodes, bytes, "the run-state buffers");
+  reserve(&rm->work, bytes, &rm->nodes, ROLE_WORK, rm->mode);
   /* The owning team writes the region once, so its pages exist on the socket that uses them. */
   Team *team = pool_team(0);
   if (team)
@@ -391,9 +499,11 @@ void runmem_kv_stats(const RunMemory *rm, size_t active_bytes, int verify, KvSta
   double resident = 0;
   for (int i = 0; i < 2; i++) {
     PageCheck check = {0};
+    char place[160];
+    region_place(&rm->kv[i], place, sizeof(place));
     if (region_verify(&rm->kv[i], region_verify_samples_default(), &check) != 0) {
       if (placement_strict(rm->mode))
-        fail("page placement of the KV caches on node %d cannot be verified on this system", rm->kv[i].node);
+        fail("page placement of the KV caches on %s cannot be verified on this system", place);
       *out = (KvStats){.reserved_bytes = out->reserved_bytes, .active_bytes = active_bytes, .node = out->node};
       return;
     }
@@ -408,8 +518,8 @@ void runmem_kv_stats(const RunMemory *rm, size_t active_bytes, int verify, KvSta
     size_t pages = (rm->kv[i].logical_bytes + page - 1) / page, present = check.queried - check.missing - check.errors;
     resident += check.queried ? (double)present / (double)check.queried * (double)pages * (double)page : 0;
     if ((check.wrong_node || check.errors) && placement_strict(rm->mode))
-      fail("KV cache: %zu of %zu queried pages are not on node %d (%zu elsewhere, %zu errors)", check.queried - check.on_node - check.missing,
-           check.queried, rm->kv[i].node, check.wrong_node, check.errors);
+      fail("KV cache: %zu of %zu queried pages are not on %s (%zu elsewhere, %zu errors)", check.queried - check.on_node - check.missing,
+           check.queried, place, check.wrong_node, check.errors);
   }
   out->verified = 1;
   out->resident_bytes = (size_t)(resident + 0.5);
@@ -420,9 +530,9 @@ void runmem_kv_stats(const RunMemory *rm, size_t active_bytes, int verify, KvSta
 void packed_open(PackedStore *ps, size_t bytes, const char *what) {
   const char *mode = placement_mode();
   *ps = (PackedStore){.mode = mode};
-  int node = strcmp(mode, "file") ? choose_nodes(mode, 0).weights_node : -1;
-  ps->budget_claimed = budget_claim(mode, node, bytes, what);
-  reserve(&ps->region, bytes ? bytes : 1, node, ROLE_PACKED, mode);
+  NodeSet nodes = strcmp(mode, "file") ? choose_nodes(mode, 0).weights : (NodeSet){0};
+  ps->budget_claimed = budget_claim(mode, &nodes, bytes, what);
+  reserve(&ps->region, bytes ? bytes : 1, &nodes, ROLE_PACKED, mode);
 }
 
 void *packed_take(PackedStore *ps, size_t bytes) {

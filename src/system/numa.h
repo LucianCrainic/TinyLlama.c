@@ -9,23 +9,59 @@
  * memory-only: that needs numaperf data or an explicit map. */
 typedef enum {
   CLASS_NUMAPERF, /* HBM nodes identified from /sys/.../access0/initiators bandwidth */
-  CLASS_EXPLICIT, /* LLAMA_TOPOLOGY=explicit:C0/H0/D0,C1/H1/D1 */
-  CLASS_VIRTUAL,  /* LLAMA_TOPOLOGY=virtual:SxT: fake unpinned sockets, no nodes */
+  CLASS_EXPLICIT, /* LLAMA_TOPOLOGY=explicit:C0/H0/D0,C1/H1/D1, one triple per domain */
+  CLASS_VIRTUAL,  /* LLAMA_TOPOLOGY=virtual:SxT or virtual:PxDxT: fake unpinned sockets and domains, no nodes */
   CLASS_DDR_ONLY  /* no CPU-less memory node exists, so there is nothing to classify */
 } TopologyClass;
+
+/* CPU-bearing NUMA nodes per package, a property of the whole machine (BIOS clustering). */
+typedef enum {
+  CLUSTERING_QUADRANT, /* one CPU-bearing node per package (also Hemisphere and All2All) */
+  CLUSTERING_SNC2,     /* two */
+  CLUSTERING_SNC4      /* four */
+} Clustering;
+
+enum { TOPOLOGY_DOMAINS_MAX = 16 };
+
+/* A set of NUMA nodes, ascending: where a region's pages go. No node is unbound memory, one node is a bind policy and
+ * several are an interleave policy (a socket rank of a sub-NUMA node spreads its memory over its domains' nodes). */
+enum { NODESET_MAX = TOPOLOGY_DOMAINS_MAX };
+typedef struct {
+  int count;
+  int node[NODESET_MAX];
+} NodeSet;
+NodeSet numa_node_set(int node); /* {node}, or the empty set for node < 0 */
+int numa_node_set_has(const NodeSet *set, int node);
+void numa_node_set_format(const NodeSet *set, char *out, size_t size); /* "8,9,10,11" */
+
+/* A memory domain: one CPU-bearing node with this job's cores in it, its DDR (the node itself) and its nearest HBM
+ * node. On a Quadrant machine a domain is its socket; SNC4 has four per package. */
+typedef struct {
+  int package;            /* physical_package_id; -1 for virtual domains */
+  int socket;             /* index of its socket in Topology.socket[] */
+  int ddr_node, hbm_node; /* the CPU-bearing node and its HBM node; -1 when absent (and when virtual) */
+  int ncpus;
+  int *cpus;                    /* allowed physical cores, one CPU per core, ascending; NULL when virtual */
+  int ddr_allowed, hbm_allowed; /* node is in this job's allowed memory set (1 when virtual or absent) */
+  size_t ddr_bytes, hbm_bytes;  /* node MemTotal, informational */
+} DomainTopo;
 
 typedef struct {
   int package; /* physical_package_id; -1 for virtual sockets */
   int ncpus;
-  int *cpus;                    /* allowed physical cores, one CPU per core, ascending; NULL when virtual */
-  int ddr_node, hbm_node;       /* -1 when absent */
+  int *cpus;              /* allowed physical cores, one CPU per core, ascending; NULL when virtual */
+  int ddr_node, hbm_node; /* -1 when absent, and when the package has more than one domain (placement is per domain) */
   int ddr_allowed, hbm_allowed; /* node is in this job's allowed memory set (1 when virtual or absent) */
   size_t ddr_bytes, hbm_bytes;  /* node MemTotal, informational */
+  int ndomains, first_domain;   /* this socket's domains are domain[first_domain .. first_domain + ndomains) */
 } SocketTopo;
 
 typedef struct {
   int nsockets; /* sockets that own at least one allowed CPU */
   SocketTopo socket[2];
+  int ndomains; /* domains that own at least one allowed CPU, socket-major, then by node id */
+  DomainTopo domain[TOPOLOGY_DOMAINS_MAX];
+  Clustering clustering;
   int max_node; /* highest possible node id, for mbind masks; -1 when virtual */
   size_t mems_words;
   unsigned long *mems_allowed;      /* bitmask of allowed nodes, mems_words words sized from the possible nodes */
@@ -38,7 +74,8 @@ typedef struct {
  * every online node. Tests substitute fixtures here. */
 typedef struct {
   const char *sysfs_root;   /* replaces "/sys" */
-  const char *spec;         /* LLAMA_TOPOLOGY: auto | virtual:SxT | explicit:C0/H0/D0,C1/H1/D1 (C = package id) */
+  const char *spec;         /* LLAMA_TOPOLOGY: auto | virtual:SxT | virtual:PxDxT | explicit:C0/H0/D0,C1/H1/D1,...
+                             * (C = package id, one triple per domain) */
   const char *allowed_cpus; /* cpu list, e.g. "0-55" */
   const char *allowed_mems; /* node list, e.g. "0,2" */
 } NumaInputs;
@@ -46,9 +83,18 @@ typedef struct {
 /* Returns 0, or -1 with a message in `err`. */
 int numa_discover(Topology *t, const NumaInputs *in, char *err, size_t err_size);
 void numa_topology_free(Topology *t);
-/* Whether `sockets` (1 or 2) sockets can run with `placement` (file|ddr|hbm; NULL = file). */
+/* Whether `sockets` (1 or 2) sockets can run with `placement` (file|ddr|hbm; NULL = file). With more than one domain
+ * per package there is no per-socket node, so ddr and hbm fail: placement is per domain. */
 int numa_check_placement(const Topology *t, int sockets, const char *placement, char *err, size_t err_size);
+/* The same checks for one domain (an index into Topology.domain[]). */
+int numa_check_domain_placement(const Topology *t, int domain, const char *placement, char *err, size_t err_size);
+/* The allowed nodes of one tier (hbm 1: HBM, 0: DDR) of the domains of socket `socket`, ascending. */
+void numa_socket_nodes(const Topology *t, int socket, int hbm, NodeSet *out);
+/* Whether socket `socket` of a sub-NUMA node can run as one rank with `placement` (file|ddr|hbm): its regions
+ * interleave over numa_socket_nodes of the tier, which must hold at least one node. */
+int numa_check_socket_placement(const Topology *t, int socket, const char *placement, char *err, size_t err_size);
 const char *numa_class_name(TopologyClass c);
+const char *numa_clustering_name(Clustering c);
 
 /* Discovered once, before any pinning, from LLAMA_TOPOLOGY and the job's real affinity
  * and allowed memory nodes; fails the process on error. Call before threads are created. */
@@ -56,6 +102,12 @@ const Topology *numa_topology(void);
 /* Same discovery and cache without failing the process: 0 and the topology, or -1 and the message. The result,
  * including a failure, is cached by the first call. */
 int numa_topology_try(const Topology **topology, char *err, size_t err_size);
+/* Test tools: the cached discovery reads `in` (a fixture root and allowed CPU and memory lists) instead of the
+ * environment and the process affinity; LLAMA_TOPOLOGY still applies when `in` names no spec. Call before the first
+ * discovery; `in` and its strings must outlive the process's use of the topology. */
+void numa_topology_inputs(const NumaInputs *in);
+/* The topology if an earlier call discovered it, without discovering: 0 and the topology, else -1. */
+int numa_topology_ready(const Topology **topology);
 
 /* Linux affinity and NUMA online read shared with the report; -1 when unavailable. */
 int numa_affinity_cpus(int *cpus, int capacity);
@@ -86,6 +138,7 @@ typedef struct {
   size_t logical_bytes; /* requested size */
   size_t data_bytes;    /* logical size rounded to the page (or THP) size; the extent that is bound */
   int socket, node;     /* node -1 = portable backend, not bound */
+  NodeSet interleave;   /* two or more nodes: the pages interleave over them and `node` is the first; else empty */
   RegionRole role;
   RegionBackend backend;
   int thp_requested, read_only, populated;
@@ -96,6 +149,13 @@ typedef struct {
 int region_reserve_try(NumaRegion *r, size_t bytes, int socket, int node, RegionRole role, int thp, char *err,
                        size_t err_size);
 void region_reserve(NumaRegion *r, size_t bytes, int socket, int node, RegionRole role, int thp);
+/* The same on a node set: no node is the portable backend and one node exactly region_reserve_try; two or more bind
+ * the region with MPOL_INTERLEAVE over them, check each node's share against its capacity, and never fall back. */
+int region_reserve_set_try(NumaRegion *r, size_t bytes, int socket, const NodeSet *nodes, RegionRole role, int thp,
+                           char *err, size_t err_size);
+void region_reserve_set(NumaRegion *r, size_t bytes, int socket, const NodeSet *nodes, RegionRole role, int thp);
+/* What a message names as the region's place: "node N", or "nodes A,B,..." for an interleaved region. */
+const char *region_place(const NumaRegion *r, char *out, size_t size);
 void region_mark_populated(NumaRegion *r); /* coordinator accounting after the owner filled the region */
 void region_protect(NumaRegion *r);        /* PROT_READ, for weights */
 void region_release(NumaRegion *r);        /* idempotent; zeroes the descriptor */
@@ -105,9 +165,10 @@ const NumaRegion *region_live_at(int index);
 /* ---- Placement verification (A3) -------------------------------------------------------------------------------
  * Where do the populated pages actually live? move_pages(2) queried without migrating, in batches. */
 typedef struct {
-  size_t queried, on_node, wrong_node, missing, errors;
+  size_t queried, on_node, wrong_node, missing, errors; /* on_node: on the region's node, or on any of its set */
   int full;           /* every populated page was queried */
   const char *scheme; /* "full" or "stride+extent-endpoints" */
+  size_t node_pages[NODESET_MAX]; /* an interleaved region: the queried pages found on each node of its set */
 } PageCheck;
 
 /* max_samples == 0 queries every page; otherwise a region with more pages than max_samples is sampled (first and
@@ -126,6 +187,8 @@ int placement_strict(const char *placement); /* LLAMA_PLACEMENT_STRICT, default 
 
 /* Pure pieces, exposed for tests. */
 void page_check_classify(const int *status, size_t n, int node, PageCheck *out);
+/* The same against a node set, counting the pages on each of its nodes. */
+void page_check_classify_set(const int *status, size_t n, const NodeSet *set, PageCheck *out);
 /* Sorted page indices to query, at most max_samples of them; `extent_pages` pages per 2 MiB extent. */
 size_t page_sample_plan(size_t pages, size_t extent_pages, size_t max_samples, size_t *out);
 size_t smaps_thp_bytes(const char *text, uintptr_t lo, uintptr_t hi);
@@ -139,6 +202,8 @@ typedef struct {
   size_t bytes;
   int checked, full; /* a verification was recorded; it was full rather than sampled */
   size_t thp_bytes, pages_queried, pages_mismatched, pages_missing;
+  NodeSet interleave;             /* as NumaRegion.interleave */
+  size_t node_pages[NODESET_MAX]; /* checked and interleaved: the queried pages on each node of the set */
 } RegionRecord;
 int region_history_count(void);
 const RegionRecord *region_history_at(int index);
@@ -147,6 +212,8 @@ void region_record_verification(const NumaRegion *r, const PageCheck *check, siz
 int region_round(size_t bytes, size_t align, size_t *rounded); /* -1 on zero or overflow */
 int region_thp_default(void);                                  /* LLAMA_THP=on */
 int region_thp_never(void);                                    /* LLAMA_THP=never: MADV_NOHUGEPAGE on bound regions */
+int region_thp_auto(void);         /* LLAMA_THP unset: MADV_NOHUGEPAGE on regions interleaved over several nodes */
+const char *region_thp_mode(void); /* "on", "never", "auto" (unset) or "off" (any other value) */
 const char *region_role_name(RegionRole role);
 
 #endif
